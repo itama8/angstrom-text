@@ -9,15 +9,19 @@
 
 pub mod document;
 pub mod error;
+pub mod flow;
 pub mod markers;
 pub mod pages;
 pub mod template;
 
 pub use document::{
-    validate, Block, Cell, CellValue, Document, Freeze, Mark, MarkKind, MarkPoint, Paragraph,
-    Table, TemplateContext,
+    apply_template, set_page, style_block, toggle_mark, validate, Block, Cell, CellValue, Document,
+    Freeze, Mark, MarkKind, MarkPoint, Paragraph, Table, TemplateContext,
 };
 pub use error::{EngineError, Span, ValidationCode, ValidationError};
+pub use flow::{
+    at_top, reflow, resume, shift, FlowSource, FlowState, MeasuredBlock, Page, Position,
+};
 pub use markers::{digit_path, number_blocks, outer_path, parse_marker};
 pub use pages::{px, snap, Orientation, PageRule, PageSetup, PaperSize, Sheet, GAP_MM, MARGIN_MM};
 pub use template::{

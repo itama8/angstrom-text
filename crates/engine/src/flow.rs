@@ -1,0 +1,716 @@
+//! Deterministic pagination arithmetic.
+//!
+//! Pages are derived by arithmetic on sizes that a host has already measured
+//! (line heights, row heights, padding). The engine never touches a DOM; a
+//! browser or headless renderer supplies [`MeasuredBlock`] values through
+//! [`FlowSource`].
+
+use crate::pages::PageSetup;
+
+/// A block's measurements supplied by the host.
+///
+/// `ends[k]` is the height of the first `k` lines or rows (without padding),
+/// so `ends.last()` is the full content height. `starts[k]` is the block
+/// offset where line or row `k` begins. `space` is the part of `before` that
+/// is dropped at the top of a page. `least` and `rest` are the fewest units
+/// to leave on either side of a page break. `breaks`, when present, marks
+/// which units may start a page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeasuredBlock {
+    pub before: f64,
+    pub space: f64,
+    pub after: f64,
+    pub tail: f64,
+    pub ends: Vec<f64>,
+    pub starts: Vec<usize>,
+    pub least: usize,
+    pub rest: usize,
+    pub breaks: Option<Vec<bool>>,
+}
+
+impl MeasuredBlock {
+    /// Offset where line or row `k` begins.
+    pub fn start(&self, k: usize) -> usize {
+        self.starts.get(k).copied().unwrap_or(0)
+    }
+}
+
+/// Host-provided measurements for pagination.
+pub trait FlowSource {
+    /// Number of top-level blocks.
+    fn count(&self) -> usize;
+    /// Sheet settings from the template.
+    fn setup(&self) -> &PageSetup;
+    /// Named page block `block` asks for, if any.
+    fn page(&self, block: usize) -> Option<&str>;
+    /// Whether block `block` introduces the next one (keeps headings with
+    /// their following block).
+    fn keep(&self, _block: usize) -> bool {
+        false
+    }
+    /// Measure block `block` at `width`, starting at offset `from`.
+    fn measure(&self, block: usize, width: f64, from: usize) -> MeasuredBlock;
+}
+
+/// Where a page starts in the document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Position {
+    pub block: usize,
+    pub offset: usize,
+}
+
+/// One laid-out page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page {
+    /// Block where the page starts.
+    pub block: usize,
+    /// Offset inside that block where the page starts.
+    pub offset: usize,
+    /// Height filled on this page, including hanging space below.
+    pub used: f64,
+    /// Named page requested by the starting block, if any.
+    pub name: Option<String>,
+}
+
+/// A pagination result.
+///
+/// `pages` mirrors the incremental algorithm: slots may be `None` after
+/// [`shift`] invalidates pages inside an edit, and are recomputed by
+/// [`reflow`] / [`resume`]. Fully settled results contain only `Some` pages.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FlowState {
+    pub pages: Vec<Option<Page>>,
+    /// Index of the first unsettled page when a reflow hit its page budget.
+    pub pending: Option<usize>,
+}
+
+impl FlowState {
+    /// Settled pages, skipping invalidated slots.
+    pub fn settled_pages(&self) -> impl Iterator<Item = &Page> {
+        self.pages.iter().filter_map(|page| page.as_ref())
+    }
+}
+
+fn height(item: &MeasuredBlock) -> f64 {
+    item.before + item.ends.last().copied().unwrap_or(0.0) + item.after
+}
+
+/// The first block on a page starts at the margin.
+pub fn at_top(mut item: MeasuredBlock) -> MeasuredBlock {
+    if item.space != 0.0 {
+        item.before -= item.space;
+        item.space = 0.0;
+    }
+    item
+}
+
+fn split(item: &MeasuredBlock, room: f64, first: bool) -> usize {
+    let total = item.ends.len().saturating_sub(1);
+    let fits = |k: usize| item.before + item.ends[k] + item.tail <= room;
+    let allowed = |k: usize| match &item.breaks {
+        None => true,
+        Some(breaks) => breaks.get(k).copied().unwrap_or(false),
+    };
+
+    let last_allowed = total as i64 - item.rest as i64;
+    if last_allowed >= item.least as i64 {
+        for k in (item.least as i64..=last_allowed).rev() {
+            let k = k as usize;
+            if fits(k) && allowed(k) {
+                return k;
+            }
+        }
+    }
+    if !first {
+        return 0;
+    }
+    // Nothing else is on this page, so any progress beats none.
+    for k in (1..total).rev() {
+        if fits(k) && allowed(k) {
+            return k;
+        }
+    }
+    for k in 1..total {
+        if allowed(k) {
+            return k;
+        }
+    }
+    0
+}
+
+struct FillResult {
+    used: f64,
+    next: Option<Position>,
+}
+
+fn fill_page(source: &impl FlowSource, n: usize, position: Position) -> FillResult {
+    let name = source.page(position.block);
+    let sheet = source.setup().sheet(n, name);
+    let room = sheet.room;
+    let width = sheet.measure;
+    let mut used = 0.0;
+
+    for i in position.block..source.count() {
+        if source.page(i) != name {
+            return FillResult {
+                used,
+                next: Some(Position {
+                    block: i,
+                    offset: 0,
+                }),
+            };
+        }
+        let from = if i == position.block {
+            position.offset
+        } else {
+            0
+        };
+        let mut item = source.measure(i, width, from);
+        if i == position.block {
+            item = at_top(item);
+        }
+        let item_height = height(&item);
+        // Space below the last paragraph may hang past the margin.
+        if used + item_height - item.after <= room {
+            used += item_height;
+            continue;
+        }
+        let k = split(&item, room - used, i == position.block);
+        if k > 0 {
+            return FillResult {
+                used: used + item.before + item.ends[k] + item.tail,
+                next: Some(Position {
+                    block: i,
+                    offset: item.start(k),
+                }),
+            };
+        }
+        if i == position.block {
+            return FillResult {
+                used: item_height,
+                next: Some(Position {
+                    block: i + 1,
+                    offset: 0,
+                }),
+            };
+        }
+        // Carry the headings that introduce this block, but never empty the page.
+        let mut lead = i;
+        while lead > position.block + 1 && source.keep(lead - 1) {
+            lead -= 1;
+        }
+        if lead - 1 == position.block && source.keep(position.block) {
+            lead = i;
+        }
+        for j in lead..i {
+            used -= height(&source.measure(j, width, 0));
+        }
+        return FillResult {
+            used,
+            next: Some(Position {
+                block: lead,
+                offset: 0,
+            }),
+        };
+    }
+
+    FillResult { used, next: None }
+}
+
+/// Lay out pages after blocks `[first, end)` changed.
+///
+/// `before` is the previous result, renumbered to the new blocks by
+/// [`shift`]. Stops as soon as a page starts where it used to. After `budget`
+/// pages it keeps the old tail and reports the first unsettled page as
+/// `pending`. `budget: None` means unlimited.
+pub fn reflow(
+    source: &impl FlowSource,
+    before: Option<&FlowState>,
+    first: usize,
+    end: usize,
+    budget: Option<usize>,
+) -> FlowState {
+    let old: &[Option<Page>] = before.map_or(&[], |state| state.pages.as_slice());
+    let settled = before.and_then(|state| state.pending).unwrap_or(old.len());
+    let mut n = 0usize;
+    while n + 1 < settled {
+        let Some(next) = old.get(n + 1).and_then(|page| page.as_ref()) else {
+            break;
+        };
+        if next.block < first || (next.block == first && next.offset == 0) {
+            n += 1;
+        } else {
+            break;
+        }
+    }
+    let start = n.min(settled).saturating_sub(1);
+    run(source, before, start, end, budget)
+}
+
+/// Carry on from the first unsettled page.
+pub fn resume(source: &impl FlowSource, before: &FlowState, budget: Option<usize>) -> FlowState {
+    let start = before.pending.unwrap_or(0);
+    run(source, Some(before), start, source.count(), budget)
+}
+
+fn run(
+    source: &impl FlowSource,
+    before: Option<&FlowState>,
+    start_page: usize,
+    end: usize,
+    mut budget: Option<usize>,
+) -> FlowState {
+    let old: &[Option<Page>] = before.map_or(&[], |state| state.pages.as_slice());
+    let settled = before.and_then(|state| state.pending).unwrap_or(old.len());
+    let mut pages: Vec<Option<Page>> = old.iter().take(start_page).cloned().collect();
+    let mut position = old.get(start_page).and_then(|page| page.as_ref()).map_or(
+        Position {
+            block: 0,
+            offset: 0,
+        },
+        |page| Position {
+            block: page.block,
+            offset: page.offset,
+        },
+    );
+    let mut n = start_page;
+
+    loop {
+        let fill = fill_page(source, n, position);
+        pages.push(Some(Page {
+            block: position.block,
+            offset: position.offset,
+            used: fill.used,
+            name: source.page(position.block).map(str::to_string),
+        }));
+        let Some(next) = fill.next else {
+            return FlowState {
+                pages,
+                pending: None,
+            };
+        };
+        if next.block >= source.count() {
+            return FlowState {
+                pages,
+                pending: None,
+            };
+        }
+        if n + 1 < settled {
+            if let Some(was) = old.get(n + 1).and_then(|page| page.as_ref()) {
+                if next.block >= end && was.block == next.block && was.offset == next.offset {
+                    pages.extend(old.iter().skip(n + 1).cloned());
+                    return FlowState {
+                        pages,
+                        pending: before.and_then(|state| state.pending),
+                    };
+                }
+            }
+        }
+        position = next;
+        if let Some(remaining) = budget.as_mut() {
+            *remaining = remaining.saturating_sub(1);
+            if *remaining == 0 {
+                let name = source.page(position.block);
+                let sheet = source.setup().sheet(n + 1, name);
+                let was = old.get(n + 1).and_then(|page| page.as_ref());
+                let used = was.map_or(sheet.room, |page| page.used);
+                let tail: Vec<Option<Page>> = old
+                    .iter()
+                    .skip(n + 2)
+                    .cloned()
+                    .map(|page| page.filter(|page| page.block > position.block))
+                    .collect();
+                pages.push(Some(Page {
+                    block: position.block,
+                    offset: position.offset,
+                    used,
+                    name: name.map(str::to_string),
+                }));
+                pages.extend(tail);
+                return FlowState {
+                    pages,
+                    pending: Some(n + 1),
+                };
+            }
+        }
+        n += 1;
+    }
+}
+
+/// Renumber pages after blocks `[first, old_end)` became
+/// `[first, new_end)`.
+///
+/// Pages that began inside the change no longer have a meaningful start and
+/// are marked as unsettled.
+pub fn shift(state: &FlowState, first: usize, old_end: usize, new_end: usize) -> FlowState {
+    let pages = state
+        .pages
+        .iter()
+        .map(|page| {
+            let Some(page) = page else {
+                return None;
+            };
+            if page.block < first || (page.block == first && page.offset == 0 && new_end > first) {
+                return Some(page.clone());
+            }
+            if page.block >= old_end {
+                if new_end == old_end {
+                    return Some(page.clone());
+                }
+                return Some(Page {
+                    block: page.block - old_end + new_end,
+                    ..page.clone()
+                });
+            }
+            None
+        })
+        .collect();
+    FlowState {
+        pages,
+        pending: state.pending,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::template::Template;
+
+    fn item(lines: usize, from: usize, line: f64) -> MeasuredBlock {
+        MeasuredBlock {
+            before: 0.0,
+            space: 0.0,
+            after: 0.0,
+            tail: 0.0,
+            ends: (0..=lines).map(|k| k as f64 * line).collect(),
+            starts: (0..=lines).map(|k| from + k).collect(),
+            least: 2,
+            rest: 2,
+            breaks: None,
+        }
+    }
+
+    struct TestSource {
+        sizes: Vec<usize>,
+        setup: PageSetup,
+        headings: Vec<usize>,
+        pages: Vec<Option<String>>,
+        before: f64,
+        space: f64,
+    }
+
+    impl TestSource {
+        fn new(sizes: Vec<usize>, setup: PageSetup) -> Self {
+            Self {
+                sizes,
+                setup,
+                headings: Vec::new(),
+                pages: Vec::new(),
+                before: 0.0,
+                space: 0.0,
+            }
+        }
+
+        fn headings(mut self, headings: Vec<usize>) -> Self {
+            self.headings = headings;
+            self
+        }
+
+        fn pages(mut self, pages: Vec<Option<&str>>) -> Self {
+            self.pages = pages
+                .into_iter()
+                .map(|page| page.map(str::to_string))
+                .collect();
+            self
+        }
+
+        fn spaced(mut self, space: f64) -> Self {
+            self.before = space;
+            self.space = space;
+            self
+        }
+    }
+
+    impl FlowSource for TestSource {
+        fn count(&self) -> usize {
+            self.sizes.len()
+        }
+
+        fn setup(&self) -> &PageSetup {
+            &self.setup
+        }
+
+        fn page(&self, block: usize) -> Option<&str> {
+            self.pages.get(block).and_then(|page| page.as_deref())
+        }
+
+        fn keep(&self, block: usize) -> bool {
+            self.headings.contains(&block)
+        }
+
+        fn measure(&self, block: usize, _width: f64, from: usize) -> MeasuredBlock {
+            let mut measured = item(self.sizes[block].saturating_sub(from), from, 100.0);
+            measured.before = self.before;
+            measured.space = self.space;
+            measured
+        }
+    }
+
+    fn default_setup() -> PageSetup {
+        Template::parse("Body {}").unwrap().page
+    }
+
+    fn starts(state: &FlowState) -> Vec<(usize, usize)> {
+        state
+            .settled_pages()
+            .map(|page| (page.block, page.offset))
+            .collect()
+    }
+
+    #[test]
+    fn named_pages_follow_content_and_break_where_name_changes() {
+        let setup = Template::parse(
+            "Body {} Page { size: A5; } Page 2 { size: A3; } Page Landscape { size: Letter; } Page Wide { orientation: landscape; }",
+        )
+        .unwrap()
+        .page;
+        let sections = [
+            None,
+            None,
+            Some("Landscape"),
+            Some("Landscape"),
+            Some("Wide"),
+            None,
+            None,
+        ];
+        let plain = Template::parse("Body {} Page Wide { orientation: landscape; }")
+            .unwrap()
+            .page;
+        let source = TestSource::new(vec![1; 7], plain).pages(sections.to_vec());
+        let result = reflow(&source, None, 0, 7, None);
+        let page_names: Vec<_> = result
+            .settled_pages()
+            .map(|page| (page.block, page.name.as_deref()))
+            .collect();
+        assert_eq!(
+            page_names,
+            vec![
+                (0, None),
+                (2, Some("Landscape")),
+                (4, Some("Wide")),
+                (5, None),
+            ]
+        );
+
+        // Sanity check the sheet setup used above resolves sizes/orientations.
+        assert_eq!(setup.sheet(1, Some("Landscape")).name, "Letterlandscape");
+        assert_eq!(setup.sheet(0, Some("Wide")).name, "A5landscape");
+        assert_eq!(setup.sheet(1, Some("Wide")).name, "A3landscape");
+    }
+
+    #[test]
+    fn first_block_on_page_starts_at_margin() {
+        let source = TestSource::new(vec![4, 4, 9, 1], default_setup()).spaced(100.0);
+        let result = reflow(&source, None, 0, 4, None);
+        assert_eq!(starts(&result), vec![(0, 0), (2, 0), (3, 0)]);
+    }
+
+    #[test]
+    fn pages_keep_headings_with_text_and_leave_two_lines_on_each_side() {
+        let source = TestSource::new(vec![8, 1, 4], default_setup()).headings(vec![1]);
+        assert_eq!(
+            starts(&reflow(&source, None, 0, 3, None)),
+            vec![(0, 0), (1, 0)]
+        );
+
+        let source = TestSource::new(vec![7, 4], default_setup());
+        assert_eq!(
+            starts(&reflow(&source, None, 0, 2, None)),
+            vec![(0, 0), (1, 2)]
+        );
+
+        let source = TestSource::new(vec![7, 3], default_setup());
+        assert_eq!(
+            starts(&reflow(&source, None, 0, 2, None)),
+            vec![(0, 0), (1, 0)]
+        );
+
+        let source = TestSource::new(vec![20], default_setup());
+        assert_eq!(
+            starts(&reflow(&source, None, 0, 1, None)),
+            vec![(0, 0), (0, 9), (0, 18)]
+        );
+    }
+
+    #[test]
+    fn oversize_first_block_still_makes_progress() {
+        let mut source = TestSource::new(vec![1, 1], default_setup());
+        source.before = 5000.0;
+        source.space = 0.0;
+        // A block taller than the page must still advance to the next block.
+        let result = reflow(&source, None, 0, 2, None);
+        assert_eq!(starts(&result), vec![(0, 0), (1, 0)]);
+    }
+
+    #[test]
+    fn reflow_stops_when_a_later_page_starts_where_it_used_to() {
+        let setup = default_setup();
+        let source = TestSource::new(vec![4, 4, 4, 4], setup);
+        let full = reflow(&source, None, 0, 4, None);
+        // A tiny edit that does not change pagination reuses the old tail.
+        let reused = reflow(&source, Some(&full), 0, 1, None);
+        assert_eq!(reused, full);
+    }
+
+    #[test]
+    fn budgeted_reflow_reports_pending_and_resume_matches_full_reflow() {
+        let setup = default_setup();
+        let source = TestSource::new(vec![3, 3, 3, 3, 3, 3], setup);
+        let full = reflow(&source, None, 0, 6, None);
+        let partial = reflow(&source, None, 0, 6, Some(1));
+        assert_eq!(partial.pending, Some(1));
+        assert!(partial.pages.len() > 1);
+        let mut state = partial;
+        while state.pending.is_some() {
+            state = resume(&source, &state, Some(1));
+        }
+        assert_eq!(state, full);
+    }
+
+    #[test]
+    fn shift_renumbers_and_invalidates_pages_inside_the_edit() {
+        let page = |block| {
+            Some(Page {
+                block,
+                offset: 0,
+                used: 0.0,
+                name: None,
+            })
+        };
+        let state = FlowState {
+            pages: vec![page(0), page(2), page(4), page(6)],
+            pending: None,
+        };
+        // Pages at or after old_end move by delta.
+        let shifted = shift(&state, 2, 4, 6);
+        assert_eq!(
+            shifted
+                .settled_pages()
+                .map(|page| page.block)
+                .collect::<Vec<_>>(),
+            vec![0, 2, 6, 8]
+        );
+        // Pages starting strictly inside [first, old_end) are invalidated.
+        let shifted = shift(&state, 1, 4, 4);
+        assert!(shifted.pages[0].is_some());
+        assert!(shifted.pages[1].is_none());
+        assert!(shifted.pages[2].is_some());
+        // A page at first with offset 0 stays when content is inserted after first.
+        let state_at_first = FlowState {
+            pages: vec![page(0), page(2)],
+            pending: None,
+        };
+        let shifted = shift(&state_at_first, 0, 0, 3);
+        assert_eq!(
+            shifted
+                .settled_pages()
+                .map(|page| page.block)
+                .collect::<Vec<_>>(),
+            vec![0, 5]
+        );
+    }
+
+    #[test]
+    fn incremental_reflow_matches_full_layout_across_random_edits() {
+        let setup = Template::parse("Body {} Page 4 { orientation: landscape; }")
+            .unwrap()
+            .page;
+        let mut seed: u64 = 3;
+        let mut random = |n: usize| -> usize {
+            seed = (seed * 48271) % 2147483647;
+            (seed % n as u64) as usize
+        };
+        let headings = [3usize, 4, 20, 41];
+
+        for _ in 0..200 {
+            let mut sizes: Vec<usize> = (0..60).map(|_| 1 + random(7)).collect();
+            let make = |sizes: &[usize]| {
+                TestSource::new(sizes.to_vec(), setup.clone()).headings(headings.to_vec())
+            };
+            let mut state = reflow(&make(&sizes), None, 0, 60, Some(2));
+            for _ in 0..6 {
+                let first = random(sizes.len());
+                let old_end = (sizes.len()).min(first + random(4));
+                let added: Vec<usize> = (0..random(4)).map(|_| 1 + random(12)).collect();
+                if sizes.len() - (old_end - first) + added.len() == 0 {
+                    continue;
+                }
+                sizes.splice(first..old_end, added.iter().copied());
+                let end = first + added.len();
+                let next = make(&sizes);
+                let delta = end != old_end;
+                let (shift_old, shift_new) = if delta {
+                    (1_000_000_000, 1_000_000_000)
+                } else {
+                    (old_end, end)
+                };
+                let shifted = shift(&state, first, shift_old, shift_new);
+                let end_bound = if delta { sizes.len() } else { end };
+                state = reflow(&next, Some(&shifted), first, end_bound, Some(1 + random(3)));
+                if random(2) != 0 {
+                    while state.pending.is_some() {
+                        state = resume(&next, &state, Some(1));
+                    }
+                }
+            }
+            let last = make(&sizes);
+            while state.pending.is_some() {
+                state = resume(&last, &state, Some(3));
+            }
+            assert_eq!(state, reflow(&last, None, 0, sizes.len(), None));
+        }
+    }
+
+    #[test]
+    fn renumbering_after_insertion_keeps_later_pages() {
+        let mut seed: u64 = 11;
+        let mut random = |n: usize| -> usize {
+            seed = (seed * 48271) % 2147483647;
+            (seed % n as u64) as usize
+        };
+        let setup = default_setup();
+        for _ in 0..120 {
+            let mut sizes: Vec<usize> = (0..80).map(|_| 1 + random(9)).collect();
+            let mut sections: Vec<Option<&'static str>> = (0..80)
+                .map(|i| if i % 23 > 17 { Some("Landscape") } else { None })
+                .collect();
+            let make = |sizes: &[usize], sections: &[Option<&'static str>]| {
+                TestSource::new(sizes.to_vec(), setup.clone()).pages(sections.to_vec())
+            };
+            let mut state = reflow(&make(&sizes, &sections), None, 0, 80, None);
+            let first = random(80);
+            let old_end = 80.min(first + random(3));
+            let added: Vec<usize> = (0..random(3)).map(|_| 1 + random(9)).collect();
+            let added_sections: Vec<Option<&'static str>> = added
+                .iter()
+                .map(|_| {
+                    if random(2) != 0 {
+                        Some("Landscape")
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            sizes.splice(first..old_end, added.iter().copied());
+            sections.splice(first..old_end, added_sections);
+            let end = first + added.len();
+            let next = make(&sizes, &sections);
+            let shifted = shift(&state, first, old_end, end);
+            state = reflow(&next, Some(&shifted), first, end, Some(2));
+            while state.pending.is_some() {
+                state = resume(&next, &state, Some(2));
+            }
+            assert_eq!(state, reflow(&next, None, 0, sizes.len(), None));
+        }
+    }
+}

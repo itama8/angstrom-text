@@ -98,9 +98,10 @@ All other subcommands (`new`, `read`, `numbers`, `edit`, `style`,
 
 | Area | Status |
 | --- | --- |
-| `crates/engine` `document` + `error` | Implemented: `.omakase` v2 schema, serde JSON, validation invariants, error types |
+| `crates/engine` `document` + `error` | Implemented: `.omakase` v2 schema, serde JSON, validation invariants, error types, pure edit operations (`style_block`, `set_page`, `apply_template`, `toggle_mark`) |
 | `crates/engine` `template`, `pages`, `markers` | Implemented: strict template parser/compiler, 18-property registry, single-level `Body` inheritance, page rules and 64th-px sheet geometry, derived auto-numbering markers |
-| `crates/engine` `draft`, `assist`, `flow`, `tables`, `clipboard` | Planned |
+| `crates/engine` `flow` | Implemented: deterministic pagination arithmetic (`reflow`, `resume`, `shift`, `at_top`) over host-supplied measurements |
+| `crates/engine` `draft`, `assist`, `tables`, `clipboard` | Planned |
 | `crates/wasm` | Scaffold (`document_version`) |
 | `crates/cli` | Scaffold (`version`, `--help`) |
 | `web/` editor | Planned; fonts and OFL licenses present |

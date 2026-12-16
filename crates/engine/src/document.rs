@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{EngineError, ValidationCode};
+use crate::template::Template;
 use crate::DOCUMENT_VERSION;
 
 /// What validation needs to know about a parsed template.
@@ -509,6 +510,402 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
         }
         Ok(())
     }
+}
+
+fn block_id(block: &Block) -> &str {
+    match block {
+        Block::Paragraph(paragraph) => &paragraph.id,
+        Block::Table(table) => &table.id,
+    }
+}
+
+fn find_paragraph_mut<'a>(doc: &'a mut Document, id: &str) -> Option<&'a mut Paragraph> {
+    for block in &mut doc.blocks {
+        match block {
+            Block::Paragraph(paragraph) => {
+                if paragraph.id == id {
+                    return Some(paragraph);
+                }
+            }
+            Block::Table(table) => {
+                for row in &mut table.rows {
+                    for cell in row.iter_mut().flatten() {
+                        for paragraph in &mut cell.paragraphs {
+                            if paragraph.id == id {
+                                return Some(paragraph);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Restyle one paragraph (top-level or inside a table cell) without changing
+/// its identity or any mark anchors.
+pub fn style_block(
+    doc: &Document,
+    template: &Template,
+    id: &str,
+    role: &str,
+) -> Result<Document, EngineError> {
+    doc.validate(template)?;
+    if !template.has_role(role) {
+        return Err(EngineError::NotFound {
+            message: format!("unknown role '{role}'"),
+        });
+    }
+    let mut next = doc.clone();
+    let paragraph = find_paragraph_mut(&mut next, id).ok_or_else(|| EngineError::NotFound {
+        message: format!("unknown paragraph id '{id}'"),
+    })?;
+    paragraph.role = role.to_string();
+    next.validate(template)?;
+    Ok(next)
+}
+
+/// Put a contiguous run of top-level blocks on a named page, or back on the
+/// default page when `page` is `None`.
+pub fn set_page(
+    doc: &Document,
+    template: &Template,
+    first_id: &str,
+    last_id: &str,
+    page: Option<&str>,
+) -> Result<Document, EngineError> {
+    doc.validate(template)?;
+    if let Some(name) = page {
+        if !template.has_named_page(name) {
+            return Err(EngineError::NotFound {
+                message: format!("unknown named page '{name}'"),
+            });
+        }
+    }
+    let first = doc
+        .blocks
+        .iter()
+        .position(|block| block_id(block) == first_id)
+        .ok_or_else(|| EngineError::NotFound {
+            message: format!("unknown block id '{first_id}'"),
+        })?;
+    let last = doc
+        .blocks
+        .iter()
+        .position(|block| block_id(block) == last_id)
+        .ok_or_else(|| EngineError::NotFound {
+            message: format!("unknown block id '{last_id}'"),
+        })?;
+    if last < first {
+        return Err(EngineError::NotFound {
+            message: format!("unknown block range '{first_id}'..'{last_id}'"),
+        });
+    }
+    let mut next = doc.clone();
+    for block in &mut next.blocks[first..=last] {
+        match block {
+            Block::Paragraph(paragraph) => paragraph.page = page.map(str::to_string),
+            Block::Table(table) => table.page = page.map(str::to_string),
+        }
+    }
+    next.validate(template)?;
+    Ok(next)
+}
+
+/// Map names that disappeared from `before` to their replacement in `after`.
+///
+/// A single removal paired with a single addition at the same position is
+/// treated as a rename; otherwise the removed name falls back to `fallback`
+/// (`Some("Body")` for styles, `None` for named pages).
+fn moved_names<'a>(
+    before: impl Iterator<Item = &'a str>,
+    after: impl Iterator<Item = &'a str>,
+    fallback: Option<&str>,
+) -> HashMap<String, Option<String>> {
+    let old: Vec<&str> = before.collect();
+    let new: Vec<&str> = after.collect();
+    let gone: Vec<&str> = old
+        .iter()
+        .copied()
+        .filter(|name| !new.contains(name))
+        .collect();
+    let added: Vec<&str> = new
+        .iter()
+        .copied()
+        .filter(|name| !old.contains(name))
+        .collect();
+    let renamed = gone.len() == 1
+        && added.len() == 1
+        && old.iter().position(|&name| name == gone[0])
+            == new.iter().position(|&name| name == added[0]);
+    gone.into_iter()
+        .map(|name| {
+            let target = if renamed {
+                Some(added[0].to_string())
+            } else {
+                fallback.map(str::to_string)
+            };
+            (name.to_string(), target)
+        })
+        .collect()
+}
+
+fn apply_paragraph_moves(
+    paragraph: &mut Paragraph,
+    styles: &HashMap<String, Option<String>>,
+    pages: &HashMap<String, Option<String>>,
+) {
+    if let Some(target) = styles.get(&paragraph.role) {
+        paragraph.role = target.clone().unwrap_or_else(|| "Body".to_string());
+    }
+    if let Some(page) = &paragraph.page {
+        if let Some(target) = pages.get(page) {
+            paragraph.page = target.clone();
+        }
+    }
+}
+
+/// Apply a new template source to `doc`, migrating removed roles to `Body`
+/// (or to a renamed style) and removed named pages to the default page.
+///
+/// The returned document carries `new_source` as its template.
+pub fn apply_template(doc: &Document, new_source: &str) -> Result<Document, EngineError> {
+    let old_template = Template::parse(&doc.template)?;
+    doc.validate(&old_template)?;
+    let new_template = Template::parse(new_source)?;
+
+    let style_moves = moved_names(
+        old_template.style_names(),
+        new_template.style_names(),
+        Some("Body"),
+    );
+    let page_moves = moved_names(
+        old_template.page.named_page_names(),
+        new_template.page.named_page_names(),
+        None,
+    );
+
+    let mut next = doc.clone();
+    next.template = new_source.to_string();
+    for block in &mut next.blocks {
+        match block {
+            Block::Paragraph(paragraph) => {
+                apply_paragraph_moves(paragraph, &style_moves, &page_moves);
+            }
+            Block::Table(table) => {
+                if let Some(page) = &table.page {
+                    if let Some(target) = page_moves.get(page) {
+                        table.page = target.clone();
+                    }
+                }
+                for row in &mut table.rows {
+                    for cell in row.iter_mut().flatten() {
+                        for paragraph in &mut cell.paragraphs {
+                            apply_paragraph_moves(paragraph, &style_moves, &page_moves);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    next.validate(&new_template)?;
+    Ok(next)
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ParagraphLocation {
+    flow: Flow,
+    order: usize,
+    utf16_len: usize,
+}
+
+fn paragraph_locations(doc: &Document) -> HashMap<&str, ParagraphLocation> {
+    let mut locations = HashMap::new();
+    let mut order = 0usize;
+    for (block_index, block) in doc.blocks.iter().enumerate() {
+        match block {
+            Block::Paragraph(paragraph) => {
+                locations.insert(
+                    paragraph.id.as_str(),
+                    ParagraphLocation {
+                        flow: Flow::Prose,
+                        order,
+                        utf16_len: paragraph.text.encode_utf16().count(),
+                    },
+                );
+                order += 1;
+            }
+            Block::Table(table) => {
+                for (row_index, row) in table.rows.iter().enumerate() {
+                    for (column_index, slot) in row.iter().enumerate() {
+                        if let Some(cell) = slot {
+                            let flow = Flow::Cell {
+                                block: block_index,
+                                row: row_index,
+                                column: column_index,
+                            };
+                            for paragraph in &cell.paragraphs {
+                                locations.insert(
+                                    paragraph.id.as_str(),
+                                    ParagraphLocation {
+                                        flow,
+                                        order,
+                                        utf16_len: paragraph.text.encode_utf16().count(),
+                                    },
+                                );
+                                order += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    locations
+}
+
+fn mark_key(
+    point: &MarkPoint,
+    locations: &HashMap<&str, ParagraphLocation>,
+) -> Result<(usize, usize), EngineError> {
+    let Some(location) = locations.get(point.id.as_str()) else {
+        return Err(EngineError::validation(
+            ValidationCode::InvalidMarkEndpoint,
+            format!("mark references unknown paragraph '{}'", point.id),
+            "marks",
+        ));
+    };
+    Ok((location.order, point.offset))
+}
+
+/// Toggle an inline mark over a range in a single text flow.
+///
+/// Matches the prototype's merge/split semantics: a fully covered existing
+/// mark of the same kind is removed (splitting leftovers on either side);
+/// partially overlapping marks are merged into the new range.
+pub fn toggle_mark(
+    doc: &Document,
+    template: &Template,
+    from: MarkPoint,
+    to: MarkPoint,
+    kind: MarkKind,
+) -> Result<Document, EngineError> {
+    doc.validate(template)?;
+    let locations = paragraph_locations(doc);
+
+    let Some(from_location) = locations.get(from.id.as_str()) else {
+        return Err(EngineError::validation(
+            ValidationCode::InvalidMarkEndpoint,
+            format!("mark references unknown paragraph '{}'", from.id),
+            "marks.from",
+        ));
+    };
+    if from.offset > from_location.utf16_len {
+        return Err(EngineError::validation(
+            ValidationCode::InvalidMarkEndpoint,
+            format!(
+                "mark offset {} exceeds paragraph length {} UTF-16 code units",
+                from.offset, from_location.utf16_len
+            ),
+            "marks.from",
+        ));
+    }
+    let Some(to_location) = locations.get(to.id.as_str()) else {
+        return Err(EngineError::validation(
+            ValidationCode::InvalidMarkEndpoint,
+            format!("mark references unknown paragraph '{}'", to.id),
+            "marks.to",
+        ));
+    };
+    if to.offset > to_location.utf16_len {
+        return Err(EngineError::validation(
+            ValidationCode::InvalidMarkEndpoint,
+            format!(
+                "mark offset {} exceeds paragraph length {} UTF-16 code units",
+                to.offset, to_location.utf16_len
+            ),
+            "marks.to",
+        ));
+    }
+    if from_location.flow != to_location.flow {
+        return Err(EngineError::validation(
+            ValidationCode::MarkDifferentFlows,
+            "mark endpoints must be in the same text flow",
+            "marks",
+        ));
+    }
+    let from_key = (from_location.order, from.offset);
+    let to_key = (to_location.order, to.offset);
+    if from_key >= to_key {
+        return Err(EngineError::validation(
+            ValidationCode::MarkOutOfOrder,
+            "mark must be strictly ordered (from < to)",
+            "marks",
+        ));
+    }
+
+    let target_flow = from_location.flow;
+    let mut start = from.clone();
+    let mut start_key = from_key;
+    let mut end = to.clone();
+    let mut end_key = to_key;
+    let mut remove = false;
+    let mut marks = Vec::with_capacity(doc.marks.len() + 1);
+
+    for mark in &doc.marks {
+        let mark_flow = locations
+            .get(mark.from.id.as_str())
+            .map(|location| location.flow);
+        if mark.kind != kind || mark_flow != Some(target_flow) {
+            marks.push(mark.clone());
+            continue;
+        }
+        let mark_from = mark_key(&mark.from, &locations)?;
+        let mark_to = mark_key(&mark.to, &locations)?;
+        if mark_to < from_key || mark_from > to_key {
+            marks.push(mark.clone());
+            continue;
+        }
+        if mark_from <= from_key && mark_to >= to_key {
+            remove = true;
+            if mark_from < from_key {
+                marks.push(Mark {
+                    kind,
+                    from: mark.from.clone(),
+                    to: from.clone(),
+                });
+            }
+            if mark_to > to_key {
+                marks.push(Mark {
+                    kind,
+                    from: to.clone(),
+                    to: mark.to.clone(),
+                });
+            }
+        } else {
+            if mark_from < start_key {
+                start = mark.from.clone();
+                start_key = mark_from;
+            }
+            if mark_to > end_key {
+                end = mark.to.clone();
+                end_key = mark_to;
+            }
+        }
+    }
+    if !remove {
+        marks.push(Mark {
+            kind,
+            from: start,
+            to: end,
+        });
+    }
+
+    let mut next = doc.clone();
+    next.marks = marks;
+    next.validate(template)?;
+    Ok(next)
 }
 
 #[cfg(test)]
@@ -1371,5 +1768,408 @@ mod tests {
         assert!(rendered.contains("version"), "{rendered}");
         assert!(rendered.contains("unsupported-version"), "{rendered}");
         assert!(rendered.contains("9"), "{rendered}");
+    }
+
+    fn edit_template() -> Template {
+        Template::parse("Body {} Title {} Note {}").unwrap()
+    }
+
+    #[test]
+    fn style_block_restyles_top_level_and_cell_paragraphs() {
+        let template = edit_template();
+        let doc = valid_document();
+
+        let styled = style_block(&doc, &template, "p2", "Note").unwrap();
+        let Block::Paragraph(p2) = &styled.blocks[1] else {
+            unreachable!()
+        };
+        assert_eq!(p2.role, "Note");
+        assert_eq!(styled.marks, doc.marks);
+        // Original is untouched.
+        let Block::Paragraph(original_p2) = &doc.blocks[1] else {
+            unreachable!()
+        };
+        assert_eq!(original_p2.role, "Body");
+
+        let styled_cell = style_block(&styled, &template, "p3", "Note").unwrap();
+        let Block::Table(table) = &styled_cell.blocks[2] else {
+            unreachable!()
+        };
+        assert_eq!(
+            table.rows[0][0].as_ref().unwrap().paragraphs[0].role,
+            "Note"
+        );
+
+        assert!(matches!(
+            style_block(&doc, &template, "missing", "Note"),
+            Err(EngineError::NotFound { .. })
+        ));
+        assert!(matches!(
+            style_block(&doc, &template, "p2", "Missing"),
+            Err(EngineError::NotFound { .. })
+        ));
+    }
+
+    #[test]
+    fn set_page_moves_block_ranges_and_clears_to_default() {
+        let template = edit_template();
+        let doc = valid_document();
+        let cleared = set_page(&doc, &template, "p2", "t1", None).unwrap();
+        let Block::Paragraph(p2) = &cleared.blocks[1] else {
+            unreachable!()
+        };
+        assert_eq!(p2.page, None);
+        let Block::Table(table) = &cleared.blocks[2] else {
+            unreachable!()
+        };
+        assert_eq!(table.page, None);
+
+        let restored = set_page(&cleared, &template, "p1", "t1", Some("Landscape")).unwrap();
+        for block in &restored.blocks {
+            let page = match block {
+                Block::Paragraph(p) => p.page.as_deref(),
+                Block::Table(t) => t.page.as_deref(),
+            };
+            assert_eq!(page, Some("Landscape"));
+        }
+
+        assert!(matches!(
+            set_page(&doc, &template, "p2", "t1", Some("Missing")),
+            Err(EngineError::NotFound { .. })
+        ));
+        assert!(matches!(
+            set_page(&doc, &template, "missing", "t1", None),
+            Err(EngineError::NotFound { .. })
+        ));
+        assert!(matches!(
+            set_page(&doc, &template, "t1", "p1", None),
+            Err(EngineError::NotFound { .. })
+        ));
+    }
+
+    #[test]
+    fn apply_template_moves_removed_roles_and_renames_in_place() {
+        let old_source = "Body { font-size: 12pt; } Title { next: Body; } callout { color: red; } Page Landscape {} Page Wide { orientation: landscape; }";
+        let doc = Document::new(
+            old_source,
+            vec![
+                Block::Paragraph(Paragraph {
+                    id: "p1".to_string(),
+                    role: "Title".to_string(),
+                    text: "One".to_string(),
+                    page: Some("Wide".to_string()),
+                }),
+                Block::Paragraph(Paragraph {
+                    id: "p2".to_string(),
+                    role: "callout".to_string(),
+                    text: "Two".to_string(),
+                    page: None,
+                }),
+                Block::Table(Table {
+                    id: "t1".to_string(),
+                    page: Some("Landscape".to_string()),
+                    widths: None,
+                    freeze: None,
+                    rows: vec![vec![Some(Cell {
+                        row_span: 1,
+                        col_span: 1,
+                        value: None,
+                        paragraphs: vec![Paragraph {
+                            id: "p3".to_string(),
+                            role: "callout".to_string(),
+                            text: "cell".to_string(),
+                            page: None,
+                        }],
+                    })]],
+                }),
+            ],
+            vec![],
+        );
+        doc.validate(&Template::parse(old_source).unwrap()).unwrap();
+
+        // `callout` -> `Note` and `Wide` -> `Plate`: single removals/additions
+        // at the same template positions are treated as renames.
+        let renamed_source = "Body { font-size: 12pt; } Title { next: Body; } Note { color: red; } Page Landscape {} Page Plate { orientation: landscape; }";
+        let next = apply_template(&doc, renamed_source).unwrap();
+        assert_eq!(next.template, renamed_source);
+        let Block::Paragraph(p1) = &next.blocks[0] else {
+            unreachable!()
+        };
+        assert_eq!(p1.role, "Title");
+        assert_eq!(p1.page.as_deref(), Some("Plate"));
+        let Block::Paragraph(p2) = &next.blocks[1] else {
+            unreachable!()
+        };
+        assert_eq!(p2.role, "Note");
+        let Block::Table(table) = &next.blocks[2] else {
+            unreachable!()
+        };
+        assert_eq!(table.page.as_deref(), Some("Landscape"));
+        assert_eq!(
+            table.rows[0][0].as_ref().unwrap().paragraphs[0].role,
+            "Note"
+        );
+        // Original document is untouched.
+        assert_eq!(doc.template, old_source);
+
+        // Dropping `callout` and `Wide` falls back to Body and default page;
+        // built-in `Landscape` still exists.
+        let reduced_source = "Body {} Title {} Page Landscape {}";
+        let reduced = apply_template(&doc, reduced_source).unwrap();
+        let Block::Paragraph(p1) = &reduced.blocks[0] else {
+            unreachable!()
+        };
+        assert_eq!(p1.page, None);
+        let Block::Paragraph(p2) = &reduced.blocks[1] else {
+            unreachable!()
+        };
+        assert_eq!(p2.role, "Body");
+        let Block::Table(table) = &reduced.blocks[2] else {
+            unreachable!()
+        };
+        assert_eq!(table.page.as_deref(), Some("Landscape"));
+        assert_eq!(
+            table.rows[0][0].as_ref().unwrap().paragraphs[0].role,
+            "Body"
+        );
+    }
+
+    fn mark_doc() -> Document {
+        Document::new(
+            "Body {} Title {}",
+            vec![
+                Block::Paragraph(paragraph("p1", "Title", "Hello world")),
+                Block::Paragraph(paragraph("p2", "Body", "Second")),
+                Block::Table(Table {
+                    id: "t1".to_string(),
+                    page: None,
+                    widths: None,
+                    freeze: None,
+                    rows: vec![vec![Some(Cell {
+                        row_span: 1,
+                        col_span: 1,
+                        value: None,
+                        paragraphs: vec![paragraph("p3", "Body", "Cell text")],
+                    })]],
+                }),
+            ],
+            vec![],
+        )
+    }
+
+    fn point(id: &str, offset: usize) -> MarkPoint {
+        MarkPoint {
+            id: id.to_string(),
+            offset,
+        }
+    }
+
+    #[test]
+    fn toggle_mark_adds_and_removes_marks() {
+        let template = edit_template();
+        let doc = mark_doc();
+
+        let marked = toggle_mark(
+            &doc,
+            &template,
+            point("p1", 0),
+            point("p1", 5),
+            MarkKind::Bold,
+        )
+        .unwrap();
+        assert_eq!(marked.marks.len(), 1);
+        assert_eq!(marked.marks[0].kind, MarkKind::Bold);
+        assert_eq!(marked.marks[0].from, point("p1", 0));
+        assert_eq!(marked.marks[0].to, point("p1", 5));
+
+        let unmarked = toggle_mark(
+            &marked,
+            &template,
+            point("p1", 0),
+            point("p1", 5),
+            MarkKind::Bold,
+        )
+        .unwrap();
+        assert!(unmarked.marks.is_empty());
+
+        // Toggling a different kind leaves the bold mark alone.
+        let italic = toggle_mark(
+            &marked,
+            &template,
+            point("p1", 2),
+            point("p1", 4),
+            MarkKind::Italic,
+        )
+        .unwrap();
+        assert_eq!(italic.marks.len(), 2);
+    }
+
+    #[test]
+    fn toggle_mark_splits_and_merges_overlaps() {
+        let template = edit_template();
+        let doc = mark_doc();
+        let full = toggle_mark(
+            &doc,
+            &template,
+            point("p1", 0),
+            point("p1", 10),
+            MarkKind::Bold,
+        )
+        .unwrap();
+
+        // Punching a hole splits the mark into two ranges.
+        let split = toggle_mark(
+            &full,
+            &template,
+            point("p1", 2),
+            point("p1", 5),
+            MarkKind::Bold,
+        )
+        .unwrap();
+        assert_eq!(split.marks.len(), 2);
+        assert_eq!(
+            (&split.marks[0].from, &split.marks[0].to),
+            (&point("p1", 0), &point("p1", 2))
+        );
+        assert_eq!(
+            (&split.marks[1].from, &split.marks[1].to),
+            (&point("p1", 5), &point("p1", 10))
+        );
+
+        // Re-toggling the hole merges the touching ranges back into one.
+        let merged = toggle_mark(
+            &split,
+            &template,
+            point("p1", 2),
+            point("p1", 5),
+            MarkKind::Bold,
+        )
+        .unwrap();
+        assert_eq!(merged.marks.len(), 1);
+        assert_eq!(
+            (&merged.marks[0].from, &merged.marks[0].to),
+            (&point("p1", 0), &point("p1", 10))
+        );
+
+        // Toggling a superset merges over an existing mark.
+        let small = toggle_mark(
+            &doc,
+            &template,
+            point("p1", 2),
+            point("p1", 5),
+            MarkKind::Bold,
+        )
+        .unwrap();
+        let superset = toggle_mark(
+            &small,
+            &template,
+            point("p1", 0),
+            point("p1", 10),
+            MarkKind::Bold,
+        )
+        .unwrap();
+        assert_eq!(superset.marks.len(), 1);
+        assert_eq!(
+            (&superset.marks[0].from, &superset.marks[0].to),
+            (&point("p1", 0), &point("p1", 10))
+        );
+    }
+
+    #[test]
+    fn toggle_mark_spans_paragraphs_within_a_flow_and_respects_flows() {
+        let template = edit_template();
+        let doc = mark_doc();
+
+        let across = toggle_mark(
+            &doc,
+            &template,
+            point("p1", 3),
+            point("p2", 2),
+            MarkKind::Underline,
+        )
+        .unwrap();
+        assert_eq!(across.marks.len(), 1);
+        let removed = toggle_mark(
+            &across,
+            &template,
+            point("p1", 3),
+            point("p2", 2),
+            MarkKind::Underline,
+        )
+        .unwrap();
+        assert!(removed.marks.is_empty());
+
+        // Cell paragraphs are their own flow.
+        let cell_mark = toggle_mark(
+            &doc,
+            &template,
+            point("p3", 0),
+            point("p3", 4),
+            MarkKind::Bold,
+        )
+        .unwrap();
+        assert_eq!(cell_mark.marks.len(), 1);
+        assert_eq!(cell_mark.marks[0].from, point("p3", 0));
+
+        assert_eq!(
+            toggle_mark(
+                &doc,
+                &template,
+                point("p1", 0),
+                point("p3", 1),
+                MarkKind::Bold
+            )
+            .unwrap_err()
+            .validation_code(),
+            Some(ValidationCode::MarkDifferentFlows)
+        );
+        assert_eq!(
+            toggle_mark(
+                &doc,
+                &template,
+                point("p2", 1),
+                point("p1", 1),
+                MarkKind::Bold
+            )
+            .unwrap_err()
+            .validation_code(),
+            Some(ValidationCode::MarkOutOfOrder)
+        );
+        assert_eq!(
+            toggle_mark(
+                &doc,
+                &template,
+                point("p1", 2),
+                point("p1", 2),
+                MarkKind::Bold
+            )
+            .unwrap_err()
+            .validation_code(),
+            Some(ValidationCode::MarkOutOfOrder)
+        );
+        assert_eq!(
+            toggle_mark(
+                &doc,
+                &template,
+                point("p1", 0),
+                point("p1", 12),
+                MarkKind::Bold
+            )
+            .unwrap_err()
+            .validation_code(),
+            Some(ValidationCode::InvalidMarkEndpoint)
+        );
+        assert_eq!(
+            toggle_mark(
+                &doc,
+                &template,
+                point("missing", 0),
+                point("p1", 1),
+                MarkKind::Bold
+            )
+            .unwrap_err()
+            .validation_code(),
+            Some(ValidationCode::InvalidMarkEndpoint)
+        );
     }
 }
