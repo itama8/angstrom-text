@@ -97,9 +97,9 @@ Prerequisites:
 cargo test --workspace                    # engine, WASM JSON, CLI, and template tests
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
-cargo build --release                     # native binary: target/release/angstrom
 wasm-pack build crates/wasm --target web --release --out-dir ../../web/pkg
-                                          # WASM module for the web editor (generated output)
+                                          # rebuild the editor’s WASM before embedding it
+cargo build --release                     # native binary: target/release/angstrom
 ./target/release/angstrom bench 1000      # edit + markers + reflow benchmark
 ./target/release/angstrom serve --file report.omakase   # LAN editor: URL + QR
 ./target/release/angstrom --help          # headless CLI usage
@@ -107,7 +107,7 @@ wasm-pack build crates/wasm --target web --release --out-dir ../../web/pkg
 
 CLI commands currently implemented: `version`, `new`, `read`, `numbers`,
 `edit`, `style`, `style-block`, `page`, `insert-table`, `set-cell`, `grid`,
-`template`, `bench`, `serve`, plus `--help`; running `angstrom` with no
+`template`, `export-docx`, `bench`, `serve`, plus `--help`; running `angstrom` with no
 command is the same as `serve`. `serve` embeds `web/`, the prebuilt WASM
 package, fonts, and starter templates into the single binary, binds
 `0.0.0.0` on the first free port from 3000 (or exactly `--port N`), opens the
@@ -131,6 +131,33 @@ If a system `rustc` shadows rustup's, prefix the `wasm-pack` command with
 fresh clone can run `cargo test` and `cargo build --release` without rebuilding
 WASM first.
 
+## Export
+
+- **Download DOCX** in the editor (next to **Print**), or run
+  `angstrom export-docx report.omakase report.docx`. The CLI does not
+  overwrite an existing file. The export contains editable paragraphs,
+  named styles, tables, embedded bundled fonts, and live page-number fields.
+  It does not include comments, tracked changes, or other fields. Numbered
+  paragraph markers are editable text, not Word auto-numbering.
+- **Print** opens the browser’s print dialog. Choose **Save as PDF** when
+  preserving the editor’s page breaks matters more than continued editing.
+
+Run `scripts/check-docx-pagination.sh` after the release build to compare the
+fictional experiment corpus with Chromium print-to-PDF. The check needs
+Python 3, Chromium (`CHROMIUM` overrides `/bin/chromium`), `curl`, Poppler’s
+`pdftotext`, and Node with `playwright-core` on its module path (`NODE_PATH`).
+It skips if LibreOffice is absent. Set `ANGSTROM_DOCX_CLICK=1` to click the
+browser button as well and compare the download to the CLI output byte for
+byte. The script prints a temporary directory with both PDFs and the DOCX.
+
+On the five-document corpus, Chromium print and LibreOffice 26.8.1.1 matched
+**21 of 38 page boundaries** (report 5/7, proposal 4/7, airy 3/7, trim 4/6,
+long 5/11). Boundary matches require the same source word on the same page;
+extra or unidentified page starts count as misses. Four documents had the
+same page count; the long document was 11 pages in Chromium and 12 in the
+DOCX render. The older 37/38 prototype used a different app pagination
+baseline and is not a result for this exporter.
+
 ### Model settings
 
 - Coding agent: Claude Code.
@@ -150,6 +177,7 @@ WASM first.
 | `crates/engine` `tables`, `clipboard` | Implemented: rectangular table grid ops (insert/delete/move rows/cols, merge/split, clear, widths/freeze, set cell), zero-DOM HTML/TSV clipboard reader and writer with limits |
 | `crates/engine` `draft`, `assist` | Implemented: a tolerant reader for half-typed templates; `press` decides every key in the template editor (Enter re-prints the rule one setting per line and opens the next line, an empty line's Enter leaves the rule, a loose name's Enter opens it, brackets/quotes pair and step over, `}` tidies, Backspace removes empty pairs/lines); `complete` offers only at the end of a line — settings the rule lacks (prefix, initials `fs`, part `bottom`, letters `pdl`), values other rules use most, units, attached values (`fs13`, `c#333`), words that bring their setting (`center`), and new rules copied from the rule their name points to; `check` places each problem on its text; `tidy` prints the canonical template for Apply |
 | `crates/wasm` | Implemented: JSON bridge over engine operations (`validate_document`, `parse_template`, `numbers`, edits, clipboard/table grid, `sheet_metrics`, `reflow_pages`, `check_draft`, `rules_press`, `rules_complete`, `rules_check`, `rules_tidy`, `rules_next_value`, `replace_range`, `split_paragraph`) |
+| DOCX export | Editable OOXML from one pure exporter, called by CLI and browser; the browser fetches font bytes on demand. |
 | `crates/cli` | Implemented: headless commands plus `serve` (embedded web/WASM/fonts/templates, LAN URL + ASCII QR, `GET/PUT /api/doc`) |
 | `web/` editor | Implemented: one contenteditable surface across all paginated sheets (native mouse/keyboard/touch selection across paragraphs and pages) shown at one shared scale with aligned left margins, so landscape sheets keep their true size and scroll sideways only when needed, brackets and quotes that close themselves in prose, drag-to-reorder styles (rewrites the template's rule order), live re-pagination while typing, paragraphs that split between lines across pages and stay editable as one paragraph (typing, selection and deletion across the break), the first pagination waiting for the bundled faces so a cold open breaks pages exactly as a warm reload (and re-measuring if a face arrives later), Enter role transitions, rendered bold/italic/underline, floating selection toolbar with Ctrl/Cmd+B/I/U (also at a blank caret: the next typed text takes the chosen formatting), page kinds that change from the current page onward, page numbers in the margin from the `Page` rule's `folio` (hidden on screen from selection and from print only where suppressed), a ghost dot on a paragraph's previous style that travels to the new one when you move on, Alt peek for shortcut hints and Alt+↑/↓ to step styles, undo/redo via Ctrl/Cmd+Z, Shift+Z, Y, table cell editing styled by the template's `Table` rule (booktabs rules, header fill and weight, padding, right-aligned tabular figures, tables that split between rows with repeated header rows and a "(continued)" label), clipboard table and multi-line paste, a right-hand template menu that names the active template when the report's template matches one, a typesetting editor (tinted rule parts, ghost completion at the caret, problems beside their line, Tab/Enter/Ctrl+Enter) with a template builder (an editable portrait playground page showing every style in its own look with its numbering, a guide page explaining Page, Body and every setting with copyable examples, live as rules change, and a library of starter and saved templates whose rules copy in with one click, shown as they appear in a report and dropping a `next` the template cannot resolve), continuous ArrowUp/ArrowDown across page boundaries, print CSS, mobile scaling, localStorage + `/api/doc` save |
 | `templates/` starter templates | Implemented: proposal, engineering-report, essay, notes (shared 15-role core contract; rationale in [docs/report-formatting.md](docs/report-formatting.md)) |
@@ -160,14 +188,30 @@ WASM first.
 | Metric | Target | Measured |
 | --- | --- | --- |
 | Engine edit + marker recount + reflow (1,000 paragraphs) | < 1 ms | **0.614–0.655 ms avg / 0.583 ms min** over 5 runs after all four gaps (release, `angstrom bench 1000`, 25 iterations each, Dec 17 2026; 0.630 ms avg on the pre-G1 commit on the same machine) |
-| WASM module, gzipped | < 200 KiB | **179,641 bytes (~175.4 KiB)** (`wasm-pack --release`, `wasm-opt` disabled, `gzip -9`, Dec 16 2026) |
-| Initial web payload (JS + CSS + WASM, excl. fonts), gzipped | < 250 KiB | **210,307 bytes (~205.4 KiB)** (sum of `gzip -9` WASM + JS glue + app JS + CSS) |
-| Release native binary (with embedded web app) | < 5 MiB | **2.9 MiB** (includes web app, fonts, WASM, templates) |
+| WASM module, gzipped | < 200 KiB | **222,225 bytes (~217.0 KiB)** with DOCX export (`wasm-pack --release`, `wasm-opt` disabled, `gzip -9`, Dec 17 2026) |
+| Initial web payload (JS + CSS + WASM, excl. fonts), gzipped | < 250 KiB | **269,896 bytes (~263.6 KiB)** at the DOCX milestone (sum of `gzip -9` WASM + JS glue + app JS + CSS) |
+| Release native binary (with embedded web app) | < 5 MiB | **3.31 MiB** at the DOCX milestone (includes web app, fonts, WASM, templates) |
 | Cold load vs warm reload pagination | Identical page breaks | **Identical** on 5 test documents (report, essay, table, table-essay, folio) in headless Chromium, including a cold load with font responses delayed 400 ms; first pagination waits for all 6 bundled faces |
 | Browser warm load to first keystroke | < 100 ms | **59–64 ms warm reloads**; 117 ms cold headless Chromium on localhost |
 | Print fidelity | Screen breaks == `@media print` PDF breaks | Verified on the sample document: 5 rendered sheets produced a 5-page A4 PDF in headless Chromium |
 
 ## Known limitations
+
+- Microsoft Word was not available for verification. LibreOffice Writer is
+  the compatibility proxy, not a guarantee of Word rendering or editing
+  behavior. Word may wrap and repaginate differently from the editor, which
+  can split paragraphs that the export keeps together. Use Print / PDF for
+  the editor’s exact layout.
+- DOCX requests tabular/proportional and lining/old-style figures via Word's
+  OpenType properties. The result depends on the font and the reader's
+  support. Tables use an equal-width grid or reader auto-fit rather than
+  saved column widths; frozen header rows repeat but the continuation label
+  is omitted.
+- Page numbers and totals stay live. First-page folio changes and named
+  section folios are supported; numbered page rules after Page 1 are omitted.
+  A Page 1 size/orientation change applies to the entire first Word section.
+  Header/footer placement can differ slightly from the browser. Export offers
+  layout notes in the editor and warnings on CLI stderr.
 
 - Selection runs across prose paragraphs and pages; a table is selected as a
   whole (deleting a range that spans it removes it), and selection inside a

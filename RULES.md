@@ -98,7 +98,8 @@ count, spend, and estimated savings earn no judging points.
   single `angstrom` binary opens the editor in the user's own browser).
 - **DOCX export is in scope** (decided Dec 16): formatting only (named styles,
   marks, tables, page geometry, keep/widow rules, embedded fonts) so the file
-  keeps editing cleanly in Word. No tracked changes, comments, or fields.
+  keeps editing cleanly in Word. No tracked changes, comments, or fields other
+  than those needed for live page numbers.
 - **Vertical slice first:** keep the end-to-end demo path working early
   (template parser → pages/flow → markers → WASM → minimal web editor →
   `angstrom serve` → one template → bench) before polishing assist/clipboard.
@@ -117,6 +118,8 @@ count, spend, and estimated savings earn no judging points.
 - [x] Indie track chosen; model option Nexus Auto recorded in README.
 - [x] Prior work, AI assistance, and third-party assets disclosed in README.
 - [x] OFL font license texts included in `web/fonts/`.
+- [x] DOCX export shares one pure engine operation across CLI and WASM;
+      ZIP parts, markers, sections, and folios are derived at export time.
 - [x] No private/client files, credentials, or unrelated data in the repo.
 - [ ] Confirm registration email == Nexus account == HackerSquad submission.
 - [ ] Save redacted Nexus Analytics + Savings dashboard screenshots and
