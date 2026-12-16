@@ -9,12 +9,21 @@
 
 pub mod document;
 pub mod error;
+pub mod markers;
+pub mod pages;
+pub mod template;
 
 pub use document::{
     validate, Block, Cell, CellValue, Document, Freeze, Mark, MarkKind, MarkPoint, Paragraph,
     Table, TemplateContext,
 };
 pub use error::{EngineError, Span, ValidationCode, ValidationError};
+pub use markers::{digit_path, number_blocks, outer_path, parse_marker};
+pub use pages::{px, snap, Orientation, PageRule, PageSetup, PaperSize, Sheet, GAP_MM, MARGIN_MM};
+pub use template::{
+    parse as parse_template, StyleRule, Template, DEFAULT_TEMPLATE, STYLE_PROPERTIES,
+    TEMPLATE_PROPERTIES,
+};
 
 /// Semantic version of the `.omakase` document schema handled by this engine.
 pub const DOCUMENT_VERSION: u32 = 2;

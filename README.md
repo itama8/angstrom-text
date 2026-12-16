@@ -99,7 +99,8 @@ All other subcommands (`new`, `read`, `numbers`, `edit`, `style`,
 | Area | Status |
 | --- | --- |
 | `crates/engine` `document` + `error` | Implemented: `.omakase` v2 schema, serde JSON, validation invariants, error types |
-| `crates/engine` `template`, `markers`, `draft`, `assist`, `pages`, `flow`, `tables`, `clipboard` | Planned |
+| `crates/engine` `template`, `pages`, `markers` | Implemented: strict template parser/compiler, 18-property registry, single-level `Body` inheritance, page rules and 64th-px sheet geometry, derived auto-numbering markers |
+| `crates/engine` `draft`, `assist`, `flow`, `tables`, `clipboard` | Planned |
 | `crates/wasm` | Scaffold (`document_version`) |
 | `crates/cli` | Scaffold (`version`, `--help`) |
 | `web/` editor | Planned; fonts and OFL licenses present |
