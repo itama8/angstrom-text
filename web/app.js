@@ -93,18 +93,23 @@ function cssEscape(id) {
 
 function refreshTemplate() {
   templateInfo = JSON.parse(callWasm(() => wasm.parse_template(doc.template)));
+  const baseSheet = JSON.parse(callWasm(() => wasm.sheet_metrics(doc.template, 0, null)));
+  const root = document.documentElement.style;
+  root.setProperty("--paper-width", `${baseSheet.width}px`);
+  root.setProperty("--measure", `${baseSheet.measure}px`);
+  root.setProperty("--margin", `${baseSheet.margin}px`);
+  root.setProperty("--gap", `${baseSheet.gap}px`);
   let css = "";
   for (const style of templateInfo.styles) {
     const cls = `.role-${style.name}`;
+    const indent = style.resolved["text-indent"];
+    const hang = indent ? `calc(-1 * ${indent})` : "0px";
     css += `${cls} {`;
     for (const [key, value] of Object.entries(style.resolved)) {
       if (key === "next" || key === "marker") continue;
       css += `${key}: ${value};`;
     }
-    css += "}\n";
-    if (style.marker) {
-      css += `${cls}[data-marker]::before { content: attr(data-marker) " "; }\n`;
-    }
+    css += `--hang: ${hang};}\n`;
   }
   $("#template-css").textContent = css;
   renderStyleButtons();
@@ -117,20 +122,28 @@ function activeParaRole() {
 
 function updateActiveStyle() {
   const role = activeParaRole();
-  for (const button of document.querySelectorAll("#style-buttons button")) {
-    button.classList.toggle("active", button.dataset.role === role);
+  for (const button of document.querySelectorAll("#styles button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.role === role));
   }
 }
 
 function renderStyleButtons() {
-  const container = $("#style-buttons");
+  const container = $("#styles");
   container.innerHTML = "";
   templateInfo.styles.forEach((style, index) => {
     const button = document.createElement("button");
-    button.textContent = style.name;
+    const label = document.createElement("span");
+    label.textContent = style.name;
+    button.appendChild(label);
+    if (index < 9) {
+      const key = document.createElement("kbd");
+      key.textContent = `Alt ${index + 1}`;
+      button.appendChild(key);
+      button.setAttribute("aria-keyshortcuts", `Alt+${index + 1}`);
+    }
     button.dataset.role = style.name;
-    if (index < 9) button.title = `${style.name} (Alt+${index + 1})`;
-    if (activeParaRole() === style.name) button.classList.add("active");
+    button.setAttribute("aria-pressed", String(activeParaRole() === style.name));
+    button.addEventListener("mousedown", (event) => event.preventDefault());
     button.addEventListener("click", () => applyStyle(style.name));
     container.appendChild(button);
   });
@@ -167,18 +180,39 @@ function scheduleSave() {
   saveTimer = setTimeout(saveNow, 350);
 }
 
+let saveStatusTimer = null;
+function setSaveStatus(message, failed = false) {
+  const element = $("#save-status");
+  if (!element) return;
+  element.textContent = message;
+  element.classList.toggle("failure", failed);
+  clearTimeout(saveStatusTimer);
+  if (!failed) {
+    saveStatusTimer = setTimeout(() => {
+      element.textContent = "";
+    }, 1600);
+  }
+}
+
 async function saveNow() {
   const json = JSON.stringify(doc);
+  let storedLocally = false;
   try {
     localStorage.setItem("angstrom.doc.v1", json);
+    storedLocally = true;
   } catch {}
+  let storedOnServer = false;
   try {
-    await fetch("/api/doc", {
+    const response = await fetch("/api/doc", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: json,
     });
+    storedOnServer = response.ok;
   } catch {}
+  if (storedOnServer) setSaveStatus("Saved");
+  else if (storedLocally) setSaveStatus("Saved locally");
+  else setSaveStatus("Save failed", true);
 }
 
 async function fetchTemplate(name) {
@@ -246,7 +280,7 @@ async function sampleDocument() {
         "Finding",
         "Peak monthly demand exceeds harvested supply in July and August, so a small top-up connection remains necessary.",
       ),
-      paragraph("p11", "TableCaption", "Table 1: Projected demand and harvested supply by stage"),
+      { ...paragraph("p11", "TableCaption", "Projected demand and harvested supply by stage"), page: "Landscape" },
       {
         type: "table",
         id: "t1",
@@ -638,8 +672,11 @@ function renderSheets(state) {
 }
 
 function fitScale() {
-  const wrap = $("#sheets-wrap");
-  const available = Math.max(220, wrap.clientWidth - 24);
+  const article = document.querySelector("article");
+  const sheets = $("#sheets");
+  const styles = getComputedStyle(sheets);
+  const padding = (parseFloat(styles.paddingLeft) || 0) + (parseFloat(styles.paddingRight) || 0);
+  const available = Math.max(220, article.clientWidth - padding);
   for (const frame of document.querySelectorAll(".sheet-frame")) {
     const width = Number(frame.dataset.width);
     const height = Number(frame.dataset.height);
@@ -823,10 +860,13 @@ function runRulesDiagnostics() {
 function toggleRules(force) {
   rulesOpen = force ?? !rulesOpen;
   $("#rules-panel").hidden = !rulesOpen;
+  $("#app").classList.toggle("editing", rulesOpen);
+  $("#rules-btn").setAttribute("aria-expanded", String(rulesOpen));
   if (rulesOpen) {
     $("#rules-input").value = doc.template;
     runRulesDiagnostics();
   }
+  requestAnimationFrame(fitScale);
 }
 
 function bindControls() {

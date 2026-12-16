@@ -7,52 +7,56 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <header class="app-chrome">
-      <div class="brand">Angstrom <span>Text</span></div>
-      <div class="toolbar">
-        <div id="style-buttons" class="style-buttons" role="group" aria-label="Paragraph styles"></div>
-        <div class="group">
-          <button id="bold-btn" title="Bold (Ctrl+B)"><b>B</b></button>
-          <button id="italic-btn" title="Italic (Ctrl+I)"><i>I</i></button>
-          <button id="underline-btn" title="Underline (Ctrl+U)"><u>U</u></button>
+    <main id="app">
+      <aside aria-label="Styles and typesetting">
+        <div class="brand">Angstrom <span>Text</span></div>
+        <div id="styles" class="styles" aria-label="Paragraph styles"></div>
+        <div class="aside-tools">
+          <button id="rules-btn" aria-expanded="false">Typesetting</button>
+          <div class="tool-row">
+            <button id="page-btn" title="Cycle named page (Alt+P)">Page <kbd>Alt P</kbd></button>
+            <button id="print-btn" title="Print / Save PDF (Ctrl+P)">Print</button>
+          </div>
+          <div class="tool-row format-row" aria-label="Inline emphasis">
+            <button id="bold-btn" class="icon" title="Bold (Ctrl+B)"><b>B</b></button>
+            <button id="italic-btn" class="icon" title="Italic (Ctrl+I)"><i>I</i></button>
+            <button id="underline-btn" class="icon" title="Underline (Ctrl+U)"><u>U</u></button>
+            <button id="undo-btn" title="Undo (Ctrl+Z)">Undo</button>
+            <button id="redo-btn" title="Redo (Ctrl+Y)">Redo</button>
+          </div>
+          <select id="template-select" title="Swap template" aria-label="Swap template">
+            <option value="">Template…</option>
+            <option value="default">Default</option>
+            <option value="proposal">Proposal</option>
+            <option value="engineering-report">Engineering Report</option>
+            <option value="essay">Essay</option>
+            <option value="notes">Notes</option>
+          </select>
         </div>
-        <div class="group">
-          <button id="page-btn" title="Cycle named page (Alt+P)">Page</button>
-          <button id="rules-btn" title="Typesetting rules">Rules</button>
-          <button id="undo-btn" title="Undo (Ctrl+Z)">Undo</button>
-          <button id="redo-btn" title="Redo (Ctrl+Y)">Redo</button>
-          <button id="print-btn" title="Print / Save PDF (Ctrl+P)">Print</button>
-        </div>
-        <select id="template-select" title="Swap template" aria-label="Swap template">
-          <option value="">Template…</option>
-          <option value="default">Default</option>
-          <option value="proposal">Proposal</option>
-          <option value="engineering-report">Engineering Report</option>
-          <option value="essay">Essay</option>
-          <option value="notes">Notes</option>
-        </select>
-      </div>
-      <div id="telemetry" class="telemetry">loading…</div>
-    </header>
-
-    <section id="rules-panel" class="rules-panel app-chrome" hidden>
-      <div class="rules-head">
-        <strong>Typesetting</strong>
-        <span id="rules-hint" class="hint">Tab completes · Enter formats · Apply commits</span>
-        <div class="rules-actions">
-          <button id="rules-defaults">Defaults</button>
-          <button id="rules-cancel">Cancel</button>
-          <button id="rules-apply" class="primary">Apply</button>
-        </div>
-      </div>
-      <textarea id="rules-input" spellcheck="false" aria-label="Template rules"></textarea>
-      <div id="rules-diagnostics" class="diagnostics"></div>
-    </section>
-
-    <main id="sheets-wrap" class="sheets-wrap">
-      <div id="sheets" class="sheets"></div>
+        <section id="rules-panel" class="rules-panel" hidden>
+          <p class="rules-help">
+            One rule per paragraph style. <b>Body</b> supplies the defaults. Use
+            <b>next</b> for Enter. <b>Page</b> sets the paper. Press <b>Alt P</b> in
+            the report to turn a passage or table landscape. <b>Tab</b> completes
+            declarations and rule names; <b>Enter</b> formats the current line.
+          </p>
+          <textarea id="rules-input" spellcheck="false" aria-label="Typesetting rules"></textarea>
+          <div id="rules-diagnostics" class="diagnostics" role="alert"></div>
+          <div class="rules-actions">
+            <button id="rules-apply" class="primary">Apply</button>
+            <button id="rules-cancel">Cancel</button>
+            <button id="rules-defaults">Defaults</button>
+          </div>
+        </section>
+        <footer>
+          <span id="telemetry"></span>
+          <span id="save-status" role="status"></span>
+        </footer>
+      </aside>
+      <article aria-label="Report">
+        <div id="sheets" class="sheets"></div>
+      </article>
     </main>
-
     <div id="error-bar" class="error-bar" hidden></div>
     <script type="module" src="/app.js"></script>
   </body>
