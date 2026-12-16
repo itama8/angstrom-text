@@ -1,6 +1,8 @@
 Page {
   size: A4;
   orientation: portrait;
+  folio: "1";
+  folio-position: bottom-center;
 }
 Page Landscape {
   orientation: landscape;

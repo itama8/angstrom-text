@@ -349,3 +349,34 @@ fn numerals_complete_for_styles() {
         format!("{SHEET}Shout {{\n  font-variant-numeric: lining-nums oldstyle-nums;\n}}\n");
     assert!(check(&source).problems[0].message.contains("takes one of"));
 }
+
+#[test]
+fn folio_completes_and_checks_on_page_rules() {
+    let base = "Body {}\nPage {\n  size: A4;\n  orientation: portrait;\n}\n";
+    let (out, _) = tab(&format!("{base}Page 1 {{\n  fol|\n}}")).unwrap();
+    assert!(out.contains("folio: |"), "{out}");
+    let (out, offer) = tab(&format!("{base}Page {{\n  folio: \"Page 1 o|\n}}")).unwrap();
+    assert!(out.contains("folio: \"Page 1 of 1\";|"), "{out}");
+    assert!(offer.options.contains(&"\"Page 1 of 1\"".to_string()));
+    let (out, _) = tab(&format!("{base}Page 1 {{\n  folio: n|\n}}")).unwrap();
+    assert!(out.contains("folio: none;|"), "{out}");
+    let (out, _) = tab(&format!("{base}Page {{\n  folio-position: bottom-r|\n}}")).unwrap();
+    assert!(out.contains("folio-position: bottom-right;|"), "{out}");
+    // A bare pattern is quoted like a marker; a good one checks clean.
+    let tidied = tidy(&format!("{base}Page 1 {{\n  folio: Page 1 of 1;\n}}"));
+    assert!(tidied.contains("folio: \"Page 1 of 1\";"), "{tidied}");
+    let source =
+        "Body {}\nPage {\n  folio: \"Page 12\";\n  folio-position: middle;\n}\n".to_string();
+    let look = check(&source);
+    let spots: Vec<&str> = look
+        .problems
+        .iter()
+        .map(|p| &source[p.from..p.to])
+        .collect();
+    assert_eq!(spots, vec!["\"Page 12\"", "middle"], "{:?}", look.problems);
+    assert!(check(
+        "Body {}\nPage {\n  folio: \"Page 1 of 1\";\n  folio-position: bottom-center;\n}\nPage 1 {\n  folio: none;\n}\n"
+    )
+    .problems
+    .is_empty());
+}

@@ -1058,6 +1058,16 @@ function renderSheets(state) {
       sheetElement.appendChild(buildBlockElement(block, { editable: true, piece: { from, to } }));
       if (inside) break;
     }
+    // The folio is printed matter, not editable text: a page number in the
+    // margin, from the Page rule's `folio` pattern and `folio-position`.
+    if (sheet.folio) {
+      const folio = document.createElement("div");
+      folio.className = "folio";
+      folio.dataset.position = sheet.folioPosition ?? "bottom-center";
+      folio.setAttribute("aria-hidden", "true");
+      folio.textContent = callWasm(() => wasm.folio(sheet.folio, index + 1, pages.length));
+      sheetElement.appendChild(folio);
+    }
     frame.appendChild(sheetElement);
     sheetsElement.appendChild(frame);
   }
@@ -1545,7 +1555,13 @@ function idleSync() {
   dirtyParagraphs.clear();
   const stray = [...sheetsRoot().querySelectorAll(".sheet")].some((sheet) =>
     [...sheet.childNodes].some(
-      (node) => !(node.nodeType === 1 && (node.classList.contains("para") || node.classList.contains("table-block"))),
+      (node) =>
+        !(
+          node.nodeType === 1 &&
+          (node.classList.contains("para") ||
+            node.classList.contains("table-block") ||
+            node.classList.contains("folio"))
+        ),
     ),
   );
   const state = computeFlow();
@@ -3221,6 +3237,14 @@ Page Landscape {
   orientation: landscape;
 }</pre>
 <p>Sizes: A3, A4, A5, Letter, Legal. Orientation: portrait or landscape.</p>
+<p>A <code>folio</code> prints a page number in the margin: write the pattern in quotes, with <code>1</code> for the page number and a second <code>1</code> for the page count. <code>folio-position</code> puts it in one of the four corners or centres. A numbered page such as <code>Page 1</code> can turn it off, for a cover.</p>
+<pre>Page {
+  folio: "Page 1 of 1";
+  folio-position: bottom-center;
+}
+Page 1 {
+  folio: none;
+}</pre>
 <h2>Body, and every other style</h2>
 <p><code>Body</code> must exist. Every other style starts from Body and only states what differs, so changing Body's font changes the whole report.</p>
 <pre>Body {
@@ -3382,7 +3406,10 @@ function crossPageArrow(event) {
   const para = closestPara(selection.focusNode);
   if (!para || !sheetsRoot().contains(para)) return false;
   const sheet = para.closest(".sheet");
-  const edge = down ? sheet.lastElementChild : sheet.firstElementChild;
+  const blocks = [...sheet.children].filter((child) =>
+    child.matches(".para, .table-block"),
+  );
+  const edge = down ? blocks[blocks.length - 1] : blocks[0];
   if (edge !== para) return false;
   const here = caretRect();
   if (!here) return false;

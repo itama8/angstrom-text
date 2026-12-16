@@ -125,6 +125,35 @@ export function engine_version() {
 }
 
 /**
+ * Fill a folio pattern: the first standalone `1` is the page number, the
+ * second the page count.
+ * @param {string} pattern
+ * @param {number} number
+ * @param {number} total
+ * @returns {string}
+ */
+export function folio(pattern, number, total) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const val2 = +number;
+        const val3 = +total;
+        const ptr0 = passStringToWasm0(pattern, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.folio(retptr, ptr0, len0, val2, val3);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        deferred4_0 = r0;
+        deferred4_1 = r1;
+        return getStringFromWasm0(r0, r1);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export3(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
  * @param {string} doc_json
  * @param {string} table_id
  * @param {string} op_json

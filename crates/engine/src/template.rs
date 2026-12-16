@@ -11,7 +11,7 @@ use crate::document::TemplateContext;
 use crate::error::{EngineError, Span};
 use crate::flow::Keep;
 use crate::markers::{counter_parent, digit_path, outer_path, parse_marker};
-use crate::pages::{Orientation, PageRule, PageSetup, PaperSize};
+use crate::pages::{Folio, FolioPosition, Orientation, PageRule, PageSetup, PaperSize};
 use crate::table_style::{normalize_table_property, TableStyle};
 
 /// The 17 style properties that may appear on a style rule.
@@ -392,12 +392,22 @@ impl<'a> Parser<'a> {
                     Some(orientation) => rule.orientation = Some(orientation),
                     None => return Err(check_error(header, entry, entry_span)),
                 },
+                "folio" => match Folio::parse(value) {
+                    Ok(folio) => rule.folio = Some(folio),
+                    Err(reason) => {
+                        return Err(template_error(format!("{header} — {reason}"), entry_span));
+                    }
+                },
+                "folio-position" => match FolioPosition::parse(value) {
+                    Some(position) => rule.folio_position = Some(position),
+                    None => return Err(check_error(header, entry, entry_span)),
+                },
                 _ => return Err(check_error(header, entry, entry_span)),
             }
         }
 
         match target {
-            Target::Default => self.page.all = self.page.all.merged(rule),
+            Target::Default => self.page.all = self.page.all.clone().merged(rule),
             Target::Numbered(number) => {
                 self.page.numbered.insert(number, rule);
             }
@@ -969,6 +979,10 @@ mod tests {
     fn page_rules_reject_unknown_properties_and_values() {
         for bad in [
             "Page { margin: 1mm; }",
+            "Page { folio: 1; }",
+            "Page { folio: \"2\"; }",
+            "Page { folio: \"1 1 1\"; }",
+            "Page { folio-position: middle; }",
             "Page { size: A9; }",
             "Page { orientation: sideways; }",
             "Page { size: ; }",
@@ -978,6 +992,25 @@ mod tests {
             let err = Template::parse(&source).unwrap_err();
             assert!(matches!(err, EngineError::Template { .. }), "{bad}: {err}");
         }
+    }
+
+    #[test]
+    fn page_rules_take_a_folio_and_its_position() {
+        let template = Template::parse(
+            "Body {} Page { folio: \"Page 1 of 1\"; folio-position: Bottom-Right; } Page 1 { folio: none; } Page Landscape { folio-position: bottom-left; }",
+        )
+        .unwrap();
+        let all = template.page.all.clone();
+        assert_eq!(all.folio, Some(Folio::Text("Page 1 of 1".to_string())));
+        assert_eq!(all.folio_position, Some(FolioPosition::BottomRight));
+        let cover = template.page.sheet(0, None);
+        assert_eq!(cover.folio_text(1, 2), None, "Page 1 suppresses the folio");
+        assert_eq!(cover.folio_position, FolioPosition::BottomRight);
+        let second = template.page.sheet(1, None);
+        assert_eq!(second.folio_text(2, 2).as_deref(), Some("Page 2 of 2"));
+        let landscape = template.page.sheet(1, Some("Landscape"));
+        assert_eq!(landscape.folio_position, FolioPosition::BottomLeft);
+        assert_eq!(landscape.folio_text(2, 2).as_deref(), Some("Page 2 of 2"));
     }
 
     #[test]

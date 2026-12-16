@@ -84,11 +84,134 @@ impl Orientation {
     }
 }
 
+/// Where a page's folio (page number) sits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolioPosition {
+    TopLeft,
+    TopCenter,
+    TopRight,
+    BottomLeft,
+    BottomCenter,
+    BottomRight,
+}
+
+impl FolioPosition {
+    /// Canonical name, e.g. `bottom-center`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::TopLeft => "top-left",
+            Self::TopCenter => "top-center",
+            Self::TopRight => "top-right",
+            Self::BottomLeft => "bottom-left",
+            Self::BottomCenter => "bottom-center",
+            Self::BottomRight => "bottom-right",
+        }
+    }
+
+    /// Parse a position name case-insensitively.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.to_ascii_lowercase().as_str() {
+            "top-left" => Some(Self::TopLeft),
+            "top-center" => Some(Self::TopCenter),
+            "top-right" => Some(Self::TopRight),
+            "bottom-left" => Some(Self::BottomLeft),
+            "bottom-center" => Some(Self::BottomCenter),
+            "bottom-right" => Some(Self::BottomRight),
+            _ => None,
+        }
+    }
+}
+
+/// A page's folio setting: printed from a pattern, or turned off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Folio {
+    /// No folio on the page.
+    None,
+    /// Pattern such as `"1"` or `"Page 1 of 1"`: each standalone `1` is a
+    /// counter, the first the page number and the second the page count.
+    Text(String),
+}
+
+impl Folio {
+    /// Parse a folio value: `none`, or a quoted pattern with at most two
+    /// standalone `1`s (page number, then total).
+    pub fn parse(value: &str) -> Result<Self, String> {
+        if value.eq_ignore_ascii_case("none") {
+            return Ok(Self::None);
+        }
+        let bytes = value.as_bytes();
+        if bytes.len() < 2
+            || !matches!(bytes[0], b'"' | b'\'')
+            || bytes[bytes.len() - 1] != bytes[0]
+        {
+            return Err(
+                "put the folio in quotes, such as “1” or “Page 1 of 1”, or write none".to_string(),
+            );
+        }
+        let inner = value[1..value.len() - 1].trim();
+        if inner.is_empty() {
+            return Err(
+                "put the folio in quotes, such as “1” or “Page 1 of 1”, or write none".to_string(),
+            );
+        }
+        let chars: Vec<char> = inner.chars().collect();
+        let mut ones = 0;
+        for (index, &ch) in chars.iter().enumerate() {
+            if ch.is_ascii_digit() {
+                let previous_digit = index > 0 && chars[index - 1].is_ascii_digit();
+                let next_digit = index + 1 < chars.len() && chars[index + 1].is_ascii_digit();
+                if !(ch == '1' && !previous_digit && !next_digit) {
+                    return Err("write the folio with 1 for the page number and 1 again for the total, such as “Page 1 of 1”.".to_string());
+                }
+                ones += 1;
+            }
+        }
+        if ones > 2 {
+            return Err(
+                "a folio takes at most two 1s: the page number, then the total.".to_string(),
+            );
+        }
+        Ok(Self::Text(inner.to_string()))
+    }
+
+    /// The pattern text (for `Folio::Text`).
+    pub fn pattern(&self) -> Option<&str> {
+        match self {
+            Self::None => None,
+            Self::Text(text) => Some(text),
+        }
+    }
+}
+
+/// Fill a folio pattern for `number` of `total` pages: the first standalone
+/// `1` is the page number, the second the total.
+pub fn format_folio(pattern: &str, number: usize, total: usize) -> String {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut out = String::with_capacity(pattern.len() + 4);
+    let mut seen = 0;
+    for (index, &ch) in chars.iter().enumerate() {
+        let standalone = ch == '1'
+            && !(index > 0 && chars[index - 1].is_ascii_digit())
+            && !(index + 1 < chars.len() && chars[index + 1].is_ascii_digit());
+        if standalone {
+            seen += 1;
+            out.push_str(&(if seen == 1 { number } else { total }).to_string());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 /// One `Page` rule: only the properties it sets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PageRule {
     pub size: Option<PaperSize>,
     pub orientation: Option<Orientation>,
+    /// Folio pattern, or `Folio::None` to suppress it; unset inherits.
+    pub folio: Option<Folio>,
+    /// Where the folio sits; unset inherits (`bottom-center`).
+    pub folio_position: Option<FolioPosition>,
 }
 
 impl PageRule {
@@ -97,6 +220,8 @@ impl PageRule {
         Self {
             size: other.size.or(self.size),
             orientation: other.orientation.or(self.orientation),
+            folio: other.folio.or(self.folio),
+            folio_position: other.folio_position.or(self.folio_position),
         }
     }
 }
@@ -123,6 +248,7 @@ impl Default for PageSetup {
                 PageRule {
                     size: None,
                     orientation: Some(Orientation::Landscape),
+                    ..PageRule::default()
                 },
             )],
         }
@@ -135,7 +261,7 @@ impl PageSetup {
         self.named
             .iter()
             .find(|(key, _)| key == name)
-            .map(|(_, rule)| *rule)
+            .map(|(_, rule)| rule.clone())
     }
 
     /// Whether `name` is a known named page.
@@ -151,7 +277,7 @@ impl PageSetup {
     /// Merge or insert a named page rule, preserving template order.
     pub(crate) fn merge_named(&mut self, name: &str, rule: PageRule) {
         if let Some((_, existing)) = self.named.iter_mut().find(|(key, _)| key == name) {
-            *existing = existing.merged(rule);
+            *existing = existing.clone().merged(rule);
         } else {
             self.named.push((name.to_string(), rule));
         }
@@ -174,10 +300,10 @@ impl PageSetup {
     /// Resolve the sheet geometry for 0-indexed page `n` and optional named
     /// page. Precedence: default `Page` < `Page <n+1>` < named page.
     pub fn sheet(&self, n: usize, name: Option<&str>) -> Sheet {
-        let mut rule = self.all;
+        let mut rule = self.all.clone();
         if let Ok(number) = u32::try_from(n + 1) {
             if let Some(numbered) = self.numbered.get(&number) {
-                rule = rule.merged(*numbered);
+                rule = rule.merged(numbered.clone());
             }
         }
         if let Some(named) = name.and_then(|name| self.named_rule(name)) {
@@ -194,6 +320,7 @@ impl PageSetup {
         let margin = px(MARGIN_MM);
         let width = px(width_mm);
         let height = px(height_mm);
+        let folio = rule.folio.clone().unwrap_or(Folio::None);
         Sheet {
             name: format!("{}{}", size.name(), orientation.name()),
             paper: [width_mm, height_mm],
@@ -204,6 +331,8 @@ impl PageSetup {
             height,
             measure: width - 2.0 * margin,
             room: (height - 2.0 * margin).floor() - 1.0,
+            folio,
+            folio_position: rule.folio_position.unwrap_or(FolioPosition::BottomCenter),
         }
     }
 }
@@ -229,6 +358,20 @@ pub struct Sheet {
     pub measure: f64,
     /// Printable text height in CSS pixels, with a 1px safety margin.
     pub room: f64,
+    /// The folio pattern printed on this sheet, if any.
+    pub folio: Folio,
+    /// Where the folio sits.
+    pub folio_position: FolioPosition,
+}
+
+impl Sheet {
+    /// The folio text for page `number` (1-based) of `total`, if this sheet
+    /// prints one.
+    pub fn folio_text(&self, number: usize, total: usize) -> Option<String> {
+        self.folio
+            .pattern()
+            .map(|pattern| format_folio(pattern, number, total))
+    }
 }
 
 /// Snap a length down to a 64th of a pixel, matching Chromium's layout unit.
@@ -258,7 +401,11 @@ mod tests {
     use super::*;
 
     fn rule(size: Option<PaperSize>, orientation: Option<Orientation>) -> PageRule {
-        PageRule { size, orientation }
+        PageRule {
+            size,
+            orientation,
+            ..PageRule::default()
+        }
     }
 
     #[test]
@@ -361,12 +508,78 @@ mod tests {
         let base = rule(Some(PaperSize::A4), Some(Orientation::Landscape));
         let overlay = rule(None, Some(Orientation::Portrait));
         assert_eq!(
-            base.merged(overlay),
+            base.clone().merged(overlay),
             rule(Some(PaperSize::A4), Some(Orientation::Portrait))
         );
         assert_eq!(
             base.merged(rule(Some(PaperSize::A5), None)),
             rule(Some(PaperSize::A5), Some(Orientation::Landscape))
         );
+    }
+
+    #[test]
+    fn folios_parse_format_and_merge_with_cover_suppression() {
+        assert_eq!(Folio::parse("none").unwrap(), Folio::None);
+        assert_eq!(Folio::parse("NONE").unwrap(), Folio::None);
+        assert_eq!(
+            Folio::parse("\"Page 1 of 1\"").unwrap(),
+            Folio::Text("Page 1 of 1".to_string())
+        );
+        assert_eq!(
+            Folio::parse("'- 1 -'").unwrap(),
+            Folio::Text("- 1 -".to_string())
+        );
+        for bad in [
+            "",
+            "1",
+            "\"\"",
+            "\"2\"",
+            "\"Page 12\"",
+            "\"1 1 1\"",
+            "\"1.'",
+            "\"11\"",
+        ] {
+            assert!(Folio::parse(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(format_folio("Page 1 of 1", 3, 12), "Page 3 of 12");
+        assert_eq!(format_folio("1", 4, 9), "4");
+        assert_eq!(format_folio("- 1 -", 2, 5), "- 2 -");
+        assert_eq!(format_folio("Plate 1-1", 2, 5), "Plate 2-5");
+        assert_eq!(format_folio("1 of 11", 3, 9), "3 of 11");
+
+        let mut setup = PageSetup {
+            all: PageRule {
+                folio: Some(Folio::Text("Page 1 of 1".to_string())),
+                folio_position: Some(FolioPosition::BottomCenter),
+                ..PageRule::default()
+            },
+            ..PageSetup::default()
+        };
+        setup.numbered.insert(
+            1,
+            PageRule {
+                folio: Some(Folio::None),
+                ..PageRule::default()
+            },
+        );
+        setup.merge_named(
+            "Landscape",
+            PageRule {
+                folio_position: Some(FolioPosition::BottomRight),
+                ..PageRule::default()
+            },
+        );
+        let cover = setup.sheet(0, None);
+        assert_eq!(cover.folio_text(1, 3), None);
+        assert_eq!(cover.folio_position, FolioPosition::BottomCenter);
+        let second = setup.sheet(1, None);
+        assert_eq!(second.folio_text(2, 3).as_deref(), Some("Page 2 of 3"));
+        let landscape = setup.sheet(0, Some("Landscape"));
+        assert_eq!(landscape.folio_text(1, 3), None, "cover stays suppressed");
+        assert_eq!(landscape.folio_position, FolioPosition::BottomRight);
+        // No folio unless the template asks for one.
+        let plain = PageSetup::default().sheet(0, None);
+        assert_eq!(plain.folio_text(1, 1), None);
+        assert_eq!(plain.folio_position, FolioPosition::BottomCenter);
     }
 }

@@ -162,9 +162,28 @@ pub const TABLE_SETTINGS: [Setting; 17] = [
 ];
 
 /// Every setting a `Page` rule accepts.
-pub const PAGE_SETTINGS: [Setting; 2] = [
+pub const PAGE_SETTINGS: [Setting; 4] = [
     setting("size", None, &["A4", "A3", "A5", "Letter", "Legal"], true),
     setting("orientation", None, &["portrait", "landscape"], true),
+    setting(
+        "folio",
+        None,
+        &["\"1\"", "\"Page 1\"", "\"Page 1 of 1\"", "none"],
+        false,
+    ),
+    setting(
+        "folio-position",
+        None,
+        &[
+            "bottom-center",
+            "bottom-right",
+            "bottom-left",
+            "top-center",
+            "top-right",
+            "top-left",
+        ],
+        true,
+    ),
 ];
 
 pub fn settings_for(name: &str) -> &'static [Setting] {
@@ -308,7 +327,10 @@ fn mend_value(key: &str, value: &str, setting: Option<Setting>, names: &[String]
         }
         return value.to_string();
     }
-    if key == "marker" && !value.is_empty() {
+    if (key == "marker" || key == "folio")
+        && !value.is_empty()
+        && !(key == "folio" && value.eq_ignore_ascii_case("none"))
+    {
         let first = value.chars().next().unwrap_or(' ');
         if first != '"' && first != '\'' {
             return if value.contains(['"', '\'']) {

@@ -609,6 +609,32 @@ main.building article {
   padding-top: 0;
 }
 
+/* Page number in the margin, from the Page rule's folio. */
+.folio {
+  position: absolute;
+  left: var(--margin);
+  right: var(--margin);
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9pt;
+  line-height: 1;
+  color: #4b5563;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+}
+.folio[data-position^="bottom"] {
+  bottom: calc(var(--margin) * 0.45);
+}
+.folio[data-position^="top"] {
+  top: calc(var(--margin) * 0.45);
+}
+.folio[data-position$="left"] {
+  text-align: left;
+}
+.folio[data-position$="right"] {
+  text-align: right;
+}
+
 ::selection {
   background: var(--selection);
 }

@@ -161,3 +161,30 @@ fn starter_templates_style_tables_with_tabular_lining_figures() {
         Some("oldstyle-nums proportional-nums")
     );
 }
+
+#[test]
+fn starter_templates_print_a_folio_and_can_suppress_a_cover() {
+    for (name, source) in TEMPLATES {
+        let template = Template::parse(source).unwrap();
+        let first = template.page.sheet(0, None);
+        let second = template.page.sheet(1, None);
+        assert!(first.folio_text(1, 9).is_some(), "{name} prints a folio");
+        assert_eq!(
+            second.folio_text(2, 9).map(|text| text.contains('2')),
+            Some(true),
+            "{name} folio counts pages"
+        );
+        // A cover page can turn the folio off.
+        let covered = Template::parse(&format!("{source}\nPage 1 {{ folio: none; }}")).unwrap();
+        assert_eq!(covered.page.sheet(0, None).folio_text(1, 9), None, "{name}");
+        assert!(
+            covered.page.sheet(1, None).folio_text(2, 9).is_some(),
+            "{name}"
+        );
+    }
+    let report = Template::parse(TEMPLATES[1].1).unwrap();
+    assert_eq!(
+        report.page.sheet(2, None).folio_text(3, 12).as_deref(),
+        Some("Page 3 of 12")
+    );
+}

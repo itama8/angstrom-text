@@ -43,7 +43,10 @@ pub use flow::{
 pub use markers::{
     counter_parent, digit_path, marker_prefix, number_blocks, outer_path, parse_marker,
 };
-pub use pages::{px, snap, Orientation, PageRule, PageSetup, PaperSize, Sheet, GAP_MM, MARGIN_MM};
+pub use pages::{
+    format_folio, px, snap, Folio, FolioPosition, Orientation, PageRule, PageSetup, PaperSize,
+    Sheet, GAP_MM, MARGIN_MM,
+};
 pub use table_style::{
     continued_label, normalize_table_property, TableStyle, CONTINUED, TABLE_DEFAULTS,
     TABLE_PROPERTIES,

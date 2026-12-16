@@ -8,14 +8,14 @@ use std::collections::BTreeMap;
 
 use angstrom_engine::{
     apply_grid, apply_template as engine_apply_template, check_draft_all, check_rules,
-    complete_rule, insert_table as engine_insert_table, move_rule, next_rule_value, number_blocks,
-    parse_grid_op_json, press_rule_key, read_table_clipboard, reflow,
+    complete_rule, format_folio, insert_table as engine_insert_table, move_rule, next_rule_value,
+    number_blocks, parse_grid_op_json, press_rule_key, read_table_clipboard, reflow,
     replace_range as engine_replace_range, resume, rule_blocks, set_cell as engine_set_cell,
     set_page as engine_set_page, set_paragraph_text as engine_set_paragraph_text,
     split_paragraph as engine_split_paragraph, style_block as engine_style_block, tidy_rules,
     toggle_mark as engine_toggle_mark, write_table_clipboard, Block, Document, EngineError,
-    FlowSource, FlowState, Keep, MarkKind, MarkPoint, MeasuredBlock, PageRule, PageSetup, Template,
-    DEFAULT_TEMPLATE, DOCUMENT_VERSION,
+    FlowSource, FlowState, Folio, FolioPosition, Keep, MarkKind, MarkPoint, MeasuredBlock,
+    PageRule, PageSetup, Template, DEFAULT_TEMPLATE, DOCUMENT_VERSION,
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -65,6 +65,9 @@ fn page_rule_json(rule: PageRule) -> Value {
     json!({
         "size": rule.size.map(|size| size.name()),
         "orientation": rule.orientation.map(|orientation| orientation.name()),
+        "folio": rule.folio.as_ref().and_then(Folio::pattern),
+        "folioNone": matches!(rule.folio, Some(Folio::None)),
+        "folioPosition": rule.folio_position.map(FolioPosition::name),
     })
 }
 
@@ -92,14 +95,14 @@ pub fn parse_template(source: &str) -> Result<String, JsValue> {
         .page
         .numbered
         .iter()
-        .map(|(number, rule)| (number.to_string(), page_rule_json(*rule)))
+        .map(|(number, rule)| (number.to_string(), page_rule_json(rule.clone())))
         .collect();
     let named: Vec<Value> = template
         .page
         .named
         .iter()
         .map(|(name, rule)| {
-            let mut value = page_rule_json(*rule);
+            let mut value = page_rule_json(rule.clone());
             value["name"] = Value::String(name.clone());
             value
         })
@@ -107,7 +110,7 @@ pub fn parse_template(source: &str) -> Result<String, JsValue> {
     let value = json!({
         "styles": styles,
         "page": {
-            "all": page_rule_json(template.page.all),
+            "all": page_rule_json(template.page.all.clone()),
             "numbered": numbered,
             "named": named,
         },
@@ -339,8 +342,17 @@ pub fn sheet_metrics(
         "height": sheet.height,
         "measure": sheet.measure,
         "room": sheet.room,
+        "folio": sheet.folio.pattern(),
+        "folioPosition": sheet.folio_position.name(),
     })
     .to_string())
+}
+
+/// Fill a folio pattern: the first standalone `1` is the page number, the
+/// second the page count.
+#[wasm_bindgen]
+pub fn folio(pattern: &str, number: usize, total: usize) -> String {
+    format_folio(pattern, number, total)
 }
 
 #[derive(Deserialize)]
@@ -610,6 +622,18 @@ mod tests {
         let metrics: Value = serde_json::from_str(&metrics).unwrap();
         assert_eq!(metrics["name"], "A4portrait");
         assert!(metrics["room"].as_f64().unwrap() > 900.0);
+        assert!(metrics["folio"].is_null());
+        assert_eq!(metrics["folioPosition"], "bottom-center");
+        let folio_metrics = sheet_metrics(
+            "Body {} Page { folio: \"Page 1 of 1\"; folio-position: bottom-right; }",
+            1,
+            None,
+        )
+        .unwrap();
+        let folio_metrics: Value = serde_json::from_str(&folio_metrics).unwrap();
+        assert_eq!(folio_metrics["folio"], "Page 1 of 1");
+        assert_eq!(folio_metrics["folioPosition"], "bottom-right");
+        assert_eq!(folio("Page 1 of 1", 3, 12), "Page 3 of 12");
 
         assert_eq!(validate_document(DOC).unwrap(), DOC);
         let numbers: Value = serde_json::from_str(&numbers(DOC).unwrap()).unwrap();

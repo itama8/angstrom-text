@@ -6,6 +6,7 @@ use super::read::{find_setting, is_rule_name, read, settings_for, tidy, tokens, 
 use crate::draft::suggest_property;
 use crate::flow::Keep;
 use crate::markers::parse_marker;
+use crate::pages::Folio;
 use crate::table_style::normalize_table_property;
 use crate::template::{normalize_property, Template};
 
@@ -77,6 +78,10 @@ fn check_page(item: &Item, add: &mut impl FnMut(usize, usize, String, bool)) {
                 format!("“{}” needs a value.", setting.key),
                 false,
             );
+        } else if setting.key == "folio" {
+            if let Err(reason) = Folio::parse(&entry.value) {
+                add(entry.value_from, entry.to, sentence(&reason), false);
+            }
         } else if !setting
             .words
             .iter()
