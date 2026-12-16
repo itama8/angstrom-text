@@ -7,9 +7,9 @@
 use std::collections::BTreeMap;
 
 use angstrom_engine::{
-    apply_grid, apply_template as engine_apply_template, insert_table as engine_insert_table,
-    number_blocks, parse_grid_op_json, read_table_clipboard, reflow, resume,
-    set_cell as engine_set_cell, set_page as engine_set_page,
+    apply_grid, apply_template as engine_apply_template, assist_complete, assist_enter,
+    check_draft_all, insert_table as engine_insert_table, number_blocks, parse_grid_op_json,
+    read_table_clipboard, reflow, resume, set_cell as engine_set_cell, set_page as engine_set_page,
     set_paragraph_text as engine_set_paragraph_text, style_block as engine_style_block,
     toggle_mark as engine_toggle_mark, write_table_clipboard, Block, Document, EngineError,
     FlowSource, FlowState, MarkKind, MarkPoint, MeasuredBlock, PageRule, PageSetup, Template,
@@ -428,6 +428,24 @@ pub fn resolved_styles(source: &str) -> Result<String, JsValue> {
         styles.insert(style.name.clone(), style.resolved.clone());
     }
     serde_json::to_string(&styles).map_err(|err| js_error(err.to_string()))
+}
+
+/// Forgiving draft diagnostics for template editing, as a JSON array.
+#[wasm_bindgen]
+pub fn check_draft(source: &str) -> Result<String, JsValue> {
+    serde_json::to_string(&check_draft_all(source)).map_err(|err| js_error(err.to_string()))
+}
+
+/// Emmet-style Tab completion at a byte cursor position, as JSON.
+#[wasm_bindgen]
+pub fn assist_complete_at(source: &str, cursor: usize) -> Result<String, JsValue> {
+    serde_json::to_string(&assist_complete(source, cursor)).map_err(|err| js_error(err.to_string()))
+}
+
+/// Auto-format the current declaration line on Enter, as JSON or `null`.
+#[wasm_bindgen]
+pub fn assist_enter_at(source: &str, cursor: usize) -> Result<String, JsValue> {
+    serde_json::to_string(&assist_enter(source, cursor)).map_err(|err| js_error(err.to_string()))
 }
 
 #[cfg(test)]

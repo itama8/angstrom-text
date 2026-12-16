@@ -1,0 +1,1015 @@
+import init, * as wasm from "./pkg/angstrom_wasm.js";
+
+const $ = (selector) => document.querySelector(selector);
+const encoder = new TextEncoder();
+
+let doc = null;
+let templateInfo = null;
+let markers = new Map();
+let flowState = null;
+let activeParaId = null;
+let activeBlockId = null;
+let undoStack = [];
+let redoStack = [];
+let lastOpMs = 0;
+let saveTimer = null;
+let focusSnapshot = null;
+let historyPushed = false;
+let pendingFocus = null;
+let rulesOpen = false;
+let rulesTimer = null;
+let showErrorTimer = null;
+
+function callWasm(fn) {
+  const start = performance.now();
+  try {
+    return fn();
+  } finally {
+    lastOpMs = performance.now() - start;
+  }
+}
+
+function showError(message) {
+  const bar = $("#error-bar");
+  bar.textContent = String(message);
+  bar.hidden = false;
+  clearTimeout(showErrorTimer);
+  showErrorTimer = setTimeout(() => {
+    bar.hidden = true;
+  }, 5000);
+}
+
+function validateDocJson(text) {
+  JSON.parse(text);
+  callWasm(() => wasm.validate_document(text));
+}
+
+function findTopParagraph(id) {
+  return doc.blocks.find((block) => block.type === "paragraph" && block.id === id) ?? null;
+}
+
+function findBlock(id) {
+  return doc.blocks.find((block) => block.id === id) ?? null;
+}
+
+function findCell(tableId, row, column) {
+  const block = findBlock(tableId);
+  if (!block || block.type !== "table") return null;
+  return block.rows?.[row]?.[column] ?? null;
+}
+
+function collectIds() {
+  const ids = new Set();
+  for (const block of doc.blocks) {
+    ids.add(block.id);
+    if (block.type === "table") {
+      for (const row of block.rows) {
+        for (const cell of row) {
+          if (cell) for (const paragraph of cell.paragraphs) ids.add(paragraph.id);
+        }
+      }
+    }
+  }
+  return ids;
+}
+
+function nextId(prefix) {
+  const ids = collectIds();
+  let index = ids.size + 1;
+  let candidate;
+  do {
+    candidate = `${prefix}${index++}`;
+  } while (ids.has(candidate));
+  return candidate;
+}
+
+function normalizeInlineText(text) {
+  return text.replace(/\r/g, "").replace(/\n+/g, " ");
+}
+
+function cssEscape(id) {
+  return window.CSS?.escape ? CSS.escape(id) : String(id).replace(/"/g, '\\"');
+}
+
+function refreshTemplate() {
+  templateInfo = JSON.parse(callWasm(() => wasm.parse_template(doc.template)));
+  let css = "";
+  for (const style of templateInfo.styles) {
+    const cls = `.role-${style.name}`;
+    css += `${cls} {`;
+    for (const [key, value] of Object.entries(style.resolved)) {
+      if (key === "next" || key === "marker") continue;
+      css += `${key}: ${value};`;
+    }
+    css += "}\n";
+    if (style.marker) {
+      css += `${cls}[data-marker]::before { content: attr(data-marker) " "; }\n`;
+    }
+  }
+  $("#template-css").textContent = css;
+  renderStyleButtons();
+}
+
+function activeParaRole() {
+  const paragraph = activeParaId ? findTopParagraph(activeParaId) : null;
+  return paragraph?.role ?? null;
+}
+
+function updateActiveStyle() {
+  const role = activeParaRole();
+  for (const button of document.querySelectorAll("#style-buttons button")) {
+    button.classList.toggle("active", button.dataset.role === role);
+  }
+}
+
+function renderStyleButtons() {
+  const container = $("#style-buttons");
+  container.innerHTML = "";
+  templateInfo.styles.forEach((style, index) => {
+    const button = document.createElement("button");
+    button.textContent = style.name;
+    button.dataset.role = style.name;
+    if (index < 9) button.title = `${style.name} (Alt+${index + 1})`;
+    if (activeParaRole() === style.name) button.classList.add("active");
+    button.addEventListener("click", () => applyStyle(style.name));
+    container.appendChild(button);
+  });
+}
+
+function refreshMarkers() {
+  try {
+    const entries = JSON.parse(callWasm(() => wasm.numbers(JSON.stringify(doc))));
+    markers = new Map(entries.map((entry) => [entry.id, entry.marker]));
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+function applyResult(json, { history = true } = {}) {
+  if (history) {
+    undoStack.push(JSON.stringify(doc));
+    if (undoStack.length > 100) undoStack.shift();
+    redoStack = [];
+  }
+  doc = JSON.parse(json);
+  afterChange();
+}
+
+function afterChange() {
+  refreshTemplate();
+  render();
+  scheduleSave();
+  if (!rulesOpen) $("#rules-input").value = doc.template;
+}
+
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 350);
+}
+
+async function saveNow() {
+  const json = JSON.stringify(doc);
+  try {
+    localStorage.setItem("angstrom.doc.v1", json);
+  } catch {}
+  try {
+    await fetch("/api/doc", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: json,
+    });
+  } catch {}
+}
+
+async function fetchTemplate(name) {
+  const response = await fetch(`/templates/${name}.template`);
+  if (!response.ok) throw new Error(`cannot load ${name} template`);
+  return await response.text();
+}
+
+async function loadInitialDoc() {
+  try {
+    const response = await fetch("/api/doc");
+    if (response.status === 200) {
+      const text = await response.text();
+      validateDocJson(text);
+      return text;
+    }
+  } catch {}
+  try {
+    const saved = localStorage.getItem("angstrom.doc.v1");
+    if (saved) {
+      validateDocJson(saved);
+      return saved;
+    }
+  } catch {}
+  return await sampleDocument();
+}
+
+async function sampleDocument() {
+  let template;
+  try {
+    template = await fetchTemplate("proposal");
+  } catch {
+    template = wasm.default_template();
+  }
+  let idCounter = 17;
+  const cell = (text) => ({
+    rowSpan: 1,
+    colSpan: 1,
+    paragraphs: [{ type: "paragraph", id: `p${idCounter++}`, role: "Body", text }],
+  });
+  const paragraph = (id, role, text) => ({ type: "paragraph", id, role, text });
+  const documentObject = {
+    version: 2,
+    template,
+    blocks: [
+      paragraph("p1", "Title", "Rainwater Harvesting Retrofit"),
+      paragraph("p2", "Subtitle", "Alder Street School — Feasibility & Outline Design"),
+      paragraph("p3", "Meta", "Prepared for the Alder Street School Board · December 2026"),
+      paragraph("p4", "Heading", "Context and objectives"),
+      paragraph(
+        "p5",
+        "Body",
+        "Alder Street School draws most of its non-potable water from the municipal network. A modest roof-capture retrofit can cut irrigation demand and give science classes a live demonstration of water reuse.",
+      ),
+      paragraph("p6", "Point", "Reduce potable water demand by at least 35% during the irrigation season."),
+      paragraph("p7", "Point", "Provide a measurable teaching resource for the science curriculum."),
+      paragraph("p8", "Heading2", "Design basis"),
+      paragraph(
+        "p9",
+        "Body",
+        "The scheme captures roof runoff from the gymnasium and west wing and stores it in two underground tanks beside the sports court.",
+      ),
+      paragraph(
+        "p10",
+        "Finding",
+        "Peak monthly demand exceeds harvested supply in July and August, so a small top-up connection remains necessary.",
+      ),
+      paragraph("p11", "TableCaption", "Table 1: Projected demand and harvested supply by stage"),
+      {
+        type: "table",
+        id: "t1",
+        page: "Landscape",
+        freeze: { rows: 1, columns: 0 },
+        rows: [
+          [cell("Stage"), cell("Roof area (m²)"), cell("Demand (kL/yr)"), cell("Harvest (kL/yr)"), cell("Coverage (%)")],
+          [cell("Gymnasium"), cell("1,240"), cell("310"), cell("285"), cell("92")],
+          [cell("West wing"), cell("860"), cell("190"), cell("160"), cell("84")],
+          [cell("Combined"), cell("2,100"), cell("500"), cell("445"), cell("89")],
+        ],
+      },
+      paragraph(
+        "p12",
+        "Note",
+        "Assumptions: 620 mm mean annual rainfall, runoff coefficient 0.85, and current irrigation demand.",
+      ),
+      paragraph("p13", "Heading", "Recommendations"),
+      paragraph(
+        "p14",
+        "Body",
+        "Proceed to detailed design with a phased construction schedule that keeps the sports court open through term time.",
+      ),
+      paragraph("p15", "Quote", "“A small, well-instrumented system teaches more than a large one nobody can see.”"),
+      paragraph(
+        "p16",
+        "Callout",
+        "Next step: confirm roof condition and tank siting with the facilities team before March.",
+      ),
+    ],
+    marks: [],
+  };
+  const json = JSON.stringify(documentObject);
+  try {
+    validateDocJson(json);
+    return json;
+  } catch (err) {
+    const fallbackTemplate = wasm.default_template();
+    return JSON.stringify({
+      version: 2,
+      template: fallbackTemplate,
+      blocks: [
+        { type: "paragraph", id: "p1", role: "Title", text: "Untitled report" },
+        { type: "paragraph", id: "p2", role: "Body", text: "Start writing…" },
+      ],
+      marks: [],
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pagination & rendering
+// ---------------------------------------------------------------------------
+
+function buildParagraphElement(block, editable) {
+  const element = document.createElement("div");
+  element.className = `para role-${block.role}`;
+  element.dataset.id = block.id;
+  element.dataset.block = block.id;
+  element.dataset.role = block.role;
+  const marker = markers.get(block.id);
+  if (marker) element.dataset.marker = marker;
+  element.textContent = block.text;
+  if (!editable) return element;
+
+  element.contentEditable = "true";
+  element.spellcheck = false;
+  element.addEventListener("focus", () => {
+    activeParaId = block.id;
+    activeBlockId = block.id;
+    focusSnapshot = JSON.stringify(doc);
+    historyPushed = false;
+    updateActiveStyle();
+  });
+  element.addEventListener("input", () => {
+    const paragraph = findTopParagraph(block.id);
+    if (paragraph) paragraph.text = normalizeInlineText(element.innerText);
+    if (!historyPushed && focusSnapshot) {
+      undoStack.push(focusSnapshot);
+      if (undoStack.length > 100) undoStack.shift();
+      redoStack = [];
+      historyPushed = true;
+    }
+    scheduleSave();
+    updateTelemetry();
+  });
+  element.addEventListener("blur", () => commitParagraphText(block.id, element));
+  element.addEventListener("keydown", (event) => handleParagraphKey(event, block.id, element));
+  return element;
+}
+
+function commitParagraphText(id, element) {
+  const paragraph = findTopParagraph(id);
+  if (!paragraph) return;
+  const text = normalizeInlineText(element.innerText);
+  try {
+    const json = callWasm(() => wasm.set_paragraph_text(JSON.stringify(doc), id, text));
+    doc = JSON.parse(json);
+    refreshMarkers();
+    const marker = markers.get(id);
+    for (const node of document.querySelectorAll(`.para[data-id="${cssEscape(id)}"]`)) {
+      if (marker) node.dataset.marker = marker;
+      else delete node.dataset.marker;
+    }
+    scheduleSave();
+    updateTelemetry();
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+function caretOffsetIn(element) {
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount) return element.innerText.length;
+  const range = selection.getRangeAt(0).cloneRange();
+  const prefix = document.createRange();
+  prefix.selectNodeContents(element);
+  prefix.setEnd(range.startContainer, range.startOffset);
+  return prefix.toString().length;
+}
+
+function handleParagraphKey(event, id, element) {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    const paragraph = findTopParagraph(id);
+    if (!paragraph) return;
+    const text = normalizeInlineText(element.innerText);
+    const offset = Math.min(caretOffsetIn(element), text.length);
+    const before = text.slice(0, offset);
+    const after = text.slice(offset);
+    const style = templateInfo.styles.find((entry) => entry.name === paragraph.role);
+    const nextRole = style?.next ?? paragraph.role;
+    const newId = nextId("p");
+    const previous = JSON.stringify(doc);
+    paragraph.text = before;
+    const blockIndex = doc.blocks.findIndex((block) => block.id === id);
+    doc.blocks.splice(blockIndex + 1, 0, {
+      type: "paragraph",
+      id: newId,
+      role: nextRole,
+      text: after,
+    });
+    doc.marks = doc.marks.filter((mark) => mark.from.id !== id && mark.to.id !== id);
+    try {
+      callWasm(() => wasm.validate_document(JSON.stringify(doc)));
+    } catch (err) {
+      doc = JSON.parse(previous);
+      showError(String(err));
+      return;
+    }
+    undoStack.push(previous);
+    if (undoStack.length > 100) undoStack.shift();
+    redoStack = [];
+    pendingFocus = { id: newId, atEnd: false };
+    afterChange();
+  } else if (
+    event.key === "Backspace" &&
+    normalizeInlineText(element.innerText) === "" &&
+    doc.blocks.length > 1
+  ) {
+    event.preventDefault();
+    const previous = JSON.stringify(doc);
+    const blockIndex = doc.blocks.findIndex((block) => block.id === id);
+    const previousBlock = doc.blocks[blockIndex - 1] ?? doc.blocks[blockIndex + 1];
+    doc.blocks.splice(blockIndex, 1);
+    doc.marks = doc.marks.filter((mark) => mark.from.id !== id && mark.to.id !== id);
+    try {
+      callWasm(() => wasm.validate_document(JSON.stringify(doc)));
+    } catch (err) {
+      doc = JSON.parse(previous);
+      showError(String(err));
+      return;
+    }
+    undoStack.push(previous);
+    redoStack = [];
+    if (previousBlock?.type === "paragraph") {
+      pendingFocus = { id: previousBlock.id, atEnd: true };
+    }
+    afterChange();
+  }
+}
+
+function buildTableElement(block, editable) {
+  const wrapper = document.createElement("div");
+  const table = document.createElement("table");
+  table.className = "report-table";
+  table.dataset.id = block.id;
+  const headerRows = block.freeze?.rows ?? 1;
+  block.rows.forEach((row, rowIndex) => {
+    const tr = document.createElement("tr");
+    if (rowIndex < headerRows) tr.className = "header-row";
+    row.forEach((cell, columnIndex) => {
+      if (!cell) return;
+      const td = document.createElement("td");
+      if (cell.rowSpan > 1) td.rowSpan = cell.rowSpan;
+      if (cell.colSpan > 1) td.colSpan = cell.colSpan;
+      const text = cell.paragraphs.map((paragraph) => paragraph.text).join("\n");
+      const role = cell.paragraphs[0]?.role ?? "Body";
+      const editableDiv = document.createElement("div");
+      editableDiv.className = `cell-edit role-${role}`;
+      editableDiv.textContent = text;
+      if (text.trim() !== "" && /^[\s\-+−]?[\d.,%\s]+$/.test(text.trim())) {
+        td.classList.add("numeric");
+      }
+      if (editable) {
+        editableDiv.contentEditable = "true";
+        editableDiv.spellcheck = false;
+        editableDiv.addEventListener("focus", () => {
+          activeBlockId = block.id;
+          activeParaId = null;
+          updateActiveStyle();
+        });
+        editableDiv.addEventListener("input", () => {
+          const cellObject = findCell(block.id, rowIndex, columnIndex);
+          if (cellObject) {
+            const lines = editableDiv.innerText.replace(/\r/g, "").split("\n");
+            cellObject.paragraphs.forEach((paragraph, index) => {
+              if (index < lines.length) paragraph.text = lines[index];
+            });
+          }
+          scheduleSave();
+          updateTelemetry();
+        });
+        editableDiv.addEventListener("blur", () =>
+          commitCell(block.id, rowIndex, columnIndex, editableDiv),
+        );
+      }
+      td.appendChild(editableDiv);
+      tr.appendChild(td);
+    });
+    table.appendChild(tr);
+  });
+  wrapper.appendChild(table);
+  return wrapper;
+}
+
+function commitCell(tableId, row, column, element) {
+  try {
+    const text = element.innerText.replace(/\r/g, "");
+    const json = callWasm(() => wasm.set_cell(JSON.stringify(doc), tableId, row, column, text));
+    doc = JSON.parse(json);
+    scheduleSave();
+    updateTelemetry();
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+function buildBlockElement(block, { editable }) {
+  if (block.type === "paragraph") return buildParagraphElement(block, editable);
+  return buildTableElement(block, editable);
+}
+
+function measureBlock(block, bench) {
+  const sheet = JSON.parse(
+    callWasm(() => wasm.sheet_metrics(doc.template, 0, block.page ?? null)),
+  );
+  const width = sheet.measure;
+  const element = buildBlockElement(block, { editable: false });
+  element.style.width = `${width}px`;
+  bench.appendChild(element);
+  const rect = element.getBoundingClientRect();
+  let measure;
+  if (block.type === "paragraph") {
+    const computed = getComputedStyle(element);
+    const paddingTop = parseFloat(computed.paddingTop) || 0;
+    const paddingBottom = parseFloat(computed.paddingBottom) || 0;
+    const fontSize = parseFloat(computed.fontSize) || 16;
+    let lineHeight = parseFloat(computed.lineHeight);
+    if (!Number.isFinite(lineHeight)) lineHeight = fontSize * 1.2;
+    const contentHeight = Math.max(0, rect.height - paddingTop - paddingBottom);
+    const lines = Math.max(1, Math.round(contentHeight / lineHeight));
+    measure = {
+      before: paddingTop,
+      space: paddingTop,
+      after: paddingBottom,
+      tail: 0,
+      ends: Array.from({ length: lines + 1 }, (_, k) => k * lineHeight),
+      starts: Array.from({ length: lines + 1 }, (_, k) => k),
+      least: 1000,
+      rest: 1000,
+      breaks: null,
+    };
+  } else {
+    const rowHeights = Array.from(element.querySelectorAll("tr")).map(
+      (tr) => tr.getBoundingClientRect().height,
+    );
+    const ends = [0];
+    for (const height of rowHeights) ends.push(ends[ends.length - 1] + height);
+    measure = {
+      before: 0,
+      space: 0,
+      after: 10,
+      tail: 0,
+      ends,
+      starts: ends.map((_, index) => index),
+      least: 1000,
+      rest: 1000,
+      breaks: null,
+    };
+  }
+  bench.removeChild(element);
+  const style = templateInfo.styles.find((entry) => entry.name === block.role);
+  const keep = block.type === "paragraph" && style && style.next !== style.name;
+  return { page: block.page ?? null, keep, measure };
+}
+
+function measureBlocks() {
+  const bench = document.createElement("div");
+  bench.style.cssText =
+    "position:fixed;left:-10000px;top:0;visibility:hidden;pointer-events:none;";
+  document.body.appendChild(bench);
+  const measured = doc.blocks.map((block) => measureBlock(block, bench));
+  bench.remove();
+  return measured;
+}
+
+function render() {
+  refreshMarkers();
+  const measured = measureBlocks();
+  let state;
+  try {
+    state = JSON.parse(
+      callWasm(() =>
+        wasm.reflow_pages(
+          JSON.stringify({
+            template: doc.template,
+            blocks: measured,
+            first: 0,
+            end: measured.length,
+          }),
+        ),
+      ),
+    );
+  } catch (err) {
+    showError(String(err));
+    state = { pages: [{ block: 0, offset: 0, used: 0, name: null }], pending: null };
+  }
+  flowState = state;
+  renderSheets(state);
+  updateTelemetry();
+}
+
+function renderSheets(state) {
+  const pages = (state.pages ?? []).filter(Boolean);
+  if (!pages.length) pages.push({ block: 0, offset: 0, used: 0, name: null });
+  const sheetsElement = $("#sheets");
+  sheetsElement.innerHTML = "";
+  const sheetInfo = new Map();
+
+  for (let index = 0; index < pages.length; index += 1) {
+    const page = pages[index];
+    const startBlock = page.block;
+    let nextStart = index + 1 < pages.length ? pages[index + 1].block : doc.blocks.length;
+    if (nextStart <= startBlock) nextStart = startBlock + 1;
+    const sheet = JSON.parse(
+      callWasm(() => wasm.sheet_metrics(doc.template, index, page.name ?? null)),
+    );
+    sheetInfo.set(sheet.name, sheet);
+
+    const frame = document.createElement("div");
+    frame.className = "sheet-frame";
+    frame.dataset.width = sheet.width;
+    frame.dataset.height = sheet.height;
+    const sheetElement = document.createElement("div");
+    sheetElement.className = "sheet";
+    sheetElement.dataset.sheet = sheet.name;
+    sheetElement.style.width = `${sheet.width}px`;
+    sheetElement.style.height = `${sheet.height}px`;
+    sheetElement.style.padding = `${sheet.margin}px`;
+    for (let blockIndex = startBlock; blockIndex < Math.min(nextStart, doc.blocks.length); blockIndex += 1) {
+      sheetElement.appendChild(buildBlockElement(doc.blocks[blockIndex], { editable: true }));
+    }
+    frame.appendChild(sheetElement);
+    sheetsElement.appendChild(frame);
+  }
+
+  let printCss = "";
+  for (const [name, sheet] of sheetInfo) {
+    printCss += `@page page_${name} { size: ${sheet.paper[0]}mm ${sheet.paper[1]}mm; margin: 0; }\n`;
+    printCss += `.sheet[data-sheet="${name}"] { page: page_${name}; }\n`;
+  }
+  $("#print-css").textContent = printCss;
+  fitScale();
+  if (pendingFocus) {
+    focusParagraph(pendingFocus.id, pendingFocus.atEnd);
+    pendingFocus = null;
+  }
+}
+
+function fitScale() {
+  const wrap = $("#sheets-wrap");
+  const available = Math.max(220, wrap.clientWidth - 24);
+  for (const frame of document.querySelectorAll(".sheet-frame")) {
+    const width = Number(frame.dataset.width);
+    const height = Number(frame.dataset.height);
+    const scale = Math.min(1, available / width);
+    frame.style.width = `${width * scale}px`;
+    frame.style.height = `${height * scale}px`;
+    const sheet = frame.querySelector(".sheet");
+    sheet.style.transform = scale < 1 ? `scale(${scale})` : "";
+  }
+}
+
+function focusParagraph(id, atEnd) {
+  const element = document.querySelector(`.para[data-id="${cssEscape(id)}"]`);
+  if (!element) return;
+  element.focus();
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  range.collapse(!atEnd);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+function updateTelemetry() {
+  let words = 0;
+  for (const block of doc.blocks) {
+    if (block.type === "paragraph") {
+      words += block.text.trim() ? block.text.trim().split(/\s+/).length : 0;
+    } else {
+      for (const row of block.rows) {
+        for (const cell of row) {
+          if (!cell) continue;
+          for (const paragraph of cell.paragraphs) {
+            words += paragraph.text.trim() ? paragraph.text.trim().split(/\s+/).length : 0;
+          }
+        }
+      }
+    }
+  }
+  const pages = flowState?.pages?.filter(Boolean).length ?? 1;
+  $("#telemetry").textContent = `${lastOpMs.toFixed(2)} ms · ${pages} page${pages === 1 ? "" : "s"} · ${words} words`;
+}
+
+// ---------------------------------------------------------------------------
+// Operations
+// ---------------------------------------------------------------------------
+
+function applyStyle(role) {
+  let id = activeParaId;
+  if (!id) {
+    id = doc.blocks.find((block) => block.type === "paragraph")?.id ?? null;
+  }
+  if (!id) return;
+  try {
+    const json = callWasm(() => wasm.style_block(JSON.stringify(doc), id, role));
+    activeParaId = id;
+    applyResult(json);
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+function cyclePage() {
+  const id = activeBlockId ?? activeParaId ?? doc.blocks[0]?.id;
+  const block = id ? findBlock(id) : null;
+  if (!block) return;
+  const names = [null, ...templateInfo.page.named.map((entry) => entry.name)];
+  const current = block.page ?? null;
+  const next = names[(names.indexOf(current) + 1) % names.length];
+  try {
+    const json = callWasm(() =>
+      wasm.set_page(JSON.stringify(doc), block.id, block.id, next === null ? undefined : next),
+    );
+    applyResult(json);
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+async function swapTemplate(name) {
+  if (!name) return;
+  let source;
+  try {
+    source = name === "default" ? wasm.default_template() : await fetchTemplate(name);
+  } catch (err) {
+    showError(String(err));
+    return;
+  }
+  try {
+    const json = callWasm(() => wasm.apply_template(JSON.stringify(doc), source));
+    applyResult(json);
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+function closestPara(node) {
+  if (!node) return null;
+  const element = node.nodeType === 1 ? node : node.parentElement;
+  return element?.closest(".para[data-id]") ?? null;
+}
+
+function toggleMark(kind) {
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  const startElement = closestPara(range.startContainer);
+  const endElement = closestPara(range.endContainer);
+  if (!startElement || startElement !== endElement) return;
+  const id = startElement.dataset.id;
+  const prefixStart = document.createRange();
+  prefixStart.selectNodeContents(startElement);
+  prefixStart.setEnd(range.startContainer, range.startOffset);
+  const prefixEnd = document.createRange();
+  prefixEnd.selectNodeContents(startElement);
+  prefixEnd.setEnd(range.endContainer, range.endOffset);
+  const from = prefixStart.toString().length;
+  const to = prefixEnd.toString().length;
+  if (to <= from) return;
+  try {
+    const json = callWasm(() =>
+      wasm.toggle_mark(JSON.stringify(doc), id, from, id, to, kind),
+    );
+    applyResult(json);
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(JSON.stringify(doc));
+  doc = JSON.parse(undoStack.pop());
+  afterChange();
+}
+
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(JSON.stringify(doc));
+  doc = JSON.parse(redoStack.pop());
+  afterChange();
+}
+
+// ---------------------------------------------------------------------------
+// Rules panel
+// ---------------------------------------------------------------------------
+
+function utf16ToByte(text, index) {
+  return encoder.encode(text.slice(0, index)).length;
+}
+
+function byteToUtf16(text, byteIndex) {
+  let bytes = 0;
+  let index = 0;
+  for (const ch of text) {
+    const length = encoder.encode(ch).length;
+    if (bytes + length > byteIndex) break;
+    bytes += length;
+    index += ch.length;
+    if (bytes === byteIndex) break;
+  }
+  return index;
+}
+
+function runRulesDiagnostics() {
+  const source = $("#rules-input").value;
+  let diagnostics = [];
+  try {
+    diagnostics = JSON.parse(callWasm(() => wasm.check_draft(source)));
+  } catch (err) {
+    showError(String(err));
+  }
+  const box = $("#rules-diagnostics");
+  if (!diagnostics.length) {
+    box.innerHTML = '<span class="ok">✓ Template is valid.</span>';
+  } else {
+    box.textContent = diagnostics.map((entry) => entry.message).join("\n");
+  }
+}
+
+function toggleRules(force) {
+  rulesOpen = force ?? !rulesOpen;
+  $("#rules-panel").hidden = !rulesOpen;
+  if (rulesOpen) {
+    $("#rules-input").value = doc.template;
+    runRulesDiagnostics();
+  }
+}
+
+function bindControls() {
+  $("#bold-btn").addEventListener("click", () => toggleMark("bold"));
+  $("#italic-btn").addEventListener("click", () => toggleMark("italic"));
+  $("#underline-btn").addEventListener("click", () => toggleMark("underline"));
+  $("#page-btn").addEventListener("click", cyclePage);
+  $("#rules-btn").addEventListener("click", () => toggleRules());
+  $("#undo-btn").addEventListener("click", undo);
+  $("#redo-btn").addEventListener("click", redo);
+  $("#print-btn").addEventListener("click", () => {
+    saveNow();
+    window.print();
+  });
+  $("#template-select").addEventListener("change", async (event) => {
+    const value = event.target.value;
+    event.target.value = "";
+    await swapTemplate(value);
+  });
+
+  const rulesInput = $("#rules-input");
+  rulesInput.addEventListener("input", () => {
+    clearTimeout(rulesTimer);
+    rulesTimer = setTimeout(runRulesDiagnostics, 200);
+  });
+  rulesInput.addEventListener("keydown", (event) => {
+    if (event.key === "Tab") {
+      event.preventDefault();
+      const value = rulesInput.value;
+      const cursor = utf16ToByte(value, rulesInput.selectionStart);
+      let result;
+      try {
+        result = JSON.parse(callWasm(() => wasm.assist_complete_at(value, cursor)));
+      } catch (err) {
+        showError(String(err));
+        return;
+      }
+      if (result.replacement) {
+        const from = byteToUtf16(value, result.replacement.from);
+        const to = byteToUtf16(value, result.replacement.to);
+        rulesInput.value =
+          value.slice(0, from) + result.replacement.text + value.slice(to);
+        const position = from + result.replacement.text.length;
+        rulesInput.selectionStart = rulesInput.selectionEnd = position;
+      } else {
+        const from = rulesInput.selectionStart;
+        const to = rulesInput.selectionEnd;
+        rulesInput.value = value.slice(0, from) + "  " + value.slice(to);
+        rulesInput.selectionStart = rulesInput.selectionEnd = from + 2;
+      }
+      runRulesDiagnostics();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const value = rulesInput.value;
+      const cursor = utf16ToByte(value, rulesInput.selectionStart);
+      let replacement = null;
+      try {
+        replacement = JSON.parse(callWasm(() => wasm.assist_enter_at(value, cursor)));
+      } catch {}
+      let nextValue = value;
+      let position = rulesInput.selectionStart;
+      if (replacement) {
+        const from = byteToUtf16(value, replacement.from);
+        const to = byteToUtf16(value, replacement.to);
+        nextValue = value.slice(0, from) + replacement.text + value.slice(to);
+        position = from + replacement.text.length;
+      }
+      const lineStart = nextValue.lastIndexOf("\n", position - 1) + 1;
+      const linePrefix = nextValue.slice(lineStart, position);
+      const indent = linePrefix.match(/^\s*/)?.[0] ?? "";
+      const extra = linePrefix.trimEnd().endsWith("{") ? "  " : "";
+      const insert = `\n${indent}${extra}`;
+      rulesInput.value =
+        nextValue.slice(0, position) + insert + nextValue.slice(position);
+      rulesInput.selectionStart = rulesInput.selectionEnd = position + insert.length;
+      runRulesDiagnostics();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      toggleRules(false);
+    }
+  });
+  $("#rules-apply").addEventListener("click", () => {
+    const source = rulesInput.value;
+    try {
+      const json = callWasm(() => wasm.apply_template(JSON.stringify(doc), source));
+      applyResult(json);
+      runRulesDiagnostics();
+    } catch (err) {
+      showError(String(err));
+    }
+  });
+  $("#rules-cancel").addEventListener("click", () => {
+    rulesInput.value = doc.template;
+    runRulesDiagnostics();
+  });
+  $("#rules-defaults").addEventListener("click", () => {
+    rulesInput.value = wasm.default_template();
+    runRulesDiagnostics();
+  });
+
+  document.addEventListener("paste", (event) => {
+    const html = event.clipboardData?.getData("text/html") || "";
+    const text = event.clipboardData?.getData("text/plain") || "";
+    if (!html.toLowerCase().includes("<table") && !text.includes("\t")) return;
+    event.preventDefault();
+    const afterId =
+      activeBlockId ?? activeParaId ?? doc.blocks[doc.blocks.length - 1]?.id;
+    if (!afterId) return;
+    try {
+      const json = callWasm(() =>
+        wasm.insert_table(JSON.stringify(doc), afterId, text, html),
+      );
+      applyResult(json);
+    } catch (err) {
+      showError(String(err));
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    const inTextarea = event.target?.tagName === "TEXTAREA";
+    const mod = event.ctrlKey || event.metaKey;
+    if (event.altKey && /^[1-9]$/.test(event.key) && !inTextarea) {
+      event.preventDefault();
+      const style = templateInfo.styles[Number(event.key) - 1];
+      if (style) applyStyle(style.name);
+    } else if (event.altKey && event.key.toLowerCase() === "p" && !inTextarea) {
+      event.preventDefault();
+      cyclePage();
+    } else if (mod && !inTextarea && ["b", "i", "u"].includes(event.key.toLowerCase())) {
+      event.preventDefault();
+      const kind = event.key.toLowerCase() === "b" ? "bold" : event.key.toLowerCase() === "i" ? "italic" : "underline";
+      toggleMark(kind);
+    } else if (mod && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      saveNow();
+    } else if (mod && event.key.toLowerCase() === "z" && !inTextarea) {
+      event.preventDefault();
+      if (event.shiftKey) redo();
+      else undo();
+    } else if (mod && event.key.toLowerCase() === "y" && !inTextarea) {
+      event.preventDefault();
+      redo();
+    }
+  });
+
+  window.addEventListener("resize", fitScale);
+  window.addEventListener("beforeprint", () => {
+    for (const frame of document.querySelectorAll(".sheet-frame")) {
+      frame.style.width = `${frame.dataset.width}px`;
+      frame.style.height = `${frame.dataset.height}px`;
+      frame.querySelector(".sheet").style.transform = "";
+    }
+  });
+  window.addEventListener("afterprint", fitScale);
+}
+
+async function start() {
+  const templateStyle = document.createElement("style");
+  templateStyle.id = "template-css";
+  document.head.appendChild(templateStyle);
+  const printStyle = document.createElement("style");
+  printStyle.id = "print-css";
+  document.head.appendChild(printStyle);
+
+  try {
+    const json = await loadInitialDoc();
+    validateDocJson(json);
+    doc = JSON.parse(json);
+  } catch (err) {
+    const template = wasm.default_template();
+    doc = {
+      version: 2,
+      template,
+      blocks: [
+        { type: "paragraph", id: "p1", role: "Title", text: "Untitled report" },
+        { type: "paragraph", id: "p2", role: "Body", text: "Start writing…" },
+      ],
+      marks: [],
+    };
+  }
+  bindControls();
+  afterChange();
+}
+
+await init();
+await start();

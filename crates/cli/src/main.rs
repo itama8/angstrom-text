@@ -8,6 +8,8 @@ use std::io::Write;
 use std::process::ExitCode;
 use std::time::Instant;
 
+mod serve;
+
 use angstrom_engine::{
     apply_grid, apply_template, insert_table, number_blocks, parse_grid_op_json,
     read_table_clipboard, reflow, set_cell, set_page, set_paragraph_text, style_block, Block,
@@ -54,10 +56,7 @@ fn run(args: &[String]) -> CliResult {
         Some("grid") => cmd_grid(&args[1..]),
         Some("template") => cmd_template(&args[1..]),
         Some("bench") => cmd_bench(&args[1..]),
-        Some("serve") => Err(
-            "serve is planned once the web editor lands; headless commands are available now"
-                .to_string(),
-        ),
+        Some("serve") => serve::serve(&args[1..]),
         Some(command) => Err(format!(
             "unknown command '{command}' (run 'angstrom --help')"
         )),
@@ -93,7 +92,7 @@ fn print_help() {
     println!("  grid INPUT OUTPUT TABLE_ID OP_JSON            Apply a grid op (insert/delete/move/merge/split/clear/widths/freeze)");
     println!("  template INPUT OUTPUT RULES_FILE              Apply a new template, migrating roles/pages");
     println!("  bench [PARAGRAPHS]                            Measure edit + markers + reflow (default 1000)");
-    println!("  serve [--port N] [--host H] [--file FILE]     [planned] Zero-install LAN editor (URL + QR)");
+    println!("  serve [--port N] [--host H] [--file FILE]     Zero-install LAN editor (URL + QR)");
     println!();
     println!(
         "Output files must not already exist. Paragraph numbers and table coordinates are 1-based."

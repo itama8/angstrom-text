@@ -7,8 +7,10 @@
 //! - The `.omakase` v2 document stores words only; page breaks, marker
 //!   numbers, and geometry are always derived.
 
+pub mod assist;
 pub mod clipboard;
 pub mod document;
+pub mod draft;
 pub mod error;
 pub mod flow;
 pub mod markers;
@@ -16,6 +18,7 @@ pub mod pages;
 pub mod tables;
 pub mod template;
 
+pub use assist::{complete as assist_complete, enter as assist_enter, AssistResult, Replacement};
 pub use clipboard::{
     parse_tsv, read_table_clipboard, write_table_clipboard, ClipCell, ClipboardGrid,
     TableClipboard, MAX_CELLS, MAX_INPUT_CHARS,
@@ -24,6 +27,7 @@ pub use document::{
     apply_template, set_page, set_paragraph_text, style_block, toggle_mark, validate, Block, Cell,
     CellValue, Document, Freeze, Mark, MarkKind, MarkPoint, Paragraph, Table, TemplateContext,
 };
+pub use draft::{check as check_draft, check_all as check_draft_all, Diagnostic};
 pub use error::{EngineError, Span, ValidationCode, ValidationError};
 pub use flow::{
     at_top, reflow, resume, shift, FlowSource, FlowState, MeasuredBlock, Page, Position,

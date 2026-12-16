@@ -13,10 +13,9 @@ runs identically in any browser on any device.
 > **Status:** in active development for the Fireworks Ultra-fast Buildathon
 > (Dec 14–20, 2026), **Indie Track**, built with **Claude Code** connected to
 > **Fireworks Nexus** (model option **Nexus Auto**, model `auto`). The pure
-> Rust engine core, starter templates, headless CLI, and WASM bridge are
-> implemented; the web editor and `serve` mode are next. See
-> [Current status](#current-status). Performance and size figures below are
-> targets where not yet measured.
+> Rust engine core, starter templates, headless CLI, WASM bridge, web editor,
+> and `angstrom serve` are implemented. See [Current status](#current-status)
+> and [Known limitations](#known-limitations).
 
 See [RULES.md](RULES.md) for the event rules and compliance checklist that
 govern this repo.
@@ -29,7 +28,8 @@ angstrom-text/
 │   ├── engine/   # Pure Rust document engine (no I/O, no DOM, no async)
 │   ├── wasm/     # wasm-bindgen bridge over the engine
 │   └── cli/      # Single native binary: headless commands + `angstrom serve`
-├── web/          # Ultra-lightweight any-device browser editor
+├── web/          # Ultra-lightweight any-device browser editor (plain ES modules + WASM)
+│   ├── pkg/      # Prebuilt WASM bridge (rebuild with wasm-pack)
 │   └── fonts/    # Bundled SIL OFL fonts + license texts
 ├── templates/    # Starter .template files (proposal, engineering report, essay, notes)
 ├── docs/         # Design and research notes (report-formatting.md)
@@ -82,12 +82,16 @@ cargo build --release                     # native binary: target/release/angstr
 wasm-pack build crates/wasm --target web --release --out-dir ../../web/pkg
                                           # WASM module for the web editor (generated output)
 ./target/release/angstrom bench 1000      # edit + markers + reflow benchmark
-./target/release/angstrom --help          # (use `angstrom`) headless CLI usage
+./target/release/angstrom serve --file report.omakase   # LAN editor: URL + QR
+./target/release/angstrom --help          # headless CLI usage
 ```
 
 CLI commands currently implemented: `version`, `new`, `read`, `numbers`,
 `edit`, `style`, `style-block`, `page`, `insert-table`, `set-cell`, `grid`,
-`template`, `bench`, plus `--help`. `serve` is planned with the web editor.
+`template`, `bench`, `serve`, plus `--help`. `serve` embeds `web/`, the
+prebuilt WASM package, fonts, and starter templates into the single binary,
+binds `0.0.0.0:3000` by default, prints a LAN URL + ASCII QR code, and serves
+`GET/PUT /api/doc` against `--file` so desktop and phone share one document.
 Example headless flow:
 
 ```bash
@@ -100,7 +104,11 @@ angstrom numbers d.omakase
 ```
 
 If a system `rustc` shadows rustup's, prefix the `wasm-pack` command with
-`PATH="$HOME/.cargo/bin:$PATH"`.
+`PATH="$HOME/.cargo/bin:$PATH"`. Prebuilt WASM files live in `web/pkg/` so a
+fresh clone can run `cargo test` and `cargo build --release` without rebuilding
+WASM first. Prebuilt WASM files live in `web/pkg/` so a
+fresh clone can run `cargo test` and `cargo build --release` without rebuilding
+WASM first.
 
 ### Model settings
 
@@ -118,10 +126,10 @@ If a system `rustc` shadows rustup's, prefix the `wasm-pack` command with
 | `crates/engine` `template`, `pages`, `markers` | Implemented: strict template parser/compiler, 18-property registry, single-level `Body` inheritance, page rules and 64th-px sheet geometry, derived auto-numbering markers |
 | `crates/engine` `flow` | Implemented: deterministic pagination arithmetic (`reflow`, `resume`, `shift`, `at_top`) over host-supplied measurements |
 | `crates/engine` `tables`, `clipboard` | Implemented: rectangular table grid ops (insert/delete/move rows/cols, merge/split, clear, widths/freeze, set cell), zero-DOM HTML/TSV clipboard reader and writer with limits |
-| `crates/engine` `draft`, `assist` | Planned |
-| `crates/wasm` | Implemented: JSON bridge over engine operations (`validate_document`, `parse_template`, `numbers`, edits, clipboard/table grid, `sheet_metrics`, `reflow_pages`) |
-| `crates/cli` | Implemented: `version`, `new`, `read`, `numbers`, `edit`, `style`, `style-block`, `page`, `insert-table`, `set-cell`, `grid`, `template`, `bench`; `serve` planned |
-| `web/` editor | Planned; fonts and OFL licenses present |
+| `crates/engine` `draft`, `assist` | Implemented: forgiving draft diagnostics with typo suggestions, Emmet-style Tab completion, rule scaffolding, and Enter declaration formatting |
+| `crates/wasm` | Implemented: JSON bridge over engine operations (`validate_document`, `parse_template`, `numbers`, edits, clipboard/table grid, `sheet_metrics`, `reflow_pages`, `check_draft`, `assist_complete_at`, `assist_enter_at`) |
+| `crates/cli` | Implemented: headless commands plus `serve` (embedded web/WASM/fonts/templates, LAN URL + ASCII QR, `GET/PUT /api/doc`) |
+| `web/` editor | Implemented: paginated live sheets, paragraph/table editing, styles + shortcuts, page cycling, clipboard table paste, template swap, typesetting rules panel with Tab/Enter assist and diagnostics, print CSS, mobile scaling, localStorage + `/api/doc` save |
 | `templates/` starter templates | Implemented: proposal, engineering-report, essay, notes (shared 15-role core contract; rationale in [docs/report-formatting.md](docs/report-formatting.md)) |
 | `angstrom bench` | Implemented |
 
@@ -130,11 +138,26 @@ If a system `rustc` shadows rustup's, prefix the `wasm-pack` command with
 | Metric | Target | Measured |
 | --- | --- | --- |
 | Engine edit + marker recount + reflow (1,000 paragraphs) | < 1 ms | **0.639 ms avg / 0.598 ms min** (release, `angstrom bench 1000`, 25 runs, Dec 16 2026) |
-| WASM module, gzipped | < 200 KiB | **137,735 bytes (~134.5 KiB)** (`wasm-pack --release`, `wasm-opt` disabled) |
-| Initial web payload (JS + CSS + WASM, excl. fonts), gzipped | < 250 KiB | Not yet measured (web editor pending) |
-| Release native binary (with embedded web app) | < 5 MiB | 560 KiB without embedded web app; embedded size not yet measured |
-| Browser warm load to first keystroke | < 100 ms | Not yet measured (web editor pending) |
-| Print fidelity | Screen breaks == `@media print` PDF breaks | Not yet measured (web editor pending) |
+| WASM module, gzipped | < 200 KiB | **148,686 bytes (~145.2 KiB)** (`wasm-pack --release`, `wasm-opt` disabled) |
+| Initial web payload (JS + CSS + WASM, excl. fonts), gzipped | < 250 KiB | **163,641 bytes (~159.8 KiB)** (sum of gzipped WASM + JS + CSS) |
+| Release native binary (with embedded web app) | < 5 MiB | **2.8 MiB** (includes web app, fonts, WASM, templates) |
+| Browser warm load to first keystroke | < 100 ms | **59–64 ms warm reloads**; 117 ms cold headless Chromium on localhost |
+| Print fidelity | Screen breaks == `@media print` PDF breaks | Verified on the sample document: 5 rendered sheets produced a 5-page A4 PDF in headless Chromium |
+
+## Known limitations
+
+- Inline marks (bold/italic/underline) are stored and toggled in the document,
+  but the web editor does not yet render mark styling on the page.
+- The web shell paginates at block boundaries (the engine supports mid-block
+  splits, but the shell's measurement adapter does not map split offsets back
+  to text yet).
+- Table presentation is a fixed booktabs-like baseline in the web shell;
+  template-driven table rules and tabular-figure features are listed as gaps
+  in [docs/report-formatting.md](docs/report-formatting.md).
+- Source Sans 3 ships Regular and Semibold only (no italic face); templates
+  restrict italics to Source Serif 4.
+- `serve` has no authentication; use it on a trusted LAN and keep sensitive
+  documents private.
 
 ## License
 

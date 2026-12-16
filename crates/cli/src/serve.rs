@@ -1,0 +1,306 @@
+//! Embedded static HTTP server + LAN URL/QR + optional shared document file.
+
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use angstrom_engine::{Document, Template};
+
+const INDEX_HTML: &str = include_str!("../../../web/index.html");
+const STYLES_CSS: &str = include_str!("../../../web/styles.css");
+const APP_JS: &str = include_str!("../../../web/app.js");
+const WASM_JS: &str = include_str!("../../../web/pkg/angstrom_wasm.js");
+const WASM_BIN: &[u8] = include_bytes!("../../../web/pkg/angstrom_wasm_bg.wasm");
+
+const FONT_SERIF_REGULAR: &[u8] = include_bytes!("../../../web/fonts/SourceSerif4-Regular.ttf");
+const FONT_SERIF_ITALIC: &[u8] = include_bytes!("../../../web/fonts/SourceSerif4-It.ttf");
+const FONT_SERIF_SEMIBOLD: &[u8] = include_bytes!("../../../web/fonts/SourceSerif4-Semibold.ttf");
+const FONT_SERIF_SEMIBOLD_ITALIC: &[u8] =
+    include_bytes!("../../../web/fonts/SourceSerif4-SemiboldIt.ttf");
+const FONT_SANS_REGULAR: &[u8] = include_bytes!("../../../web/fonts/SourceSans3-Regular.ttf");
+const FONT_SANS_SEMIBOLD: &[u8] = include_bytes!("../../../web/fonts/SourceSans3-Semibold.ttf");
+
+const TEMPLATE_PROPOSAL: &str = include_str!("../../../templates/proposal.template");
+const TEMPLATE_REPORT: &str = include_str!("../../../templates/engineering-report.template");
+const TEMPLATE_ESSAY: &str = include_str!("../../../templates/essay.template");
+const TEMPLATE_NOTES: &str = include_str!("../../../templates/notes.template");
+
+struct ServerState {
+    file: Option<PathBuf>,
+}
+
+fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
+    Some(match path {
+        "/" | "/index.html" => ("text/html; charset=utf-8", INDEX_HTML.as_bytes()),
+        "/styles.css" => ("text/css; charset=utf-8", STYLES_CSS.as_bytes()),
+        "/app.js" => ("text/javascript; charset=utf-8", APP_JS.as_bytes()),
+        "/pkg/angstrom_wasm.js" => ("text/javascript; charset=utf-8", WASM_JS.as_bytes()),
+        "/pkg/angstrom_wasm_bg.wasm" => ("application/wasm", WASM_BIN),
+        "/fonts/SourceSerif4-Regular.ttf" => ("font/ttf", FONT_SERIF_REGULAR),
+        "/fonts/SourceSerif4-It.ttf" => ("font/ttf", FONT_SERIF_ITALIC),
+        "/fonts/SourceSerif4-Semibold.ttf" => ("font/ttf", FONT_SERIF_SEMIBOLD),
+        "/fonts/SourceSerif4-SemiboldIt.ttf" => ("font/ttf", FONT_SERIF_SEMIBOLD_ITALIC),
+        "/fonts/SourceSans3-Regular.ttf" => ("font/ttf", FONT_SANS_REGULAR),
+        "/fonts/SourceSans3-Semibold.ttf" => ("font/ttf", FONT_SANS_SEMIBOLD),
+        "/templates/proposal.template" => {
+            ("text/plain; charset=utf-8", TEMPLATE_PROPOSAL.as_bytes())
+        }
+        "/templates/engineering-report.template" => {
+            ("text/plain; charset=utf-8", TEMPLATE_REPORT.as_bytes())
+        }
+        "/templates/essay.template" => ("text/plain; charset=utf-8", TEMPLATE_ESSAY.as_bytes()),
+        "/templates/notes.template" => ("text/plain; charset=utf-8", TEMPLATE_NOTES.as_bytes()),
+        _ => return None,
+    })
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+fn escape_json(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+}
+
+fn validate_document_json(source: &str) -> Result<(), String> {
+    let doc = Document::from_json(source).map_err(|err| err.to_string())?;
+    let template = Template::parse(&doc.template).map_err(|err| err.to_string())?;
+    doc.validate(&template).map_err(|err| err.to_string())
+}
+
+fn write_response(
+    stream: &mut TcpStream,
+    status: u16,
+    content_type: &str,
+    body: &[u8],
+) -> std::io::Result<()> {
+    let reason = match status {
+        200 => "OK",
+        204 => "No Content",
+        400 => "Bad Request",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        413 => "Payload Too Large",
+        500 => "Internal Server Error",
+        _ => "OK",
+    };
+    let head = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(head.as_bytes())?;
+    if !body.is_empty() {
+        stream.write_all(body)?;
+    }
+    stream.flush()
+}
+
+fn handle_connection(mut stream: TcpStream, state: &ServerState) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
+    let mut buffer = Vec::new();
+    let mut temp = [0u8; 8192];
+    let header_end = loop {
+        let read = stream.read(&mut temp)?;
+        if read == 0 {
+            return Ok(());
+        }
+        buffer.extend_from_slice(&temp[..read]);
+        if let Some(position) = find_bytes(&buffer, b"\r\n\r\n") {
+            break position + 4;
+        }
+        if buffer.len() > 128 * 1024 {
+            return write_response(&mut stream, 413, "text/plain", b"request too large");
+        }
+    };
+
+    let header_text = String::from_utf8_lossy(&buffer[..header_end]).to_string();
+    let mut lines = header_text.lines();
+    let request_line = lines.next().unwrap_or("");
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let target = parts.next().unwrap_or("/");
+    let path = target.split('?').next().unwrap_or("/");
+    let content_length = lines
+        .filter_map(|line| line.split_once(':'))
+        .find_map(|(key, value)| {
+            key.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().ok())
+                .flatten()
+        })
+        .unwrap_or(0);
+    let mut body = buffer[header_end..].to_vec();
+    if body.len() > content_length {
+        body.truncate(content_length);
+    }
+    while body.len() < content_length {
+        let read = stream.read(&mut temp)?;
+        if read == 0 {
+            break;
+        }
+        let remaining = content_length - body.len();
+        let take = read.min(remaining);
+        body.extend_from_slice(&temp[..take]);
+    }
+
+    match (method, path) {
+        ("GET", "/api/health") => {
+            write_response(&mut stream, 200, "application/json", br#"{"ok":true}"#)
+        }
+        ("GET", "/api/doc") => match &state.file {
+            Some(file) => match fs::read(file) {
+                Ok(bytes) => write_response(&mut stream, 200, "application/json", &bytes),
+                Err(_) => write_response(&mut stream, 204, "application/json", b""),
+            },
+            None => write_response(&mut stream, 204, "application/json", b""),
+        },
+        ("PUT", "/api/doc") => {
+            let Some(file) = &state.file else {
+                return write_response(
+                    &mut stream,
+                    400,
+                    "application/json",
+                    br#"{"error":"start serve with --file to save a document"}"#,
+                );
+            };
+            let text = String::from_utf8_lossy(&body);
+            match validate_document_json(&text) {
+                Ok(()) => match fs::write(file, &body) {
+                    Ok(()) => {
+                        write_response(&mut stream, 200, "application/json", br#"{"ok":true}"#)
+                    }
+                    Err(err) => {
+                        let message = format!(r#"{{"error":"{}"}}"#, escape_json(&err.to_string()));
+                        write_response(&mut stream, 500, "application/json", message.as_bytes())
+                    }
+                },
+                Err(message) => {
+                    let message = format!(r#"{{"error":"{}"}}"#, escape_json(&message));
+                    write_response(&mut stream, 400, "application/json", message.as_bytes())
+                }
+            }
+        }
+        ("GET", _) => {
+            if let Some((content_type, bytes)) = static_file(path) {
+                write_response(&mut stream, 200, content_type, bytes)
+            } else if path == "/favicon.ico" {
+                write_response(&mut stream, 204, "image/x-icon", b"")
+            } else {
+                write_response(&mut stream, 404, "text/plain; charset=utf-8", b"not found")
+            }
+        }
+        _ => write_response(
+            &mut stream,
+            405,
+            "text/plain; charset=utf-8",
+            b"method not allowed",
+        ),
+    }
+}
+
+fn lan_ip() -> Option<String> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("8.8.8.8:80").ok()?;
+    let ip = socket.local_addr().ok()?.ip().to_string();
+    if ip == "0.0.0.0" {
+        None
+    } else {
+        Some(ip)
+    }
+}
+
+pub fn serve(args: &[String]) -> Result<(), String> {
+    let mut host = "0.0.0.0".to_string();
+    let mut port: u16 = 3000;
+    let mut file: Option<PathBuf> = None;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--port" => {
+                index += 1;
+                let value = args.get(index).ok_or("--port needs a value")?;
+                port = value
+                    .parse::<u16>()
+                    .map_err(|_| format!("invalid port '{value}'"))?;
+            }
+            "--host" => {
+                index += 1;
+                host = args.get(index).cloned().ok_or("--host needs a value")?;
+            }
+            "--file" => {
+                index += 1;
+                file = Some(PathBuf::from(args.get(index).ok_or("--file needs a path")?));
+            }
+            "-h" | "--help" => {
+                println!(
+                    "Usage: angstrom serve [--port 3000] [--host 0.0.0.0] [--file report.omakase]"
+                );
+                return Ok(());
+            }
+            other => return Err(format!("unknown serve option '{other}'")),
+        }
+        index += 1;
+    }
+
+    let listener = TcpListener::bind((host.as_str(), port))
+        .map_err(|err| format!("cannot bind {host}:{port}: {err}"))?;
+    let actual_port = listener
+        .local_addr()
+        .map(|address| address.port())
+        .unwrap_or(port);
+    let state = Arc::new(ServerState { file });
+
+    println!("Angstrom Text server");
+    println!("  Local:  http://127.0.0.1:{actual_port}/");
+    let lan_host = if host == "0.0.0.0" || host == "::" {
+        lan_ip()
+    } else if host == "127.0.0.1" || host == "localhost" {
+        None
+    } else {
+        Some(host.clone())
+    };
+    if let Some(ip) = lan_host {
+        let url = format!("http://{ip}:{actual_port}/");
+        println!("  LAN:    {url}");
+        println!("  Scan the QR code with a phone on the same network:");
+        let_ok_qr(&url);
+    }
+    if let Some(file) = &state.file {
+        println!("  Shared document file: {}", file.display());
+    }
+    println!("  Press Ctrl+C to stop.");
+
+    for incoming in listener.incoming() {
+        match incoming {
+            Ok(stream) => {
+                let state = Arc::clone(&state);
+                thread::spawn(move || {
+                    let _ = handle_connection(stream, &state);
+                });
+            }
+            Err(err) => eprintln!("connection error: {err}"),
+        }
+    }
+    Ok(())
+}
+
+fn let_ok_qr(url: &str) -> bool {
+    match qrcode::QrCode::new(url.as_bytes()) {
+        Ok(code) => {
+            let image = code
+                .render::<qrcode::render::unicode::Dense1x2>()
+                .quiet_zone(true)
+                .build();
+            println!("{image}");
+            true
+        }
+        Err(_) => false,
+    }
+}

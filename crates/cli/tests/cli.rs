@@ -264,3 +264,91 @@ fn bench_command_reports_timings() {
         "{output}"
     );
 }
+
+#[test]
+fn serve_embeds_web_and_shares_document_file() {
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::time::Duration;
+
+    let dir = temp_dir("serve");
+    let doc_path = dir.join("shared.omakase");
+    let port = {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let mut child = Command::new(env!("CARGO_BIN_EXE_angstrom"))
+        .args([
+            "serve",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            &port.to_string(),
+            "--file",
+            path_str(&doc_path),
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("spawn serve");
+
+    fn request(port: u16, method: &str, path: &str, body: &str) -> (u16, Vec<u8>) {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response).unwrap();
+        let split = response
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .map(|index| index + 4)
+            .unwrap_or(response.len());
+        let head = String::from_utf8_lossy(&response[..split]);
+        let status = head
+            .split_whitespace()
+            .nth(1)
+            .and_then(|code| code.parse().ok())
+            .unwrap_or(0);
+        (status, response[split..].to_vec())
+    }
+    fn text(bytes: &[u8]) -> String {
+        String::from_utf8_lossy(bytes).to_string()
+    }
+
+    let mut ready = false;
+    for _ in 0..40 {
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            ready = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(ready, "serve did not start");
+
+    let (status, index) = request(port, "GET", "/", "");
+    assert_eq!(status, 200);
+    assert!(text(&index).contains("Angstrom"));
+    let (status, wasm) = request(port, "GET", "/pkg/angstrom_wasm_bg.wasm", "");
+    assert_eq!(status, 200);
+    assert!(wasm.len() > 1000);
+    let (status, _) = request(port, "GET", "/api/doc", "");
+    assert_eq!(status, 204);
+
+    let doc_json = r#"{"version":2,"template":"Body {}","blocks":[{"type":"paragraph","id":"p1","role":"Body","text":"Shared"}],"marks":[]}"#;
+    let (status, _) = request(port, "PUT", "/api/doc", doc_json);
+    assert_eq!(status, 200);
+    let (status, saved) = request(port, "GET", "/api/doc", "");
+    assert_eq!(status, 200);
+    assert_eq!(text(&saved), doc_json);
+    let (status, _) = request(port, "PUT", "/api/doc", "{\"bad\":1}");
+    assert_eq!(status, 400);
+
+    let _ = child.kill();
+    let _ = child.wait();
+}

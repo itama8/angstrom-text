@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Angstrom Text</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="app-chrome">
+      <div class="brand">Angstrom <span>Text</span></div>
+      <div class="toolbar">
+        <div id="style-buttons" class="style-buttons" role="group" aria-label="Paragraph styles"></div>
+        <div class="group">
+          <button id="bold-btn" title="Bold (Ctrl+B)"><b>B</b></button>
+          <button id="italic-btn" title="Italic (Ctrl+I)"><i>I</i></button>
+          <button id="underline-btn" title="Underline (Ctrl+U)"><u>U</u></button>
+        </div>
+        <div class="group">
+          <button id="page-btn" title="Cycle named page (Alt+P)">Page</button>
+          <button id="rules-btn" title="Typesetting rules">Rules</button>
+          <button id="undo-btn" title="Undo (Ctrl+Z)">Undo</button>
+          <button id="redo-btn" title="Redo (Ctrl+Y)">Redo</button>
+          <button id="print-btn" title="Print / Save PDF (Ctrl+P)">Print</button>
+        </div>
+        <select id="template-select" title="Swap template" aria-label="Swap template">
+          <option value="">Template…</option>
+          <option value="default">Default</option>
+          <option value="proposal">Proposal</option>
+          <option value="engineering-report">Engineering Report</option>
+          <option value="essay">Essay</option>
+          <option value="notes">Notes</option>
+        </select>
+      </div>
+      <div id="telemetry" class="telemetry">loading…</div>
+    </header>
+
+    <section id="rules-panel" class="rules-panel app-chrome" hidden>
+      <div class="rules-head">
+        <strong>Typesetting</strong>
+        <span id="rules-hint" class="hint">Tab completes · Enter formats · Apply commits</span>
+        <div class="rules-actions">
+          <button id="rules-defaults">Defaults</button>
+          <button id="rules-cancel">Cancel</button>
+          <button id="rules-apply" class="primary">Apply</button>
+        </div>
+      </div>
+      <textarea id="rules-input" spellcheck="false" aria-label="Template rules"></textarea>
+      <div id="rules-diagnostics" class="diagnostics"></div>
+    </section>
+
+    <main id="sheets-wrap" class="sheets-wrap">
+      <div id="sheets" class="sheets"></div>
+    </main>
+
+    <div id="error-bar" class="error-bar" hidden></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
