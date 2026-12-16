@@ -20,9 +20,9 @@ pub mod tables;
 pub mod template;
 
 pub use assist::{
-    check as check_rules, complete as complete_rule, next_value as next_rule_value,
-    press as press_rule_key, tidy as tidy_rules, Edit as RuleEdit, Look as RuleLook,
-    Offer as RuleOffer, Problem as RuleProblem,
+    check as check_rules, complete as complete_rule, move_rule, next_value as next_rule_value,
+    press as press_rule_key, rule_blocks, tidy as tidy_rules, Edit as RuleEdit, Look as RuleLook,
+    Offer as RuleOffer, Problem as RuleProblem, RuleBlock,
 };
 pub use clipboard::{
     parse_tsv, read_table_clipboard, write_table_clipboard, ClipCell, ClipboardGrid,

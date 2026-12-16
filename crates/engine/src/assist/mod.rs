@@ -23,11 +23,13 @@ mod check;
 mod keys;
 mod offer;
 mod read;
+mod rules;
 
 pub use check::{check, Look, Problem};
 pub use keys::{next_value, press, Edit};
 pub use offer::{complete, Offer};
 pub use read::{tidy, Token};
+pub use rules::{move_rule, rule_blocks, RuleBlock};
 
 #[cfg(test)]
 mod tests;

@@ -142,18 +142,6 @@ aside {
   transition: max-width 160ms;
 }
 
-.brand {
-  margin: 0 11px;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  color: var(--ink);
-}
-.brand span {
-  color: var(--focus);
-  font-weight: 400;
-}
-
 #styles {
   margin: clamp(16px, 4vh, 48px) 0 14px;
   display: grid;
@@ -504,7 +492,6 @@ main.editing aside {
   max-width: 328px;
   color: var(--ink);
 }
-main.editing .brand,
 main.editing .peek-hint,
 main.editing #styles,
 main.editing .aside-tools .tool-row,
@@ -529,16 +516,24 @@ main.editing .rules-panel {
   margin-top: 8px;
 }
 
+/* The report spans to the right edge so a landscape sheet keeps its true
+   size beside portrait ones; it scrolls sideways only when it must. */
 article {
+  grid-column: 2 / -1;
   min-width: 0;
-  justify-self: center;
+  justify-self: stretch;
   width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+main.building article {
+  grid-column: 2;
 }
 
 .sheets {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--gap);
 }
 .sheets:focus,
@@ -814,10 +809,6 @@ article {
     background: var(--desk);
     border-bottom: 1px solid #d7ddd8;
   }
-  .brand {
-    margin: 0 4px 0 0;
-    font-size: 13px;
-  }
   #styles {
     display: flex;
     flex: 1 1 100%;
@@ -868,7 +859,6 @@ article {
     max-width: none;
     padding: 12px;
   }
-  main.editing .brand,
   main.editing #styles,
   main.editing .aside-tools .tool-row,
   main.editing .aside-tools select,
@@ -906,7 +896,6 @@ article {
   }
   aside,
   .selection-bar,
-  .brand,
   .aside-tools,
   #styles,
   footer,
@@ -949,4 +938,195 @@ article {
   aside {
     transition: none;
   }
+}
+
+/* ------------------------------------------------------------------------
+   Template builder: a playground page beside a library of other templates.
+   ------------------------------------------------------------------------ */
+.builder-btn {
+  display: block;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 7px 11px;
+  text-align: left;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.builder-btn[aria-pressed="true"] {
+  background: var(--wash);
+  box-shadow:
+    inset 1px 2px 4px #25393318,
+    inset -1px -1px 3px #ffffffa0;
+  color: var(--ink);
+  font-weight: 600;
+}
+.playground[hidden] {
+  display: none;
+}
+.playground-sheet {
+  box-sizing: border-box;
+  width: var(--paper-width);
+  max-width: 100%;
+  min-height: 60vh;
+  padding: var(--margin);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow:
+    0 1px 2px #2438300c,
+    0 0 0 1px #2438300d,
+    0 6px 22px #24383004;
+  outline: none;
+  caret-color: var(--focus);
+}
+.playground-sheet .para {
+  cursor: text;
+}
+main.building {
+  grid-template-columns: 328px minmax(0, var(--paper-width)) minmax(180px, 1fr);
+}
+aside.library {
+  position: sticky;
+  top: 32px;
+  justify-self: start;
+  align-self: start;
+  display: block;
+  width: 100%;
+  max-width: 240px;
+  max-height: calc(100dvh - 52px);
+  overflow: auto;
+  padding: 4px;
+  color: var(--muted);
+}
+aside.library[hidden] {
+  display: none;
+}
+.library-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  margin: 0 0 10px;
+  padding: 0 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.library-head button {
+  width: 24px;
+  height: 24px;
+  font-size: 17px;
+  line-height: 1;
+}
+.library-list {
+  display: grid;
+  gap: 2px;
+}
+.library-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 11px;
+  text-align: left;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.library-item small {
+  font-size: 11px;
+  color: #8a958f;
+}
+.library-item.format span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.library-item.page span {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  color: var(--muted);
+}
+.library-status {
+  min-height: 18px;
+  margin: 8px 11px 0;
+  font-size: 12px;
+  color: var(--focus);
+}
+.library-save {
+  display: flex;
+  gap: 4px;
+  margin: 10px 2px 0;
+}
+.library-save input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid #cfd6d1;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.library-save button {
+  padding: 5px 9px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* Dragging a style to reorder the template. */
+#styles.sorting button {
+  transition: box-shadow 120ms;
+}
+#styles button.dragging {
+  position: relative;
+  z-index: 2;
+  background: var(--desk);
+  box-shadow:
+    -2px -2px 6px #ffffffc0,
+    3px 5px 12px #2539332e;
+  color: var(--ink);
+  cursor: grabbing;
+}
+#styles button.drop-before {
+  box-shadow: inset 0 2px 0 var(--focus);
+}
+#styles button.drop-after {
+  box-shadow: inset 0 -2px 0 var(--focus);
+}
+@media (max-width: 1190px) {
+  main.building {
+    grid-template-columns: 246px minmax(0, var(--paper-width));
+  }
+  main.building aside.library {
+    grid-column: 2;
+    position: static;
+    max-width: none;
+    max-height: none;
+  }
+}
+@media (max-width: 720px) {
+  #styles button.drop-before {
+    box-shadow: inset 2px 0 0 var(--focus);
+  }
+  #styles button.drop-after {
+    box-shadow: inset -2px 0 0 var(--focus);
+  }
+  aside.library {
+    position: static;
+    display: block;
+    max-width: none;
+    max-height: none;
+    background: transparent;
+    border: 0;
+    padding: 12px;
+  }
+  .playground-sheet {
+    padding: clamp(18px, 7vw, 48px);
+  }
+}
+.sheets[hidden] {
+  display: none;
 }

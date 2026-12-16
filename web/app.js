@@ -305,7 +305,9 @@ function renderStyleButtons() {
     button.addEventListener("pointerleave", clearStylePreview);
     button.addEventListener("focus", () => scheduleStylePreview(style.name));
     button.addEventListener("blur", clearStylePreview);
+    button.addEventListener("pointerdown", (event) => startStyleDrag(event, style.name, button));
     button.addEventListener("click", () => {
+      if (suppressStyleClick) return;
       clearStylePreview();
       applyStyle(style.name);
     });
@@ -858,16 +860,27 @@ function renderSheets(state) {
   updatePageLabel();
 }
 
+/**
+ * One scale for every sheet, taken from the standard page, so text with the
+ * same formatting is the same size on every page. Sheets share a left edge;
+ * a wider (landscape) sheet extends to the right and scrolls if it must.
+ */
 function fitScale() {
   const article = document.querySelector("article");
   const sheets = sheetsRoot();
   const styles = getComputedStyle(sheets);
   const padding = (parseFloat(styles.paddingLeft) || 0) + (parseFloat(styles.paddingRight) || 0);
-  const available = Math.max(220, article.clientWidth - padding);
+  const main = $("#app");
+  const tracks = getComputedStyle(main).display === "grid"
+    ? getComputedStyle(main).gridTemplateColumns.split(" ").map(parseFloat)
+    : [];
+  const column = tracks.length >= 2 ? tracks[1] : article.clientWidth - padding;
+  const base = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--paper-width")) || 794;
+  const scale = Math.min(1, Math.max(220, column) / base);
+  document.documentElement.style.setProperty("--sheet-scale", String(scale));
   for (const frame of document.querySelectorAll(".sheet-frame")) {
     const width = Number(frame.dataset.width);
     const height = Number(frame.dataset.height);
-    const scale = Math.min(1, available / width);
     frame.style.width = `${width * scale}px`;
     frame.style.height = `${height * scale}px`;
     const sheet = frame.querySelector(".sheet");
@@ -1450,6 +1463,10 @@ function handleBeforeInput(event) {
       insertWithPending(selection.from, data);
       return;
     }
+    if ([...data].length === 1 && pairInProse(selection, data)) {
+      event.preventDefault();
+      return;
+    }
     if (sameParagraph(selection) && !selection.tables.length) return native();
     event.preventDefault();
     replaceSelection(selection, event.data ?? event.dataTransfer?.getData("text/plain") ?? "");
@@ -1460,6 +1477,10 @@ function handleBeforeInput(event) {
       if (sameParagraph(selection) && !selection.tables.length) return native();
       event.preventDefault();
       replaceSelection(selection, "");
+      return;
+    }
+    if (type === "deleteContentBackward" && selection.from.offset > 0 && erasePairInProse(selection)) {
+      event.preventDefault();
       return;
     }
     const block = findTopParagraph(selection.from.id);
@@ -1587,6 +1608,7 @@ function clearStylePreview() {
 
 function scheduleStylePreview(role) {
   clearTimeout(stylePreviewTimer);
+  if (styleDrag || suppressStyleClick) return;
   stylePreviewTimer = setTimeout(() => {
     const ids = selectedTopParagraphIds();
     if (!ids.length) return;
@@ -2193,6 +2215,7 @@ function rulesPreview() {
     lastPreviewSource = source;
     applyPreviewCss(source, info);
     render();
+    fillPlayground();
     return true;
   } catch (err) {
     $("#rules-diagnostics").textContent = String(err);
@@ -2231,10 +2254,9 @@ function toggleRules(force) {
   $("#rules-panel").hidden = !rulesOpen;
   $("#app").classList.toggle("editing", rulesOpen);
   $("#rules-btn").setAttribute("aria-expanded", String(rulesOpen));
-  const article = document.querySelector("article");
   hideSelectionBar();
   if (rulesOpen) {
-    article.inert = true;
+    sheetsRoot().inert = true;
     clearStylePreview();
     const input = rulesInput();
     input.value = doc.template;
@@ -2252,7 +2274,8 @@ function toggleRules(force) {
     rulesPreview();
     renderRulesView();
   } else {
-    article.inert = false;
+    closeBuilder({ focus: false });
+    sheetsRoot().inert = false;
     previewTemplate = null;
     $("#rules-hint").replaceChildren();
     $("#rules-diagnostics").textContent = "";
@@ -2295,7 +2318,9 @@ function bindRules() {
     const mod = event.ctrlKey || event.metaKey;
     if (event.key === "Escape") {
       event.preventDefault();
-      toggleRules(false);
+      event.stopPropagation();
+      if (building) closeBuilder();
+      else toggleRules(false);
     } else if (event.key === "Enter" && mod) {
       event.preventDefault();
       applyRules();
@@ -2324,6 +2349,440 @@ function bindRules() {
 }
 
 // ---------------------------------------------------------------------------
+// Brackets and quotes in the report: they close themselves, a typed closer
+// steps over the one waiting, and Backspace removes an empty pair.
+// ---------------------------------------------------------------------------
+
+const PROSE_PAIRS = { "(": ")", "[": "]", "{": "}", '"': '"', "“": "”", "‘": "’", "'": "'" };
+const PROSE_CLOSERS = new Set(Object.values(PROSE_PAIRS));
+const WORDISH = /[\p{L}\p{N}]/u;
+
+function proseReplace(json, id, from, to, text) {
+  return callWasm(() => wasm.replace_range(json, id, from, id, to, text));
+}
+
+/** Handle a typed character as a pair, wrap, or step-over; true when handled. */
+function pairInProse(selection, ch) {
+  if (!sameParagraph(selection) || selection.tables.length) return false;
+  const block = findTopParagraph(selection.from.id);
+  if (!block) return false;
+  flushNativeEdits();
+  const { id } = block;
+  const text = findTopParagraph(id).text;
+  const at = selection.from.offset;
+  const end = selection.to.offset;
+  const closer = PROSE_PAIRS[ch];
+  const next = text[at] ?? "";
+  const prev = text[at - 1] ?? "";
+  try {
+    if (at !== end) {
+      if (!closer) return false;
+      let json = proseReplace(JSON.stringify(doc), id, end, end, closer);
+      json = proseReplace(json, id, at, at, ch);
+      applyResult(json, {
+        selection: { anchor: { id, offset: at + 1 }, focus: { id, offset: end + 1 } },
+      });
+      return true;
+    }
+    if (PROSE_CLOSERS.has(ch) && next === ch) {
+      restoreSelection({ anchor: { id, offset: at + 1 }, focus: { id, offset: at + 1 } }, { scroll: false });
+      return true;
+    }
+    if (!closer) return false;
+    if (next && WORDISH.test(next)) return false;
+    // A quote right after a letter is an apostrophe or a closing quote.
+    if (closer === ch && prev && WORDISH.test(prev)) return false;
+    if ((ch === "'" || ch === "‘") && prev && WORDISH.test(prev)) return false;
+    const json = proseReplace(JSON.stringify(doc), id, at, at, ch + closer);
+    const caretPoint = { id, offset: at + 1 };
+    applyResult(json, { selection: { anchor: caretPoint, focus: caretPoint } });
+    return true;
+  } catch (err) {
+    showError(String(err));
+    return true;
+  }
+}
+
+/** Backspace between an empty pair removes both; true when handled. */
+function erasePairInProse(selection) {
+  if (!selection.collapsed) return false;
+  const block = findTopParagraph(selection.from.id);
+  if (!block) return false;
+  const at = selection.from.offset;
+  const prev = block.text[at - 1];
+  if (!prev || PROSE_PAIRS[prev] === undefined || PROSE_PAIRS[prev] !== block.text[at]) return false;
+  flushNativeEdits();
+  try {
+    const json = proseReplace(JSON.stringify(doc), block.id, at - 1, at + 1, "");
+    const caretPoint = { id: block.id, offset: at - 1 };
+    applyResult(json, { selection: { anchor: caretPoint, focus: caretPoint } });
+  } catch (err) {
+    showError(String(err));
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Drag styles in the sidebar to reorder the template's rules
+// ---------------------------------------------------------------------------
+
+let styleDrag = null;
+let suppressStyleClick = false;
+
+function styleButtons() {
+  return [...$("#styles").querySelectorAll("button[data-role]")];
+}
+
+function stylesAreRow() {
+  return getComputedStyle($("#styles")).display === "flex" &&
+    getComputedStyle($("#styles")).flexDirection.startsWith("row");
+}
+
+function startStyleDrag(event, name, button) {
+  if (event.button !== 0 || rulesOpen) return;
+  styleDrag = {
+    name,
+    button,
+    x: event.clientX,
+    y: event.clientY,
+    touch: event.pointerType !== "mouse",
+    active: false,
+    target: null,
+    timer: null,
+  };
+  if (styleDrag.touch) {
+    styleDrag.timer = setTimeout(() => activateStyleDrag(), 320);
+  }
+}
+
+function activateStyleDrag() {
+  if (!styleDrag || styleDrag.active) return;
+  styleDrag.active = true;
+  clearStylePreview();
+  styleDrag.button.classList.add("dragging");
+  $("#styles").classList.add("sorting");
+  navigator.vibrate?.(8);
+}
+
+function moveStyleDrag(event) {
+  const drag = styleDrag;
+  if (!drag) return;
+  const dx = event.clientX - drag.x;
+  const dy = event.clientY - drag.y;
+  if (!drag.active) {
+    if (drag.touch) {
+      if (Math.hypot(dx, dy) > 8) endStyleDrag(false);
+      return;
+    }
+    if (Math.hypot(dx, dy) < 5) return;
+    activateStyleDrag();
+  }
+  event.preventDefault();
+  const row = stylesAreRow();
+  drag.button.style.transform = row ? `translateX(${dx}px)` : `translateY(${dy}px)`;
+  const buttons = styleButtons().filter((b) => b !== drag.button);
+  let target = null;
+  for (const button of buttons) {
+    const rect = button.getBoundingClientRect();
+    const middle = row ? rect.left + rect.width / 2 : rect.top + rect.height / 2;
+    if ((row ? event.clientX : event.clientY) < middle) {
+      target = button;
+      break;
+    }
+  }
+  drag.target = target;
+  for (const button of buttons) {
+    button.classList.toggle("drop-before", button === target);
+    button.classList.toggle("drop-after", !target && button === buttons[buttons.length - 1]);
+  }
+}
+
+function endStyleDrag(commit) {
+  const drag = styleDrag;
+  styleDrag = null;
+  if (!drag) return;
+  clearTimeout(drag.timer);
+  $("#styles").classList.remove("sorting");
+  for (const button of styleButtons()) {
+    button.classList.remove("dragging", "drop-before", "drop-after");
+    button.style.transform = "";
+  }
+  if (!drag.active) return;
+  clearStylePreview();
+  suppressStyleClick = true;
+  setTimeout(() => {
+    suppressStyleClick = false;
+  }, 0);
+  if (!commit) return;
+  const before = drag.target?.dataset.role ?? "";
+  const names = templateInfo.styles.map((style) => style.name);
+  const from = names.indexOf(drag.name);
+  const to = before ? names.indexOf(before) : names.length;
+  if (to === from || to === from + 1) return;
+  try {
+    const moved = JSON.parse(callWasm(() => wasm.rules_move(doc.template, drag.name, before)));
+    if (!moved) return;
+    const json = callWasm(() => wasm.apply_template(JSON.stringify(doc), moved));
+    applyResult(json, { selection: selectionSnapshot() });
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+function bindStyleDrag() {
+  window.addEventListener("pointermove", moveStyleDrag, { passive: false });
+  window.addEventListener("pointerup", () => endStyleDrag(true));
+  window.addEventListener("pointercancel", () => endStyleDrag(false));
+  $("#styles").addEventListener(
+    "touchmove",
+    (event) => {
+      if (styleDrag?.active) event.preventDefault();
+    },
+    { passive: false },
+  );
+  $("#styles").addEventListener("contextmenu", (event) => {
+    if (styleDrag) event.preventDefault();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Template builder: a playground page that shows every declared style in its
+// own look, beside a library of other templates to borrow rules from.
+// ---------------------------------------------------------------------------
+
+let building = false;
+let libraryTemplate = null;
+const SAVED_TEMPLATES_KEY = "angstrom.templates.v1";
+const BUILT_IN_TEMPLATES = [
+  { id: "default", label: "Default" },
+  { id: "proposal", label: "Proposal" },
+  { id: "engineering-report", label: "Engineering Report" },
+  { id: "essay", label: "Essay" },
+  { id: "notes", label: "Notes" },
+];
+
+function savedTemplates() {
+  try {
+    const list = JSON.parse(localStorage.getItem(SAVED_TEMPLATES_KEY) || "[]");
+    return Array.isArray(list) ? list.filter((t) => t && t.name && t.source) : [];
+  } catch {
+    return [];
+  }
+}
+
+function previewSource() {
+  return previewTemplate ? previewTemplate.source : doc.template;
+}
+
+/** Keep one paragraph per declared style; text the writer typed stays. */
+function fillPlayground() {
+  if (!building) return;
+  const sheet = $("#playground-sheet");
+  const info = activeTemplateInfo();
+  const names = info.styles.map((style) => style.name);
+  for (const element of [...sheet.children]) {
+    if (!element.classList.contains("para") || !names.includes(element.dataset.role)) element.remove();
+  }
+  names.forEach((name, index) => {
+    if (sheet.querySelector(`.para[data-role="${cssEscape(name)}"]`)) return;
+    const element = document.createElement("div");
+    element.className = `para role-${name}`;
+    element.dataset.role = name;
+    element.textContent = name;
+    const later = names
+      .slice(index + 1)
+      .map((other) => sheet.querySelector(`.para[data-role="${cssEscape(other)}"]`))
+      .find(Boolean);
+    sheet.insertBefore(element, later ?? null);
+  });
+  for (const element of sheet.children) {
+    element.className = `para role-${element.dataset.role}`;
+  }
+  const paras = [...sheet.children];
+  try {
+    const synthetic = {
+      version: 2,
+      template: previewSource(),
+      blocks: paras.map((element, index) => ({
+        type: "paragraph",
+        id: `g${index + 1}`,
+        role: element.dataset.role,
+        text: "",
+      })),
+      marks: [],
+    };
+    const numbered = JSON.parse(callWasm(() => wasm.numbers(JSON.stringify(synthetic))));
+    const byId = new Map(numbered.map((entry) => [entry.id, entry.marker]));
+    paras.forEach((element, index) => {
+      const marker = byId.get(`g${index + 1}`);
+      if (marker) element.dataset.marker = marker;
+      else delete element.dataset.marker;
+    });
+  } catch {}
+}
+
+function libraryStatus(message) {
+  const status = $("#library-status");
+  status.textContent = message;
+  clearTimeout(libraryStatus.timer);
+  libraryStatus.timer = setTimeout(() => {
+    status.textContent = "";
+  }, 2200);
+}
+
+function renderLibrary() {
+  const list = $("#library-list");
+  list.replaceChildren();
+  $("#library-back").hidden = !libraryTemplate;
+  $("#library-title").textContent = libraryTemplate ? libraryTemplate.label : "Templates";
+  if (!libraryTemplate) {
+    const entries = [
+      ...BUILT_IN_TEMPLATES.map((t) => ({ ...t, kind: "starter" })),
+      ...savedTemplates().map((t) => ({ id: `saved:${t.name}`, label: t.name, kind: "saved", source: t.source })),
+    ];
+    for (const entry of entries) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "library-item";
+      button.innerHTML = `<span>${escapeHtml(entry.label)}</span><small>${entry.kind}</small>`;
+      button.addEventListener("click", () => openLibraryTemplate(entry));
+      list.appendChild(button);
+    }
+    return;
+  }
+  let info = null;
+  try {
+    info = JSON.parse(callWasm(() => wasm.parse_template(libraryTemplate.source)));
+  } catch {}
+  for (const block of libraryTemplate.blocks) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `library-item format${block.page ? " page" : ""}`;
+    const label = document.createElement("span");
+    label.textContent = block.name;
+    const style = info?.styles.find((entry) => entry.name === block.name)?.resolved;
+    if (style) {
+      for (const key of ["font-family", "font-weight", "font-style", "color", "text-transform", "letter-spacing"]) {
+        if (style[key]) label.style.setProperty(key, style[key]);
+      }
+      if (style["font-size"]) label.style.fontSize = `min(${style["font-size"]}, 15pt)`;
+    }
+    button.title = block.text;
+    button.appendChild(label);
+    button.addEventListener("click", () => copyRuleIn(block, button));
+    list.appendChild(button);
+  }
+}
+
+async function openLibraryTemplate(entry) {
+  let source = entry.source;
+  try {
+    if (!source) source = entry.id === "default" ? wasm.default_template() : await fetchTemplate(entry.id);
+  } catch (err) {
+    showError(String(err));
+    return;
+  }
+  const blocks = JSON.parse(callWasm(() => wasm.rules_blocks(source)));
+  libraryTemplate = { label: entry.label, source, blocks };
+  renderLibrary();
+  $("#library-list button")?.focus({ preventScroll: true });
+}
+
+function libraryBack() {
+  libraryTemplate = null;
+  renderLibrary();
+  $("#library-list button")?.focus({ preventScroll: true });
+}
+
+/** Copy one rule into the template being edited; a rule of that name is replaced. */
+function copyRuleIn(block, button) {
+  const input = rulesInput();
+  const current = input.value;
+  const mine = JSON.parse(callWasm(() => wasm.rules_blocks(current)));
+  const existing = mine.find((rule) => rule.name === block.name);
+  if (existing) {
+    replaceInRules(existing.from, existing.to, block.text, existing.from);
+    libraryStatus(`Replaced ${block.name}`);
+  } else {
+    const gap = current.endsWith("\n") ? "" : "\n";
+    const at = current.length;
+    replaceInRules(at, at, `${gap}${block.text}\n`, at + gap.length);
+    libraryStatus(`Added ${block.name}`);
+  }
+  rulesPreview();
+  button.focus({ preventScroll: true });
+}
+
+function saveLibraryTemplate(event) {
+  event.preventDefault();
+  const field = $("#library-name");
+  const name = field.value.trim();
+  if (!name) return;
+  const source = callWasm(() => wasm.rules_tidy(rulesInput().value));
+  const list = savedTemplates().filter((t) => t.name !== name);
+  list.push({ name, source });
+  try {
+    localStorage.setItem(SAVED_TEMPLATES_KEY, JSON.stringify(list));
+    libraryStatus(`Saved ${name}`);
+  } catch {
+    showError("Could not save the template in this browser.");
+  }
+  field.value = "";
+  if (!libraryTemplate) renderLibrary();
+}
+
+function openBuilder() {
+  if (!rulesOpen) toggleRules(true);
+  building = true;
+  libraryTemplate = null;
+  $("#app").classList.add("building");
+  $("#builder-btn").setAttribute("aria-pressed", "true");
+  sheetsRoot().hidden = true;
+  $("#playground").hidden = false;
+  $("#library").hidden = false;
+  fillPlayground();
+  renderLibrary();
+  window.scrollTo({ top: 0 });
+}
+
+function closeBuilder({ focus = true } = {}) {
+  if (!building) return;
+  building = false;
+  $("#app").classList.remove("building");
+  $("#builder-btn").setAttribute("aria-pressed", "false");
+  sheetsRoot().hidden = false;
+  $("#playground").hidden = true;
+  $("#library").hidden = true;
+  requestAnimationFrame(fitScale);
+  if (focus && rulesOpen) rulesInput().focus({ preventScroll: true });
+}
+
+function bindBuilder() {
+  $("#builder-btn").addEventListener("click", () => (building ? closeBuilder() : openBuilder()));
+  $("#library-back").addEventListener("click", libraryBack);
+  $("#library-save").addEventListener("submit", saveLibraryTemplate);
+  $("#library").addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (libraryTemplate) libraryBack();
+    else closeBuilder();
+  });
+  // Clicking a style in the playground shows its rule in the editor.
+  $("#playground-sheet").addEventListener("click", (event) => {
+    const role = event.target.closest?.(".para")?.dataset.role;
+    if (!role) return;
+    const input = rulesInput();
+    const offset = ruleOffset(input.value, role);
+    input.setSelectionRange(offset, offset);
+    const lineHeight = parseFloat(getComputedStyle(input).lineHeight) || 19;
+    const lines = input.value.slice(0, offset).split("\n").length - 1;
+    input.scrollTop = Math.max(0, lines * lineHeight - 40);
+    scheduleRulesView();
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Bindings
 // ---------------------------------------------------------------------------
 
@@ -2345,6 +2804,8 @@ function bindControls() {
   }
   bindRules();
   bindSelectionBar();
+  bindStyleDrag();
+  bindBuilder();
 
   const root = sheetsRoot();
   root.addEventListener("beforeinput", handleBeforeInput);
@@ -2430,7 +2891,8 @@ function bindControls() {
     if (event.key === "Escape") {
       if (rulesOpen) {
         event.preventDefault();
-        toggleRules(false);
+        if (building) closeBuilder();
+        else toggleRules(false);
         return;
       }
       if (!$("#selection-bar").hidden) {

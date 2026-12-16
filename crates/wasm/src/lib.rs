@@ -8,9 +8,9 @@ use std::collections::BTreeMap;
 
 use angstrom_engine::{
     apply_grid, apply_template as engine_apply_template, check_draft_all, check_rules,
-    complete_rule, insert_table as engine_insert_table, next_rule_value, number_blocks,
+    complete_rule, insert_table as engine_insert_table, move_rule, next_rule_value, number_blocks,
     parse_grid_op_json, press_rule_key, read_table_clipboard, reflow,
-    replace_range as engine_replace_range, resume, set_cell as engine_set_cell,
+    replace_range as engine_replace_range, resume, rule_blocks, set_cell as engine_set_cell,
     set_page as engine_set_page, set_paragraph_text as engine_set_paragraph_text,
     split_paragraph as engine_split_paragraph, style_block as engine_style_block, tidy_rules,
     toggle_mark as engine_toggle_mark, write_table_clipboard, Block, Document, EngineError,
@@ -555,6 +555,30 @@ pub fn rules_check(source: &str) -> String {
         "names": look.names.iter().map(|[a, b]| json!([at(*a), at(*b)])).collect::<Vec<_>>(),
     })
     .to_string()
+}
+
+/// Every rule of a template as JSON `[{name, from, to, text, page}]`
+/// (UTF-16 positions; `text` is the rule in its tidy form).
+#[wasm_bindgen]
+pub fn rules_blocks(source: &str) -> String {
+    let at = |byte: usize| utf16_at(source, byte);
+    json!(rule_blocks(source)
+        .iter()
+        .map(|r| json!({
+            "name": r.name, "from": at(r.from), "to": at(r.to), "text": r.text, "page": r.page,
+        }))
+        .collect::<Vec<_>>())
+    .to_string()
+}
+
+/// Move rule `name` before rule `before` (empty: to the end); `null` if missing.
+#[wasm_bindgen]
+pub fn rules_move(source: &str, name: &str, before: &str) -> String {
+    let before = (!before.is_empty()).then_some(before);
+    match move_rule(source, name, before) {
+        Some(text) => json!(text).to_string(),
+        None => "null".to_string(),
+    }
 }
 
 /// The template in its canonical form.

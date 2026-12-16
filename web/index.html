@@ -9,7 +9,6 @@
   <body>
     <main id="app">
       <aside aria-label="Styles and typesetting">
-        <div class="brand">Angstrom <span>Text</span></div>
         <div id="styles" class="styles" aria-label="Paragraph styles"></div>
         <div class="peek-hint" aria-hidden="true"><kbd>Alt ↑ ↓</kbd> step style</div>
         <div class="aside-tools">
@@ -34,6 +33,9 @@
             the grey suggestion, <b>Enter</b> finishes the line, and an empty line's
             Enter leaves the rule. <b>Ctrl Enter</b> applies.
           </p>
+          <button id="builder-btn" class="builder-btn" type="button" aria-pressed="false">
+            Template builder
+          </button>
           <div class="rules-editor">
             <pre id="rules-view" class="rules-view" aria-hidden="true"></pre>
             <textarea
@@ -69,7 +71,30 @@
           aria-multiline="true"
           aria-label="Report text"
         ></div>
+        <div id="playground" class="playground" hidden>
+          <div
+            id="playground-sheet"
+            class="playground-sheet"
+            contenteditable="true"
+            spellcheck="false"
+            role="textbox"
+            aria-multiline="true"
+            aria-label="Template playground"
+          ></div>
+        </div>
       </article>
+      <aside id="library" class="library" aria-label="Other templates" hidden>
+        <div class="library-head">
+          <button id="library-back" type="button" aria-label="Back to templates" hidden>‹</button>
+          <span id="library-title">Templates</span>
+        </div>
+        <div id="library-list" class="library-list"></div>
+        <div id="library-status" class="library-status" role="status"></div>
+        <form id="library-save" class="library-save">
+          <input id="library-name" placeholder="Save this template as…" autocomplete="off" />
+          <button type="submit">Save</button>
+        </form>
+      </aside>
     </main>
     <div id="selection-bar" class="selection-bar" role="toolbar" aria-label="Text formatting" hidden>
       <button type="button" data-mark="bold" title="Bold (Ctrl+B)" aria-label="Bold"><b>B</b></button>
