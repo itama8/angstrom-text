@@ -31,6 +31,8 @@ const TEMPLATE_NOTES: &str = include_str!("../../../templates/notes.template");
 
 struct ServerState {
     file: Option<PathBuf>,
+    lan_url: Option<String>,
+    qr_svg: Option<String>,
 }
 
 fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
@@ -154,6 +156,17 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> std::io::Res
         ("GET", "/api/health") => {
             write_response(&mut stream, 200, "application/json", br#"{"ok":true}"#)
         }
+        ("GET", "/api/network") => {
+            let body = match (&state.lan_url, &state.qr_svg) {
+                (Some(url), Some(qr)) => format!(
+                    r#"{{"url":"{}","qr":"{}"}}"#,
+                    escape_json(url),
+                    escape_json(qr)
+                ),
+                _ => r#"{"url":"","qr":""}"#.to_string(),
+            };
+            write_response(&mut stream, 200, "application/json", body.as_bytes())
+        }
         ("GET", "/api/doc") => match &state.file {
             Some(file) => match fs::read(file) {
                 Ok(bytes) => write_response(&mut stream, 200, "application/json", &bytes),
@@ -255,10 +268,6 @@ pub fn serve(args: &[String]) -> Result<(), String> {
         .local_addr()
         .map(|address| address.port())
         .unwrap_or(port);
-    let state = Arc::new(ServerState { file });
-
-    println!("Angstrom Text server");
-    println!("  Local:  http://127.0.0.1:{actual_port}/");
     let lan_host = if host == "0.0.0.0" || host == "::" {
         lan_ip()
     } else if host == "127.0.0.1" || host == "localhost" {
@@ -266,11 +275,20 @@ pub fn serve(args: &[String]) -> Result<(), String> {
     } else {
         Some(host.clone())
     };
-    if let Some(ip) = lan_host {
-        let url = format!("http://{ip}:{actual_port}/");
+    let lan_url = lan_host.map(|ip| format!("http://{ip}:{actual_port}/"));
+    let qr_svg = lan_url.as_deref().and_then(qr_svg);
+    let state = Arc::new(ServerState {
+        file,
+        lan_url,
+        qr_svg,
+    });
+
+    println!("Angstrom Text server");
+    println!("  Local:  http://127.0.0.1:{actual_port}/");
+    if let Some(url) = &state.lan_url {
         println!("  LAN:    {url}");
         println!("  Scan the QR code with a phone on the same network:");
-        let_ok_qr(&url);
+        let_ok_qr(url);
     }
     if let Some(file) = &state.file {
         println!("  Shared document file: {}", file.display());
@@ -289,6 +307,26 @@ pub fn serve(args: &[String]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn qr_svg(url: &str) -> Option<String> {
+    let code = qrcode::QrCode::new(url.as_bytes()).ok()?;
+    let width = code.width();
+    let quiet = 4;
+    let size = width + quiet * 2;
+    let colors = code.to_colors();
+    let mut path = String::new();
+    for y in 0..width {
+        for x in 0..width {
+            if colors[y * width + x] == qrcode::Color::Dark {
+                use std::fmt::Write as _;
+                let _ = write!(path, "M{},{}h1v1h-1z", x + quiet, y + quiet);
+            }
+        }
+    }
+    Some(format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="{size}" height="{size}" fill="#fff"/><path d="{path}" fill="#000"/></svg>"##
+    ))
 }
 
 fn let_ok_qr(url: &str) -> bool {

@@ -1175,6 +1175,7 @@ function applyResult(json, { history = true, selection = undefined } = {}) {
 function afterChange() {
   refreshTemplate();
   render();
+  updateActiveTemplate();
   scheduleSave();
   if (!rulesOpen) $("#rules-input").value = doc.template;
 }
@@ -2599,6 +2600,7 @@ function fillPlayground() {
     element.className = `para role-${element.dataset.role}`;
   }
   const paras = [...sheet.children];
+  requestAnimationFrame(sizePlayground);
   try {
     const synthetic = {
       version: 2,
@@ -2654,20 +2656,35 @@ function renderLibrary() {
   try {
     info = JSON.parse(callWasm(() => wasm.parse_template(libraryTemplate.source)));
   } catch {}
+  // The formats look exactly as they would in a report, numbering included.
+  let css = "";
+  for (const style of info?.styles ?? []) css += styleRuleCss(`lib-role-${style.name}`, style);
+  $("#library-css").textContent = css;
+  const styles = libraryTemplate.blocks.filter((block) => !block.page);
+  let numbered = new Map();
+  try {
+    const synthetic = {
+      version: 2,
+      template: libraryTemplate.source,
+      blocks: styles.map((block, index) => ({ type: "paragraph", id: `l${index + 1}`, role: block.name, text: "" })),
+      marks: [],
+    };
+    numbered = new Map(
+      JSON.parse(callWasm(() => wasm.numbers(JSON.stringify(synthetic)))).map((entry) => [entry.id, entry.marker]),
+    );
+  } catch {}
   for (const block of libraryTemplate.blocks) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `library-item format${block.page ? " page" : ""}`;
-    const label = document.createElement("span");
-    label.textContent = block.name;
-    const style = info?.styles.find((entry) => entry.name === block.name)?.resolved;
-    if (style) {
-      for (const key of ["font-family", "font-weight", "font-style", "color", "text-transform", "letter-spacing"]) {
-        if (style[key]) label.style.setProperty(key, style[key]);
-      }
-      if (style["font-size"]) label.style.fontSize = `min(${style["font-size"]}, 15pt)`;
-    }
     button.title = block.text;
+    const label = document.createElement(block.page ? "span" : "div");
+    label.textContent = block.name;
+    if (!block.page) {
+      label.className = `para lib-role-${block.name}`;
+      const marker = numbered.get(`l${styles.indexOf(block) + 1}`);
+      if (marker) label.dataset.marker = marker;
+    }
     button.appendChild(label);
     button.addEventListener("click", () => copyRuleIn(block, button));
     list.appendChild(button);
@@ -2695,11 +2712,21 @@ function libraryBack() {
 }
 
 /** Copy one rule into the template being edited; a rule of that name is replaced. */
-function copyRuleIn(block, button) {
+function copyRuleIn(original, button) {
   const input = rulesInput();
   const current = input.value;
   const mine = JSON.parse(callWasm(() => wasm.rules_blocks(current)));
-  const existing = mine.find((rule) => rule.name === block.name);
+  const existing = mine.find((rule) => rule.name === original.name);
+  // A `next` that names a style this template lacks is dropped.
+  const names = new Set([...mine.filter((rule) => !rule.page).map((rule) => rule.name), original.name]);
+  const text = original.text
+    .split("\n")
+    .filter((line) => {
+      const match = /^\s*next:\s*([^;]+);?\s*$/.exec(line);
+      return !match || names.has(match[1].trim());
+    })
+    .join("\n");
+  const block = { ...original, text };
   if (existing) {
     replaceInRules(existing.from, existing.to, block.text, existing.from);
     libraryStatus(`Replaced ${block.name}`);
@@ -2740,8 +2767,10 @@ function openBuilder() {
   sheetsRoot().hidden = true;
   $("#playground").hidden = false;
   $("#library").hidden = false;
+  buildGuide();
   fillPlayground();
   renderLibrary();
+  sizePlayground();
   window.scrollTo({ top: 0 });
 }
 
@@ -2783,8 +2812,357 @@ function bindBuilder() {
 }
 
 // ---------------------------------------------------------------------------
+// Template menu (right panel): a button that opens the list of templates and
+// names the active one when the report's template matches a known template.
+// ---------------------------------------------------------------------------
+
+const knownTemplates = new Map();
+
+async function loadKnownTemplates() {
+  for (const entry of BUILT_IN_TEMPLATES) {
+    try {
+      const source = entry.id === "default" ? wasm.default_template() : await fetchTemplate(entry.id);
+      knownTemplates.set(entry.id, { label: entry.label, source, tidy: wasm.rules_tidy(source) });
+    } catch {}
+  }
+  updateActiveTemplate();
+}
+
+function templateEntries() {
+  const entries = BUILT_IN_TEMPLATES.filter((entry) => knownTemplates.has(entry.id)).map((entry) => ({
+    id: entry.id,
+    ...knownTemplates.get(entry.id),
+  }));
+  for (const saved of savedTemplates()) {
+    entries.push({ id: `saved:${saved.name}`, label: saved.name, source: saved.source, tidy: null, saved: true });
+  }
+  return entries;
+}
+
+function activeTemplateEntry() {
+  let mine;
+  try {
+    mine = wasm.rules_tidy(doc.template);
+  } catch {
+    return null;
+  }
+  return (
+    templateEntries().find((entry) => (entry.tidy ?? wasm.rules_tidy(entry.source)) === mine) ?? null
+  );
+}
+
+function updateActiveTemplate() {
+  const label = $("#template-active");
+  if (!label || !doc) return;
+  const active = activeTemplateEntry();
+  label.textContent = active ? active.label : "";
+  label.hidden = !active;
+  if (!$("#template-menu").hidden) renderTemplateMenu();
+}
+
+function renderTemplateMenu() {
+  const menu = $("#template-menu");
+  const active = activeTemplateEntry();
+  menu.replaceChildren();
+  for (const entry of templateEntries()) {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.setAttribute("role", "menuitemradio");
+    item.setAttribute("aria-checked", String(active?.id === entry.id));
+    item.innerHTML = `<span>${escapeHtml(entry.label)}</span>${entry.saved ? "<small>saved</small>" : ""}`;
+    item.addEventListener("click", async () => {
+      toggleTemplateMenu(false);
+      await swapTemplateSource(entry.source);
+    });
+    menu.appendChild(item);
+  }
+}
+
+function toggleTemplateMenu(force) {
+  const menu = $("#template-menu");
+  const open = force ?? menu.hidden;
+  if (open) renderTemplateMenu();
+  menu.hidden = !open;
+  $("#template-btn").setAttribute("aria-expanded", String(open));
+  if (open) {
+    const target = menu.querySelector('[aria-checked="true"]') ?? menu.querySelector("button");
+    target?.focus({ preventScroll: true });
+  }
+}
+
+async function swapTemplateSource(source) {
+  flushNativeEdits();
+  try {
+    const json = callWasm(() => wasm.apply_template(JSON.stringify(doc), source));
+    applyResult(json);
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+function bindTemplatePanel() {
+  $("#template-btn").addEventListener("mousedown", (event) => event.preventDefault());
+  $("#template-btn").addEventListener("click", () => toggleTemplateMenu());
+  $("#template-menu").addEventListener("mousedown", (event) => event.preventDefault());
+  $("#template-menu").addEventListener("keydown", (event) => {
+    const items = [...$("#template-menu").querySelectorAll("button")];
+    const index = items.indexOf(document.activeElement);
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleTemplateMenu(false);
+      $("#template-btn").focus({ preventScroll: true });
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      items[(index + step + items.length) % items.length]?.focus({ preventScroll: true });
+    }
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if ($("#template-menu").hidden) return;
+    if (!$("#template-panel").contains(event.target)) toggleTemplateMenu(false);
+  });
+  loadKnownTemplates();
+}
+
+// ---------------------------------------------------------------------------
+// Playground pages: a portrait page of styles and a guide page.
+// ---------------------------------------------------------------------------
+
+const GUIDE_HTML = `
+<h1>Playing with typesetting</h1>
+<p>Each rule in the box on the left names a paragraph style and says how it looks. Edit a rule and the page beside it changes as you type. Copy any example below into the box, then press <b>Enter</b> to tidy it.</p>
+<h2>Page</h2>
+<p><code>Page</code> sets the paper for every page. A named page such as <code>Page Landscape</code> is a second kind of page that a passage or table can ask for (Page in the left rail). A numbered page such as <code>Page 1</code> applies to one printed page only.</p>
+<pre>Page {
+  size: A4;
+  orientation: portrait;
+}
+Page Landscape {
+  orientation: landscape;
+}</pre>
+<p>Sizes: A3, A4, A5, Letter, Legal. Orientation: portrait or landscape.</p>
+<h2>Body, and every other style</h2>
+<p><code>Body</code> must exist. Every other style starts from Body and only states what differs, so changing Body's font changes the whole report.</p>
+<pre>Body {
+  font-family: "Source Serif 4", serif;
+  font-size: 11pt;
+  line-height: 1.45;
+}
+Shout {
+  font-weight: 600;
+  text-transform: uppercase;
+  next: Body;
+}</pre>
+<h2>Settings</h2>
+<dl>
+<dt>font-family</dt><dd>Typefaces to try, in order. Quote names with spaces.<pre>font-family: "Source Sans 3", sans-serif;</pre></dd>
+<dt>font-size</dt><dd>In points; a bare number means points.<pre>font-size: 14pt;</pre></dd>
+<dt>font-weight</dt><dd>400 regular or 600 semibold.<pre>font-weight: 600;</pre></dd>
+<dt>font-style</dt><dd>italic or normal.<pre>font-style: italic;</pre></dd>
+<dt>line-height</dt><dd>Space per line as a multiple of the size, no unit.<pre>line-height: 1.5;</pre></dd>
+<dt>letter-spacing</dt><dd>Extra space between letters, in em. Good for capitals.<pre>letter-spacing: 0.08em;</pre></dd>
+<dt>word-spacing</dt><dd>Extra space between words, in points.<pre>word-spacing: 1pt;</pre></dd>
+<dt>color</dt><dd>A hex value or a colour name.<pre>color: #1d6b72;</pre></dd>
+<dt>text-align</dt><dd>left, center, right or justify.<pre>text-align: justify;</pre></dd>
+<dt>text-indent</dt><dd>First-line indent in points; negative hangs the first line, for bullets and numbers.<pre>text-indent: -11pt;</pre></dd>
+<dt>text-transform</dt><dd>uppercase, capitalize, lowercase or none.<pre>text-transform: uppercase;</pre></dd>
+<dt>text-decoration</dt><dd>underline, line-through or none.<pre>text-decoration: underline;</pre></dd>
+<dt>padding-top · padding-bottom</dt><dd>Space above and below the paragraph, in points.<pre>padding-top: 18pt;
+padding-bottom: 6pt;</pre></dd>
+<dt>padding-left · padding-right</dt><dd>Inset from the margins, in points.<pre>padding-left: 18pt;
+padding-right: 18pt;</pre></dd>
+<dt>next</dt><dd>The style a new paragraph takes when you press Enter at the end of this one.<pre>next: Body;</pre></dd>
+<dt>marker</dt><dd>Numbering written as the first number, in quotes. Each 1 counts; a style whose marker extends another's (1.1. under 1.) restarts with it.<pre>marker: "1.";
+marker: "1.1.";
+marker: "Table 1:";
+marker: "•";</pre></dd>
+</dl>
+<h2>Try a new style</h2>
+<pre>Aside {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 10pt;
+  color: #55656b;
+  padding-left: 24pt;
+  marker: "Note 1:";
+  next: Body;
+}</pre>
+`;
+
+function buildGuide() {
+  const guide = $("#guide-sheet");
+  if (guide.childElementCount) return;
+  guide.innerHTML = GUIDE_HTML;
+  for (const pre of guide.querySelectorAll("pre")) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "guide-copy";
+    button.textContent = "Copy";
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(pre.firstChild.textContent);
+        button.textContent = "Copied";
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(pre.firstChild);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+        button.textContent = "Select ⌘C";
+      }
+      setTimeout(() => {
+        button.textContent = "Copy";
+      }, 1400);
+    });
+    const code = document.createElement("span");
+    code.textContent = pre.textContent;
+    pre.replaceChildren(code, button);
+  }
+}
+
+/** Give the playground pages the standard portrait page size. */
+function sizePlayground() {
+  if (!building) return;
+  let sheet;
+  try {
+    sheet = JSON.parse(callWasm(() => wasm.sheet_metrics(previewSource(), 0, null)));
+  } catch {
+    return;
+  }
+  const width = Math.min(sheet.width, sheet.height);
+  const height = Math.max(sheet.width, sheet.height);
+  for (const frame of document.querySelectorAll(".playground-frame")) {
+    const page = frame.querySelector(".sheet");
+    page.style.width = `${width}px`;
+    page.style.padding = `${sheet.margin}px`;
+    page.style.height = "auto";
+    page.style.minHeight = `${height}px`;
+    frame.dataset.width = width;
+    frame.dataset.height = Math.max(height, page.scrollHeight);
+    page.style.height = `${frame.dataset.height}px`;
+  }
+  fitScale();
+}
+
+// ---------------------------------------------------------------------------
+// Continuous arrow movement between pages
+// ---------------------------------------------------------------------------
+
+function caretRect() {
+  const selection = window.getSelection();
+  if (!selection.rangeCount) return null;
+  const range = document.createRange();
+  range.setStart(selection.focusNode, selection.focusOffset);
+  range.collapse(true);
+  const rect = [...range.getClientRects()].find((r) => r.height > 0) ?? range.getBoundingClientRect();
+  if (rect.height > 0) return rect;
+  const para = closestPara(selection.focusNode);
+  return para ? para.getBoundingClientRect() : null;
+}
+
+function lineRectAt(para, offset) {
+  const point = textPointIn(para, offset);
+  const range = document.createRange();
+  range.setStart(point.node, point.offset);
+  range.collapse(true);
+  const rect = [...range.getClientRects()].find((r) => r.height > 0);
+  return rect ?? para.getBoundingClientRect();
+}
+
+let arrowGoalX = null;
+
+/**
+ * ArrowUp on a sheet's first line or ArrowDown on its last line moves to the
+ * nearest line of the neighbouring sheet at the same horizontal position,
+ * instead of letting the browser guess across the gap between pages.
+ */
+function crossPageArrow(event) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return false;
+  const down = event.key === "ArrowDown";
+  const selection = window.getSelection();
+  if (!selection.rangeCount || closestCell(selection.focusNode)) return false;
+  const para = closestPara(selection.focusNode);
+  if (!para || !sheetsRoot().contains(para)) return false;
+  const sheet = para.closest(".sheet");
+  const edge = down ? sheet.lastElementChild : sheet.firstElementChild;
+  if (edge !== para) return false;
+  const here = caretRect();
+  if (!here) return false;
+  const text = para.textContent.length;
+  const boundary = lineRectAt(para, down ? text : 0);
+  const onEdgeLine = down ? here.top >= boundary.top - 2 : here.top <= boundary.top + 2;
+  if (!onEdgeLine) return false;
+  const frames = [...sheetsRoot().querySelectorAll(".sheet")];
+  const neighbour = frames[frames.indexOf(sheet) + (down ? 1 : -1)];
+  if (!neighbour) return false;
+  const paras = [...neighbour.querySelectorAll(":scope > .para")];
+  const target = down ? paras[0] : paras[paras.length - 1];
+  if (!target) return false;
+  event.preventDefault();
+  const x = arrowGoalX ?? here.left;
+  target.scrollIntoView({ block: "nearest" });
+  const line = lineRectAt(target, down ? 0 : target.textContent.length);
+  const y = line.top + line.height / 2;
+  const box = target.getBoundingClientRect();
+  const clampedX = Math.max(box.left + 1, Math.min(box.right - 1, x));
+  let node = null;
+  let offset = 0;
+  const hit = document.caretRangeFromPoint?.(clampedX, y);
+  if (hit && target.contains(hit.startContainer)) {
+    node = hit.startContainer;
+    offset = hit.startOffset;
+  } else {
+    const point = textPointIn(target, down ? 0 : target.textContent.length);
+    node = point.node;
+    offset = point.offset;
+  }
+  if (event.shiftKey) selection.extend(node, offset);
+  else selection.setBaseAndExtent(node, offset, node, offset);
+  arrowGoalX = x;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
 // Bindings
 // ---------------------------------------------------------------------------
+
+// Phone share popover: the server exposes the LAN URL and a QR SVG; the button
+// stays hidden when there is no LAN address (or no server at all).
+function bindShare() {
+  const wrap = $("#share");
+  const button = $("#share-btn");
+  const pop = $("#share-pop");
+  const close = () => {
+    pop.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+  };
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (pop.hidden) {
+      pop.hidden = false;
+      button.setAttribute("aria-expanded", "true");
+    } else {
+      close();
+    }
+  });
+  document.addEventListener("click", (event) => {
+    if (!pop.hidden && !wrap.contains(event.target)) close();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !pop.hidden) {
+      close();
+      button.focus();
+    }
+  });
+  fetch("/api/network")
+    .then((response) => (response.ok ? response.json() : null))
+    .then((info) => {
+      if (!info?.url || !info?.qr) return;
+      $("#share-qr").innerHTML = info.qr;
+      $("#share-url").textContent = info.url;
+      button.hidden = false;
+    })
+    .catch(() => {});
+}
 
 function bindControls() {
   $("#page-btn").addEventListener("click", cyclePage);
@@ -2794,11 +3172,6 @@ function bindControls() {
     saveNow();
     window.print();
   });
-  $("#template-select").addEventListener("change", async (event) => {
-    const value = event.target.value;
-    event.target.value = "";
-    await swapTemplate(value);
-  });
   for (const button of document.querySelectorAll("aside button")) {
     button.addEventListener("mousedown", (event) => event.preventDefault());
   }
@@ -2806,6 +3179,7 @@ function bindControls() {
   bindSelectionBar();
   bindStyleDrag();
   bindBuilder();
+  bindTemplatePanel();
 
   const root = sheetsRoot();
   root.addEventListener("beforeinput", handleBeforeInput);
@@ -2836,6 +3210,16 @@ function bindControls() {
       }
     }
     scheduleIdle();
+  });
+  root.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (crossPageArrow(event)) return;
+    } else if (event.key !== "Shift") {
+      arrowGoalX = null;
+    }
+  });
+  root.addEventListener("pointerdown", () => {
+    arrowGoalX = null;
   });
   root.addEventListener("copy", (event) => handleCopy(event, false));
   root.addEventListener("cut", (event) => handleCopy(event, true));
@@ -2889,6 +3273,11 @@ function bindControls() {
       return;
     }
     if (event.key === "Escape") {
+      if (!$("#template-menu").hidden) {
+        event.preventDefault();
+        toggleTemplateMenu(false);
+        return;
+      }
       if (rulesOpen) {
         event.preventDefault();
         if (building) closeBuilder();
@@ -2947,6 +3336,9 @@ async function start() {
   const printStyle = document.createElement("style");
   printStyle.id = "print-css";
   document.head.appendChild(printStyle);
+  const libraryStyle = document.createElement("style");
+  libraryStyle.id = "library-css";
+  document.head.appendChild(libraryStyle);
 
   try {
     const json = await loadInitialDoc();
@@ -2965,6 +3357,7 @@ async function start() {
     };
   }
   bindControls();
+  bindShare();
   afterChange();
 }
 

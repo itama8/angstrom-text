@@ -17,25 +17,8 @@
             <button id="page-btn" title="Change the kind of page from this page on (Alt+P)">Page <span id="page-kind" class="page-kind">Standard</span> <kbd>Alt P</kbd></button>
             <button id="print-btn" title="Print / Save PDF (Ctrl+P)">Print</button>
           </div>
-          <select id="template-select" title="Swap template" aria-label="Swap template">
-            <option value="">Template…</option>
-            <option value="default">Default</option>
-            <option value="proposal">Proposal</option>
-            <option value="engineering-report">Engineering Report</option>
-            <option value="essay">Essay</option>
-            <option value="notes">Notes</option>
-          </select>
         </div>
         <section id="rules-panel" class="rules-panel" hidden>
-          <p class="rules-help" id="rules-help">
-            One rule per paragraph style. <b>Body</b> supplies the defaults, <b>next</b>
-            picks the style after Enter, and <b>Page</b> sets the paper. <b>Tab</b> takes
-            the grey suggestion, <b>Enter</b> finishes the line, and an empty line's
-            Enter leaves the rule. <b>Ctrl Enter</b> applies.
-          </p>
-          <button id="builder-btn" class="builder-btn" type="button" aria-pressed="false">
-            Template builder
-          </button>
           <div class="rules-editor">
             <pre id="rules-view" class="rules-view" aria-hidden="true"></pre>
             <textarea
@@ -45,7 +28,6 @@
               autocomplete="off"
               wrap="soft"
               aria-label="Typesetting rules"
-              aria-describedby="rules-help"
             ></textarea>
           </div>
           <div id="rules-hint" class="rule-hint" aria-live="polite"></div>
@@ -55,6 +37,9 @@
             <button id="rules-cancel">Cancel</button>
             <button id="rules-defaults">Defaults</button>
           </div>
+          <button id="builder-btn" class="builder-btn" type="button" aria-pressed="false">
+            Template builder
+          </button>
         </section>
         <footer>
           <span id="telemetry"></span>
@@ -71,18 +56,29 @@
           aria-multiline="true"
           aria-label="Report text"
         ></div>
-        <div id="playground" class="playground" hidden>
-          <div
-            id="playground-sheet"
-            class="playground-sheet"
-            contenteditable="true"
-            spellcheck="false"
-            role="textbox"
-            aria-multiline="true"
-            aria-label="Template playground"
-          ></div>
+        <div id="playground" class="playground sheets" hidden>
+          <div class="sheet-frame playground-frame">
+            <div
+              id="playground-sheet"
+              class="sheet playground-sheet"
+              contenteditable="true"
+              spellcheck="false"
+              role="textbox"
+              aria-multiline="true"
+              aria-label="Template playground"
+            ></div>
+          </div>
+          <div class="sheet-frame playground-frame">
+            <div id="guide-sheet" class="sheet guide-sheet" aria-label="How typesetting works"></div>
+          </div>
         </div>
       </article>
+      <aside id="template-panel" class="template-panel" aria-label="Template">
+        <button id="template-btn" type="button" aria-expanded="false" aria-haspopup="menu">
+          <span>Template</span><span id="template-active" class="template-active"></span>
+        </button>
+        <div id="template-menu" class="template-menu" role="menu" aria-label="Choose a template" hidden></div>
+      </aside>
       <aside id="library" class="library" aria-label="Other templates" hidden>
         <div class="library-head">
           <button id="library-back" type="button" aria-label="Back to templates" hidden>‹</button>
@@ -96,6 +92,28 @@
         </form>
       </aside>
     </main>
+    <div id="share" class="share">
+      <button
+        id="share-btn"
+        type="button"
+        class="share-btn"
+        aria-expanded="false"
+        aria-controls="share-pop"
+        title="Open on a phone"
+        aria-label="Open on a phone"
+        hidden
+      >
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="7" y="2" width="10" height="20" rx="2" />
+          <line x1="11" y1="18" x2="13" y2="18" />
+        </svg>
+      </button>
+      <div id="share-pop" class="share-pop" hidden role="dialog" aria-label="Open on a phone">
+        <div id="share-qr" class="share-qr"></div>
+        <p id="share-url" class="share-url"></p>
+        <p class="share-note">Scan with a phone on the same network.</p>
+      </div>
+    </div>
     <div id="selection-bar" class="selection-bar" role="toolbar" aria-label="Text formatting" hidden>
       <button type="button" data-mark="bold" title="Bold (Ctrl+B)" aria-label="Bold"><b>B</b></button>
       <button type="button" data-mark="italic" title="Italic (Ctrl+I)" aria-label="Italic"><i>I</i></button>
