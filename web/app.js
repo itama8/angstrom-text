@@ -3655,6 +3655,32 @@ function bindControls() {
   window.addEventListener("afterprint", fitScale);
 }
 
+/** Every face bundled in web/fonts (family, weight, style). */
+const BUNDLED_FACES = [
+  '400 16px "Source Serif 4"',
+  'italic 400 16px "Source Serif 4"',
+  '600 16px "Source Serif 4"',
+  'italic 600 16px "Source Serif 4"',
+  '400 16px "Source Sans 3"',
+  '600 16px "Source Sans 3"',
+];
+
+/**
+ * Wait until the bundled faces can be drawn. A cold load otherwise measures
+ * its first page with fallback metrics, and every line break after that can
+ * differ from a warm reload. The template CSS must already name the families
+ * (refreshTemplate) for the faces to be in use. A font that never arrives
+ * must not stall the editor, so the wait gives up after a moment.
+ */
+async function loadBundledFonts() {
+  if (!document.fonts?.load) return;
+  const loads = BUNDLED_FACES.map((face) => document.fonts.load(face).catch(() => []));
+  await Promise.race([
+    Promise.all(loads).then(() => document.fonts.ready),
+    new Promise((resolve) => setTimeout(resolve, 2000)),
+  ]);
+}
+
 async function start() {
   const templateStyle = document.createElement("style");
   templateStyle.id = "template-css";
@@ -3684,10 +3710,13 @@ async function start() {
   }
   bindControls();
   bindShare();
+  // Put the template's faces in use, then wait for them before the first
+  // pagination: a cold open must break pages exactly as a warm reload does.
+  refreshTemplate();
+  await loadBundledFonts();
   afterChange();
-  // Pages are measured with the fonts on hand. A face that arrives later
-  // (the first italic, or every face on a cold load) changes line breaks, so
-  // measure again once it has loaded.
+  // A face that arrives later (for example an italic first used after a
+  // style change) changes line breaks, so measure again once it has loaded.
   document.fonts?.addEventListener("loadingdone", () => {
     if (composing) scheduleIdle();
     else render();
