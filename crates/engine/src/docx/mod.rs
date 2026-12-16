@@ -1,0 +1,432 @@
+//! DOCX export: a `.omakase` document plus its template as a Word file the
+//! user can keep editing — named styles, embedded fonts, live page numbers.
+//!
+//! Formatting only: no tracked changes, comments, or fields beyond the PAGE
+//! and NUMPAGES fields a folio needs. The module is pure like the rest of
+//! the engine: font bytes are passed in by the caller (the CLI embeds the
+//! bundled faces, the web editor fetches them), and the export is a
+//! deterministic function of the document and those bytes.
+//!
+//! Everything Word cannot express is reported as a fidelity warning instead
+//! of being faked: OpenType figure variants, word spacing, the table
+//! continuation label, and numbered `Page` rules beyond the first page.
+
+mod body;
+mod deflate;
+mod fonts;
+mod props;
+mod styles;
+mod xml;
+mod zip;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use crate::document::{Block, Document, MarkKind};
+use crate::error::EngineError;
+use crate::pages::{Folio, FolioPosition, Orientation, PageRule, Sheet};
+use crate::template::Template;
+
+use body::Section;
+pub use fonts::FontFace;
+use fonts::{font_rels, font_table, obfuscate, plan_embeds, FontEntry};
+use styles::{role_styles, Ctx};
+use zip::{zip, ZipPart};
+
+/// A completed export: the `.docx` bytes and the fidelity warnings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DocxExport {
+    pub bytes: Vec<u8>,
+    /// What the Word file cannot express about this document, one sentence
+    /// each, deduplicated.
+    pub warnings: Vec<String>,
+}
+
+const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const PKG_RELS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+const DOC_RELS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+/// Families Word can be expected to find installed; used only to keep the
+/// "not embedded" warning honest.
+const SAFE_SYSTEM_FAMILIES: [&str; 7] = [
+    "Times New Roman",
+    "Arial",
+    "Courier New",
+    "Consolas",
+    "Menlo",
+    "Palatino Linotype",
+    "Georgia",
+];
+
+/// Export `doc` (with the template it carries) as a `.docx`, embedding the
+/// given font faces. Returns the file bytes and the fidelity warnings.
+pub fn export_docx(doc: &Document, faces: &[FontFace]) -> Result<DocxExport, EngineError> {
+    let template = Template::parse(&doc.template)?;
+    doc.validate(&template)?;
+
+    let faces_by_slot: HashMap<(String, bool, bool), &FontFace> = faces
+        .iter()
+        .map(|face| ((face.family.clone(), face.bold, face.italic), face))
+        .collect();
+    let mut ctx = Ctx {
+        template: &template,
+        faces: faces_by_slot,
+        warnings: BTreeSet::new(),
+    };
+
+    let styles = role_styles(&mut ctx);
+    let sections = plan_sections(&template, doc, &mut ctx.warnings);
+    let built = body::build(&mut ctx, doc, &styles, &sections);
+
+    // The families the export actually uses, and the faces to embed for
+    // them. Bold marks can promote any family to its semibold variant.
+    let has_bold_mark = doc.marks.iter().any(|mark| mark.kind == MarkKind::Bold);
+    let table_settings = template.table_settings();
+    let mut generics: BTreeMap<String, Option<&'static str>> = BTreeMap::new();
+    let mut referenced: BTreeSet<String> = BTreeSet::new();
+    for style in &styles {
+        referenced.insert(style.family.clone());
+        generics.insert(style.family.clone(), style.generic);
+        if style.weight_600 || has_bold_mark {
+            if let Some(semibold) = ctx.semibold_family(&style.family) {
+                generics.insert(semibold.clone(), style.generic);
+                referenced.insert(semibold);
+            }
+        }
+    }
+    if let Some(value) = table_settings.get("font-family") {
+        let family = props::family(value);
+        referenced.insert(family.name.clone());
+        generics.insert(family.name.clone(), family.generic);
+        if table_settings.get("header-font-weight").map(String::as_str) == Some("600")
+            || has_bold_mark
+        {
+            if let Some(semibold) = ctx.semibold_family(&family.name) {
+                generics.insert(semibold.clone(), family.generic);
+                referenced.insert(semibold);
+            }
+        }
+    }
+    let has_folio = sections.iter().any(|section| section.folio.is_some());
+    if has_folio {
+        referenced.insert("Source Sans 3".to_string());
+        generics.insert("Source Sans 3".to_string(), Some("sans-serif"));
+    }
+
+    let embed_faces: Vec<&FontFace> = faces
+        .iter()
+        .filter(|face| referenced.contains(&face.family))
+        .collect();
+    for family in &referenced {
+        let embedded = embed_faces.iter().any(|face| face.family == *family);
+        if !embedded && !SAFE_SYSTEM_FAMILIES.contains(&family.as_str()) {
+            ctx.warn(format!(
+                "font {family} is used by the document but was not provided for embedding; it must be installed to keep the layout"
+            ));
+        }
+    }
+
+    let embeds = plan_embeds(
+        &embed_faces
+            .iter()
+            .map(|face| (*face).clone())
+            .collect::<Vec<_>>(),
+    );
+    let mut entries = Vec::new();
+    let mut families: BTreeMap<String, Vec<&fonts::EmbeddedFont>> = BTreeMap::new();
+    for embed in &embeds {
+        families
+            .entry(embed.family.clone())
+            .or_default()
+            .push(embed);
+    }
+    for family in &referenced {
+        let embeds_of_family = families.get(family).cloned().unwrap_or_default();
+        let generic = generics.get(family).copied().flatten();
+        let (family_kind, alt_name) = props::generic_traits(generic);
+        entries.push(FontEntry {
+            name: family.clone(),
+            alt_name,
+            family_kind,
+            os2: embeds_of_family
+                .iter()
+                .find(|embed| embed.slot == "embedRegular")
+                .or_else(|| embeds_of_family.first())
+                .and_then(|embed| embed.os2.clone()),
+            embeds: embeds_of_family
+                .iter()
+                .map(|embed| fonts::SlotRef {
+                    rid: embed.rid.clone(),
+                    font_key: embed.font_key.clone(),
+                    slot: embed.slot,
+                })
+                .collect(),
+        });
+    }
+
+    // Assemble the package.
+    let mut parts: Vec<ZipPart> = Vec::new();
+    parts.push(ZipPart {
+        name: "[Content_Types].xml".to_string(),
+        data: content_types(&built.parts, !embeds.is_empty()).into_bytes(),
+    });
+    parts.push(ZipPart {
+        name: "_rels/.rels".to_string(),
+        data: format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"{PKG_RELS}\"><Relationship Id=\"rId1\" Type=\"{DOC_RELS}/officeDocument\" Target=\"word/document.xml\"/></Relationships>"
+        )
+        .into_bytes(),
+    });
+    let mut document_rels = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"{PKG_RELS}\">\
+<Relationship Id=\"rId1\" Type=\"{DOC_RELS}/styles\" Target=\"styles.xml\"/>\
+<Relationship Id=\"rId2\" Type=\"{DOC_RELS}/settings\" Target=\"settings.xml\"/>\
+<Relationship Id=\"rId3\" Type=\"{DOC_RELS}/fontTable\" Target=\"fontTable.xml\"/>"
+    );
+    for (rid, target) in &built.rels {
+        let kind = if target.ends_with(".hdr") {
+            "header"
+        } else {
+            "footer"
+        };
+        document_rels.push_str(&format!(
+            "<Relationship Id=\"{rid}\" Type=\"{DOC_RELS}/{kind}\" Target=\"{}\"/>",
+            target.strip_prefix("word/").unwrap_or(target)
+        ));
+    }
+    document_rels.push_str("</Relationships>");
+    parts.push(ZipPart {
+        name: "word/_rels/document.xml.rels".to_string(),
+        data: document_rels.into_bytes(),
+    });
+    parts.push(ZipPart {
+        name: "word/document.xml".to_string(),
+        data: built.document_xml.into_bytes(),
+    });
+    parts.push(ZipPart {
+        name: "word/styles.xml".to_string(),
+        data: styles::styles_xml(&styles).into_bytes(),
+    });
+    parts.push(ZipPart {
+        name: "word/settings.xml".to_string(),
+        data: settings_xml().into_bytes(),
+    });
+    parts.push(ZipPart {
+        name: "word/fontTable.xml".to_string(),
+        data: font_table(&entries).into_bytes(),
+    });
+    if !embeds.is_empty() {
+        parts.push(ZipPart {
+            name: "word/_rels/fontTable.xml.rels".to_string(),
+            data: font_rels(&embeds).into_bytes(),
+        });
+    }
+    for (name, content) in &built.parts {
+        let root = if name.ends_with(".hdr") { "hdr" } else { "ftr" };
+        parts.push(ZipPart {
+            name: name.clone(),
+            data: format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:{root} xmlns:w=\"{W_NS}\" xmlns:r=\"{R_NS}\">{content}</w:{root}>"
+            )
+            .into_bytes(),
+        });
+    }
+    for embed in &embeds {
+        let face = embed_faces
+            .iter()
+            .find(|face| face.family == embed.family && face.slot() == embed.slot)
+            .expect("embeds are planned from these faces");
+        parts.push(ZipPart {
+            name: embed.part.clone(),
+            data: obfuscate(&face.data, &embed.font_key),
+        });
+    }
+
+    Ok(DocxExport {
+        bytes: zip(&parts),
+        warnings: ctx.warnings.into_iter().collect(),
+    })
+}
+
+/// Split the document into page-kind runs and resolve each run's geometry
+/// and folio rule. Only `Page 1` rules are honoured (the first run starts at
+/// page 1); later numbered rules shift when Word repaginates, so they are
+/// dropped with a warning.
+fn plan_sections(
+    template: &Template,
+    doc: &Document,
+    warnings: &mut BTreeSet<String>,
+) -> Vec<Section> {
+    if template.page.numbered.keys().any(|key| *key > 1) {
+        warnings.insert(
+            "numbered Page rules beyond Page 1 are not applied in the DOCX export: Word repaginates, so their pages move".to_string(),
+        );
+    }
+
+    let mut runs: Vec<(Option<String>, usize, usize)> = Vec::new();
+    for (index, block) in doc.blocks.iter().enumerate() {
+        let page = match block {
+            Block::Paragraph(paragraph) => paragraph.page.clone(),
+            Block::Table(table) => table.page.clone(),
+        };
+        match runs.last_mut() {
+            Some((current, _, end)) if *current == page => *end = index + 1,
+            _ => runs.push((page, index, index + 1)),
+        }
+    }
+    if runs.is_empty() {
+        runs.push((None, 0, 0));
+    }
+
+    runs.into_iter()
+        .enumerate()
+        .map(|(run_index, (name, start, end))| {
+            let first = run_index == 0;
+            // Geometry for the first run includes the Page 1 rules (the run
+            // does start at page 1); other runs take default + named.
+            let sheet = if first {
+                template.page.sheet(0, name.as_deref())
+            } else {
+                sheet_without_numbered(template, name.as_deref())
+            };
+
+            // The folio: default + named for the whole run, with Page 1's
+            // suppression applied to the run's first page via titlePg.
+            let mut rule = template.page.all.clone();
+            if let Some(named) = name.as_deref().and_then(|n| template.page.named_rule(n)) {
+                rule = rule.merged(named);
+            }
+            let folio = rule.folio.clone().and_then(|f| f.pattern().map(String::from));
+            let folio_position = rule.folio_position.unwrap_or(FolioPosition::BottomCenter);
+            let mut suppress_first = false;
+            if first {
+                let page_one = template
+                    .page
+                    .numbered
+                    .get(&1)
+                    .cloned()
+                    .map(|numbered| rule.clone().merged(numbered));
+                if let Some(page_one) = page_one {
+                    match page_one.folio {
+                        Some(Folio::None) if folio.is_some() => {
+                            suppress_first = true;
+                        }
+                        Some(Folio::Text(_)) if folio.is_some() => {
+                            warnings.insert(
+                                "a Page 1 folio pattern other than the section's own cannot vary within one Word section; the section's folio is used throughout".to_string(),
+                            );
+                        }
+                        _ => {}
+                    }
+                    if page_one.folio_position.is_some()
+                        && page_one.folio_position != rule.folio_position
+                    {
+                        warnings.insert(
+                            "Page 1's folio-position only applies to the first page; the export uses the section's position throughout".to_string(),
+                        );
+                    }
+                }
+            }
+
+            Section {
+                start,
+                end,
+                sheet,
+                folio,
+                folio_position,
+                suppress_first,
+            }
+        })
+        .collect()
+}
+
+/// Sheet geometry from default + named page rules only (no numbered rules).
+/// Mirrors [`crate::pages::PageSetup::sheet`] with the numbered layer left
+/// out, for section runs whose printed page numbers are not known.
+fn sheet_without_numbered(template: &Template, name: Option<&str>) -> Sheet {
+    let mut rule = template.page.all.clone();
+    if let Some(named) = name.and_then(|n| template.page.named_rule(n)) {
+        rule = rule.merged(named);
+    }
+    rule_to_sheet(rule)
+}
+
+/// The tail of `PageSetup::sheet`: a merged rule to a resolved sheet.
+fn rule_to_sheet(rule: PageRule) -> Sheet {
+    use crate::pages::{px, PaperSize};
+    let size = rule.size.unwrap_or(PaperSize::A4);
+    let orientation = rule.orientation.unwrap_or(Orientation::Portrait);
+    let [short, long] = size.mm();
+    let [width_mm, height_mm] = match orientation {
+        Orientation::Portrait => [short, long],
+        Orientation::Landscape => [long, short],
+    };
+    let margin = px(crate::pages::MARGIN_MM);
+    let width = px(width_mm);
+    let height = px(height_mm);
+    Sheet {
+        name: format!("{}{}", size.name(), orientation.name()),
+        paper: [width_mm, height_mm],
+        margin_mm: crate::pages::MARGIN_MM,
+        margin,
+        gap: 2.0 * px(crate::pages::GAP_MM / 2.0),
+        width,
+        height,
+        measure: width - 2.0 * margin,
+        room: (height - 2.0 * margin).floor() - 1.0,
+        folio: rule.folio.clone().unwrap_or(Folio::None),
+        folio_position: rule.folio_position.unwrap_or(FolioPosition::BottomCenter),
+    }
+}
+
+/// `[Content_Types].xml` for the package.
+fn content_types(parts: &[(String, String)], fonts: bool) -> String {
+    let mut out = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\
+<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\
+<Default Extension=\"xml\" ContentType=\"application/xml\"/>",
+    );
+    if fonts {
+        out.push_str(
+            "<Default Extension=\"odttf\" ContentType=\"application/vnd.openxmlformats-officedocument.obfuscatedFont\"/>",
+        );
+    }
+    out.push_str("<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>\
+<Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>\
+<Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>\
+<Override PartName=\"/word/fontTable.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml\"/>");
+    for (name, _) in parts {
+        let kind = if name.ends_with(".hdr") {
+            "header"
+        } else {
+            "footer"
+        };
+        let part = name.strip_prefix("word/").unwrap_or(name);
+        out.push_str(&format!(
+            "<Override PartName=\"/{part}\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}+xml\"/>"
+        ));
+    }
+    out.push_str("</Types>");
+    out
+}
+
+/// `word/settings.xml`: embed the fonts as-is (no subsetting), and the
+/// compatibility switches the pagination experiments found necessary.
+fn settings_xml() -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:settings xmlns:w=\"{W_NS}\">\
+<w:zoom w:percent=\"100\"/>\
+<w:embedTrueTypeFonts/>\
+<w:defaultTabStop w:val=\"720\"/>\
+<w:compat>\
+<w:doNotUseHTMLParagraphAutoSpacing/>\
+<w:doNotExpandShiftReturn/>\
+<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/>\
+</w:compat>\
+<w:themeFontLang w:val=\"en-US\"/>\
+</w:settings>"
+    )
+}

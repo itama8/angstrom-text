@@ -10,6 +10,7 @@
 pub mod assist;
 pub mod clipboard;
 pub mod document;
+pub mod docx;
 pub mod draft;
 pub mod editing;
 pub mod error;
@@ -33,6 +34,7 @@ pub use document::{
     apply_template, set_page, set_paragraph_text, style_block, toggle_mark, validate, Block, Cell,
     CellValue, Document, Freeze, Mark, MarkKind, MarkPoint, Paragraph, Table, TemplateContext,
 };
+pub use docx::{export_docx, DocxExport, FontFace};
 pub use draft::{check as check_draft, check_all as check_draft_all, Diagnostic};
 pub use editing::{replace_range, split_paragraph};
 pub use error::{EngineError, Span, ValidationCode, ValidationError};
