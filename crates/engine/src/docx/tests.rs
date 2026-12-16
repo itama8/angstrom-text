@@ -236,8 +236,7 @@ fn exports_a_valid_package_with_every_expected_part() {
     assert!(content_types.contains("fontTable+xml"));
     for name in parts.keys() {
         if name.ends_with(".ftr") || name.ends_with(".hdr") {
-            let part = name.strip_prefix("word/").unwrap();
-            assert!(content_types.contains(&format!("/{part}")));
+            assert!(content_types.contains(&format!("PartName=\"/{name}\"")));
         }
     }
 }
@@ -254,7 +253,7 @@ fn document_has_styles_markers_sections_and_escaped_text() {
     assert!(document.contains("<w:pStyle w:val=\"Heading\"/>"));
     // Derived markers, with a tab for the hanging Reference role.
     assert!(document.contains(">1. </w:t>"));
-    assert!(document.contains(">[1]\t</w:t>"));
+    assert!(document.contains(">[1]</w:t><w:tab/>"));
     // Escaping of markup characters in text.
     assert!(document.contains("&lt;markup&gt; &amp; &quot;quotes&quot;."));
     // Bold mark as a semibold-family run.
@@ -284,6 +283,7 @@ fn table_translates_borders_header_and_numeric_alignment() {
     // 1pt top rule = 8 eighths; 0.25pt row rules = 2 eighths.
     assert!(document.contains("<w:top w:val=\"single\" w:sz=\"8\""));
     assert!(document.contains("<w:insideH w:val=\"single\" w:sz=\"2\""));
+    assert!(document.contains("<w14:numSpacing w14:val=\"tabular\"/>"));
     // Numeric cell right-aligned, text cell left-aligned.
     assert!(document.contains("<w:jc w:val=\"right\"/>"));
     // Table margins folded into the following paragraph's spacing.
@@ -444,4 +444,50 @@ fn zip_helper_round_trips_parts() {
     let parts = unzip(&archive);
     assert_eq!(parts["[Content_Types].xml"], b"abc");
     assert_eq!(parts["word/document.xml"], b"defdefdefdefdefdef");
+}
+
+#[test]
+fn marks_survive_a_paragraph_boundary() {
+    let doc = Document::new(
+        DEFAULT_TEMPLATE.to_string(),
+        vec![
+            paragraph("a", "Body", "one two", None),
+            paragraph("b", "Body", "three four", None),
+        ],
+        vec![Mark {
+            kind: MarkKind::Underline,
+            from: MarkPoint {
+                id: "a".to_string(),
+                offset: 4,
+            },
+            to: MarkPoint {
+                id: "b".to_string(),
+                offset: 5,
+            },
+        }],
+    );
+    let export = export_docx(&doc, &faces()).unwrap();
+    let text = text_of(&unzip(&export.bytes)["word/document.xml"]);
+    for word in ["two", "three"] {
+        assert!(text.contains(&format!(
+            "<w:u w:val=\"single\"/></w:rPr><w:t xml:space=\"preserve\">{word}</w:t>"
+        )));
+    }
+}
+
+#[test]
+fn first_page_can_enable_a_folio_in_an_otherwise_unnumbered_section() {
+    let doc = Document::new(
+        "Page { folio: none; } Page 1 { folio: \"Plate 1\"; folio-position: top-right; } Body {}"
+            .to_string(),
+        vec![paragraph("p1", "Body", "Test", None)],
+        vec![],
+    );
+    let parts = unzip(&export_docx(&doc, &faces()).unwrap().bytes);
+    let body = text_of(&parts["word/document.xml"]);
+    assert!(body.contains("<w:headerReference w:type=\"first\""));
+    assert!(body.contains("<w:titlePg/>"));
+    assert!(parts
+        .iter()
+        .any(|(name, bytes)| name.ends_with(".hdr") && text_of(bytes).contains("Plate ")));
 }

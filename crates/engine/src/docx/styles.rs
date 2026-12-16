@@ -35,6 +35,29 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/// OpenType numeral selectors (Office 2010+ run-property extensions).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Numerals {
+    form: Option<&'static str>,
+    spacing: Option<&'static str>,
+}
+
+impl Numerals {
+    pub fn from_css(value: Option<&str>) -> Self {
+        let mut numerals = Self::default();
+        for part in value.unwrap_or_default().split_whitespace() {
+            match part {
+                "lining-nums" => numerals.form = Some("lining"),
+                "oldstyle-nums" => numerals.form = Some("oldStyle"),
+                "proportional-nums" => numerals.spacing = Some("proportional"),
+                "tabular-nums" => numerals.spacing = Some("tabular"),
+                _ => {}
+            }
+        }
+        numerals
+    }
+}
+
 /// A role's resolved properties, in Word's units.
 #[derive(Debug, Clone)]
 pub(crate) struct RoleStyle {
@@ -61,6 +84,7 @@ pub(crate) struct RoleStyle {
     /// Exact line spacing in twips, or `None` for Word's automatic leading.
     pub line: Option<i64>,
     pub letter_spacing: Option<i64>,
+    pub numerals: Numerals,
     pub before: i64,
     pub after: i64,
     pub left: i64,
@@ -143,12 +167,6 @@ pub(crate) fn role_style(ctx: &mut Ctx, rule: &StyleRule) -> RoleStyle {
         ));
     }
 
-    if let Some(value) = prop("font-variant-numeric").filter(|v| *v != "normal") {
-        ctx.warn(format!(
-            "{}'s font-variant-numeric ({value}) uses OpenType figure variants, which Word has no run property for; the embedded font's default figures will show",
-            rule.name
-        ));
-    }
     if let Some(value) = prop("word-spacing") {
         ctx.warn(format!(
             "{}'s word-spacing ({value}) has no Word equivalent and is dropped",
@@ -190,6 +208,7 @@ pub(crate) fn role_style(ctx: &mut Ctx, rule: &StyleRule) -> RoleStyle {
         color: color.flatten(),
         line,
         letter_spacing: letter_spacing.filter(|twips| *twips != 0),
+        numerals: Numerals::from_css(prop("font-variant-numeric")),
         before: prop("padding-top")
             .and_then(props::pt)
             .map(props::pt_to_twips)
@@ -266,12 +285,18 @@ pub(crate) fn run_rpr(style: &RoleStyle, bold: bool, italic: bool, underline: bo
         out.push_str(&format!("<w:spacing w:val=\"{spacing}\"/>"));
     }
     out.push_str("<w:kern w:val=\"2\"/>");
-    let size = props::pt_to_twips(style.size_pt) / 2; // half-points
+    let size = (style.size_pt * 2.0).round() as i64; // half-points
     out.push_str(&format!(
         "<w:sz w:val=\"{size}\"/><w:szCs w:val=\"{size}\"/>"
     ));
     if underline || style.underline {
         out.push_str("<w:u w:val=\"single\"/>");
+    }
+    if let Some(form) = style.numerals.form {
+        out.push_str(&format!("<w14:numForm w14:val=\"{form}\"/>"));
+    }
+    if let Some(spacing) = style.numerals.spacing {
+        out.push_str(&format!("<w14:numSpacing w14:val=\"{spacing}\"/>"));
     }
     out
 }
@@ -281,9 +306,6 @@ pub(crate) fn run_rpr(style: &RoleStyle, bold: bool, italic: bool, underline: bo
 /// into neighbouring paragraphs, as the editor's CSS margins do).
 pub(crate) fn style_ppr(style: &RoleStyle, before_extra: i64, after_extra: i64) -> String {
     let mut out = String::new();
-    if style.keep_next {
-        out.push_str("<w:keepNext/>");
-    }
     out.push_str("<w:keepLines/>");
     out.push_str("<w:widowControl w:val=\"0\"/>");
     if style.indent < 0 {
@@ -334,7 +356,7 @@ pub(crate) fn styles_xml(styles: &[RoleStyle]) -> String {
     let mut out = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
     );
-    let size = props::pt_to_twips(body.size_pt) / 2;
+    let size = (body.size_pt * 2.0).round() as i64;
     out.push_str(&format!(
         "<w:docDefaults><w:rPrDefault><w:rPr>{}<w:kern w:val=\"2\"/><w:sz w:val=\"{size}\"/><w:szCs w:val=\"{size}\"/><w:lang w:val=\"en-US\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault></w:docDefaults>",
         rfonts(&body.family)
@@ -344,10 +366,11 @@ pub(crate) fn styles_xml(styles: &[RoleStyle]) -> String {
     );
     for style in styles {
         out.push_str(&format!(
-            "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"{}\"><w:name w:val=\"{}\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"{}\"/><w:qFormat/><w:pPr>{}</w:pPr><w:rPr>{}</w:rPr></w:style>",
+            "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"{}\"><w:name w:val=\"{}\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"{}\"/><w:qFormat/><w:pPr>{}{}</w:pPr><w:rPr>{}</w:rPr></w:style>",
             escape(&style.role),
             escape(&style.role),
             escape(&style.next),
+            if style.keep_next { "<w:keepNext/>" } else { "" },
             style_ppr(style, 0, 0),
             run_rpr(style, style.weight_600, style.italic, false)
         ));
@@ -443,7 +466,8 @@ mod tests {
         assert!(xml.contains("w:styleId=\"Normal\""));
         assert!(xml.contains("w:styleId=\"Body\""));
         assert!(xml.contains("<w:basedOn w:val=\"Normal\"/>"));
-        assert!(xml.contains("w:lineRule=\"exact\""));
+        assert!(xml.contains("w:line=\"308\" w:lineRule=\"exact\""));
+        assert!(xml.contains("<w:sz w:val=\"22\"/>"));
         assert!(xml.contains("<w:keepLines/>"));
         assert!(xml.contains("<w:contextualSpacing w:val=\"0\"/>"));
     }

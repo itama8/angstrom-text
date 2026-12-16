@@ -16,13 +16,9 @@ const APP_JS: &str = include_str!("../../../web/app.js");
 const WASM_JS: &str = include_str!("../../../web/pkg/angstrom_wasm.js");
 const WASM_BIN: &[u8] = include_bytes!("../../../web/pkg/angstrom_wasm_bg.wasm");
 
-const FONT_SERIF_REGULAR: &[u8] = include_bytes!("../../../web/fonts/SourceSerif4-Regular.ttf");
-const FONT_SERIF_ITALIC: &[u8] = include_bytes!("../../../web/fonts/SourceSerif4-It.ttf");
-const FONT_SERIF_SEMIBOLD: &[u8] = include_bytes!("../../../web/fonts/SourceSerif4-Semibold.ttf");
-const FONT_SERIF_SEMIBOLD_ITALIC: &[u8] =
-    include_bytes!("../../../web/fonts/SourceSerif4-SemiboldIt.ttf");
-const FONT_SANS_REGULAR: &[u8] = include_bytes!("../../../web/fonts/SourceSans3-Regular.ttf");
-const FONT_SANS_SEMIBOLD: &[u8] = include_bytes!("../../../web/fonts/SourceSans3-Semibold.ttf");
+use crate::fonts::{
+    SANS_REGULAR, SANS_SEMIBOLD, SERIF_ITALIC, SERIF_REGULAR, SERIF_SEMIBOLD, SERIF_SEMIBOLD_ITALIC,
+};
 
 const TEMPLATE_PROPOSAL: &str = include_str!("../../../templates/proposal.template");
 const TEMPLATE_REPORT: &str = include_str!("../../../templates/engineering-report.template");
@@ -42,12 +38,12 @@ fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/app.js" => ("text/javascript; charset=utf-8", APP_JS.as_bytes()),
         "/pkg/angstrom_wasm.js" => ("text/javascript; charset=utf-8", WASM_JS.as_bytes()),
         "/pkg/angstrom_wasm_bg.wasm" => ("application/wasm", WASM_BIN),
-        "/fonts/SourceSerif4-Regular.ttf" => ("font/ttf", FONT_SERIF_REGULAR),
-        "/fonts/SourceSerif4-It.ttf" => ("font/ttf", FONT_SERIF_ITALIC),
-        "/fonts/SourceSerif4-Semibold.ttf" => ("font/ttf", FONT_SERIF_SEMIBOLD),
-        "/fonts/SourceSerif4-SemiboldIt.ttf" => ("font/ttf", FONT_SERIF_SEMIBOLD_ITALIC),
-        "/fonts/SourceSans3-Regular.ttf" => ("font/ttf", FONT_SANS_REGULAR),
-        "/fonts/SourceSans3-Semibold.ttf" => ("font/ttf", FONT_SANS_SEMIBOLD),
+        "/fonts/SourceSerif4-Regular.ttf" => ("font/ttf", SERIF_REGULAR),
+        "/fonts/SourceSerif4-It.ttf" => ("font/ttf", SERIF_ITALIC),
+        "/fonts/SourceSerif4-Semibold.ttf" => ("font/ttf", SERIF_SEMIBOLD),
+        "/fonts/SourceSerif4-SemiboldIt.ttf" => ("font/ttf", SERIF_SEMIBOLD_ITALIC),
+        "/fonts/SourceSans3-Regular.ttf" => ("font/ttf", SANS_REGULAR),
+        "/fonts/SourceSans3-Semibold.ttf" => ("font/ttf", SANS_SEMIBOLD),
         "/templates/proposal.template" => {
             ("text/plain; charset=utf-8", TEMPLATE_PROPOSAL.as_bytes())
         }

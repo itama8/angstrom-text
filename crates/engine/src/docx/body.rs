@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::props;
-use super::styles::{run_rpr, style_ppr, Ctx, RoleStyle};
+use super::styles::{run_rpr, style_ppr, Ctx, Numerals, RoleStyle};
 use super::xml::escape;
 use crate::document::{Block, Document, MarkKind, Table as DocTable};
 use crate::markers::number_blocks;
@@ -27,13 +27,8 @@ pub(crate) struct Section {
     pub start: usize,
     pub end: usize,
     pub sheet: Sheet,
-    /// Folio pattern for the section, or `None` when the template turns it
-    /// off (an empty part must still be referenced to stop inheritance).
-    pub folio: Option<String>,
-    pub folio_position: FolioPosition,
-    /// The first page of this section suppresses the folio (a `Page 1`
-    /// folio rule); Word's `titlePg` with a blank first-page part.
-    pub suppress_first: bool,
+    /// Effective `Page 1` override, if different from the rest of the run.
+    pub first_folio: Option<(Option<String>, FolioPosition)>,
 }
 
 /// What `build` produced besides `document.xml`.
@@ -102,11 +97,10 @@ fn utf16_index(text: &str) -> Vec<usize> {
 /// offsets within this paragraph.
 fn local_marks(
     doc: &Document,
-    flow: &[&str],
+    order: &HashMap<&str, usize>,
     paragraph: &str,
     text: &str,
 ) -> Vec<(MarkKind, usize, usize)> {
-    let order: HashMap<_, _> = flow.iter().enumerate().map(|(i, id)| (*id, i)).collect();
     let Some(&mine) = order.get(paragraph) else {
         return Vec::new();
     };
@@ -184,20 +178,45 @@ fn run(text: &str, rpr: &str) -> String {
     } else {
         format!("<w:rPr>{rpr}</w:rPr>")
     };
-    format!(
-        "<w:r>{properties}<w:t xml:space=\"preserve\">{}</w:t></w:r>",
-        escape(text)
-    )
+    let text = text.replace("\r\n", "\n");
+    let mut out = format!("<w:r>{properties}");
+    for chunk in text.split_inclusive(['\t', '\r', '\n']) {
+        let (content, control) = match chunk.as_bytes().last() {
+            Some(b'\t') => (&chunk[..chunk.len() - 1], "<w:tab/>"),
+            Some(b'\r' | b'\n') => (&chunk[..chunk.len() - 1], "<w:br/>"),
+            _ => (chunk, ""),
+        };
+        if !content.is_empty() {
+            out.push_str(&format!(
+                "<w:t xml:space=\"preserve\">{}</w:t>",
+                escape(content)
+            ));
+        }
+        out.push_str(control);
+    }
+    out.push_str("</w:r>");
+    out
 }
 
 /// Runs for a paragraph's text: its marks become direct run formatting.
-fn marked_runs(doc: &Document, flow: &[&str], id: &str, text: &str, style: &RoleStyle) -> String {
-    let marks = local_marks(doc, flow, id, text);
+fn marked_runs(
+    doc: &Document,
+    order: &HashMap<&str, usize>,
+    id: &str,
+    text: &str,
+    style: &RoleStyle,
+) -> String {
+    let marks = local_marks(doc, order, id, text);
     segments(text, &marks)
         .into_iter()
         .map(|(segment, bold, italic, underline)| {
             let rpr = if bold || italic || underline {
-                run_rpr(style, bold, italic, underline)
+                run_rpr(
+                    style,
+                    style.weight_600 || bold,
+                    style.italic || italic,
+                    underline,
+                )
             } else {
                 String::new()
             };
@@ -220,8 +239,6 @@ fn cell_style(
         let family = props::family(value);
         style.family = family.name;
         style.generic = family.generic;
-        style.semibold = None;
-        style.faux_bold = false;
     }
     if let Some(size) = table.get("font-size").and_then(|value| props::pt(value)) {
         style.line = table
@@ -238,13 +255,10 @@ fn cell_style(
     } else {
         style.weight_600
     };
-    if weight_600 {
-        style.semibold = ctx.semibold_family(&style.family);
-        style.faux_bold = style.semibold.is_none();
-    } else {
-        style.semibold = None;
-        style.faux_bold = false;
-    }
+    style.weight_600 = weight_600;
+    style.semibold = ctx.semibold_family(&style.family);
+    style.faux_bold = weight_600 && style.semibold.is_none();
+    style.numerals = Numerals::from_css(table.get("font-variant-numeric").map(String::as_str));
     if header {
         if let Some(value) = table.get("header-color") {
             style.color = props::color(value);
@@ -360,11 +374,9 @@ fn table_xml(
 
     let mut out = String::from("<w:tbl><w:tblPr>");
     if width_full {
-        out.push_str(&format!(
-            "<w:tblW w:w=\"{measure_twips}\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/>"
-        ));
+        out.push_str(&format!("<w:tblW w:w=\"{measure_twips}\" w:type=\"dxa\"/>"));
     } else {
-        out.push_str("<w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLayout w:type=\"autofit\"/>");
+        out.push_str("<w:tblW w:w=\"0\" w:type=\"auto\"/>");
     }
     out.push_str(&format!(
         "<w:tblBorders>{}{}{}{}{}</w:tblBorders>",
@@ -374,6 +386,11 @@ fn table_xml(
         "<w:right w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/>",
         rule_border("rule-rows", "insideH", table)
     ));
+    out.push_str(if width_full {
+        "<w:tblLayout w:type=\"fixed\"/>"
+    } else {
+        "<w:tblLayout w:type=\"autofit\"/>"
+    });
     out.push_str(&format!(
         "<w:tblCellMar><w:top w:w=\"{pad_y}\" w:type=\"dxa\"/><w:left w:w=\"{pad_x}\" w:type=\"dxa\"/><w:bottom w:w=\"{pad_y}\" w:type=\"dxa\"/><w:right w:w=\"{pad_x}\" w:type=\"dxa\"/></w:tblCellMar>"
     ));
@@ -417,8 +434,13 @@ fn table_xml(
                         let spanned: i64 = colw[anchor_column..anchor_column + anchor.col_span]
                             .iter()
                             .sum();
+                        let span = if anchor.col_span > 1 {
+                            format!("<w:gridSpan w:val=\"{}\"/>", anchor.col_span)
+                        } else {
+                            String::new()
+                        };
                         out.push_str(&format!(
-                            "<w:tc><w:tcPr><w:tcW w:w=\"{spanned}\" w:type=\"dxa\"/><w:vMerge/></w:tcPr><w:p/></w:tc>"
+                            "<w:tc><w:tcPr><w:tcW w:w=\"{spanned}\" w:type=\"dxa\"/>{span}<w:vMerge/></w:tcPr><w:p/></w:tc>"
                         ));
                         column += anchor.col_span;
                         continue;
@@ -456,15 +478,15 @@ fn table_xml(
                 tcpr.push_str("<w:vMerge w:val=\"restart\"/>");
             }
             if header {
-                if let Some(fill) = &fill {
-                    tcpr.push_str(&format!(
-                        "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{fill}\"/>"
-                    ));
-                }
                 if row_index + 1 == header_rows {
                     tcpr.push_str(&format!(
                         "<w:tcBorders>{}</w:tcBorders>",
                         rule_border("rule-header", "bottom", table)
+                    ));
+                }
+                if let Some(fill) = &fill {
+                    tcpr.push_str(&format!(
+                        "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{fill}\"/>"
                     ));
                 }
             }
@@ -474,6 +496,8 @@ fn table_xml(
             let mut ppr = format!("<w:pStyle w:val=\"{}\"/>", escape(&style.role));
             if !last_row || bind_next {
                 ppr.push_str("<w:keepNext/>");
+            } else {
+                ppr.push_str("<w:keepNext w:val=\"0\"/>");
             }
             ppr.push_str(&match style.line {
                 Some(line) => {
@@ -491,22 +515,32 @@ fn table_xml(
                 }
             ));
 
+            let order = cell
+                .paragraphs
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (p.id.as_str(), i))
+                .collect();
             let mut paragraph_xml = String::new();
             for (paragraph_index, paragraph) in cell.paragraphs.iter().enumerate() {
                 if paragraph_index > 0 {
                     paragraph_xml.push_str("<w:r><w:br/></w:r>");
                 }
-                let flow: Vec<&str> = cell.paragraphs.iter().map(|p| p.id.as_str()).collect();
-                let marks = local_marks(doc, &flow, &paragraph.id, &paragraph.text);
+                let marks = local_marks(doc, &order, &paragraph.id, &paragraph.text);
                 for (segment, bold, italic, underline) in segments(&paragraph.text, &marks) {
                     let mut rpr = String::new();
                     if bold || italic || underline {
-                        rpr = run_rpr(&style, bold, italic, underline);
+                        rpr = run_rpr(
+                            &style,
+                            style.weight_600 || bold,
+                            style.italic || italic,
+                            underline,
+                        );
                     } else {
                         // The Table rule's typography overrides the role's;
                         // emit the direct rPr only when it differs.
-                        let direct = run_rpr(&style, style.weight_600, false, false);
-                        let base_rpr = run_rpr(&base, base.weight_600, false, false);
+                        let direct = run_rpr(&style, style.weight_600, style.italic, false);
+                        let base_rpr = run_rpr(&base, base.weight_600, base.italic, false);
                         if direct != base_rpr {
                             rpr = direct;
                         }
@@ -532,7 +566,7 @@ fn table_xml(
 }
 
 /// The folio paragraph (fields included) or an empty paragraph.
-fn folio_content(section: &Section, empty: bool) -> String {
+fn folio_content(pattern: Option<&str>, position: FolioPosition) -> String {
     let line = props::pt_to_twips(FOLIO_SIZE);
     let size = (FOLIO_SIZE * 2.0).round() as i64;
     let folio_rpr = format!(
@@ -540,18 +574,17 @@ fn folio_content(section: &Section, empty: bool) -> String {
     );
     let spacing =
         format!("<w:spacing w:before=\"0\" w:after=\"0\" w:line=\"{line}\" w:lineRule=\"exact\"/>");
-    if empty || section.folio.is_none() {
+    let Some(pattern) = pattern else {
         return format!("<w:p><w:pPr>{spacing}</w:pPr></w:p>");
-    }
+    };
 
-    let align = match section.folio_position {
+    let align = match position {
         FolioPosition::TopLeft | FolioPosition::BottomLeft => "left",
         FolioPosition::TopRight | FolioPosition::BottomRight => "right",
         _ => "center",
     };
     // The pattern: literal text with PAGE and NUMPAGES fields where its
     // standalone 1s stand (first 1 the page number, second the total).
-    let pattern = section.folio.clone().unwrap_or_default();
     let chars: Vec<char> = pattern.chars().collect();
     let mut runs = String::new();
     let mut literal = String::new();
@@ -616,35 +649,28 @@ fn sect_pr(
     parts: &mut Vec<(String, String)>,
     rels: &mut Vec<(String, String)>,
 ) -> String {
-    let top = matches!(
-        section.folio_position,
-        FolioPosition::TopLeft | FolioPosition::TopCenter | FolioPosition::TopRight
-    );
-    let (folio_kind, empty_kind) = if top {
-        ("header", "footer")
-    } else {
-        ("footer", "header")
-    };
-    let has_folio = section.folio.is_some();
-
-    // Every section references both kinds so Word's header/footer
-    // inheritance cannot leak a folio into a section that has none.
-    let folio_rid = add_part(&folio_content(section, !has_folio), folio_kind, parts, rels);
-    let empty_rid = add_part(&folio_content(section, true), empty_kind, parts, rels);
     let mut out = String::new();
-    out.push_str(&format!(
-        "<w:headerReference w:type=\"default\" r:id=\"{}\"/>",
-        if top { &folio_rid } else { &empty_rid }
-    ));
-    out.push_str(&format!(
-        "<w:footerReference w:type=\"default\" r:id=\"{}\"/>",
-        if top { &empty_rid } else { &folio_rid }
-    ));
-    if section.suppress_first && has_folio {
-        let blank_rid = add_part(&folio_content(section, true), folio_kind, parts, rels);
-        out.push_str(&format!(
-            "<w:{folio_kind}Reference w:type=\"first\" r:id=\"{blank_rid}\"/>"
-        ));
+    let default = (section.sheet.folio.pattern(), section.sheet.folio_position);
+    let first = section
+        .first_folio
+        .as_ref()
+        .map(|(pattern, position)| (pattern.as_deref(), *position));
+    for (kind, is_header) in [("header", true), ("footer", false)] {
+        for (variant, (pattern, position)) in [("default", Some(default)), ("first", first)]
+            .into_iter()
+            .filter_map(|(variant, style)| style.map(|style| (variant, style)))
+        {
+            // All slots are explicit so folios cannot leak across sections.
+            let top = matches!(
+                position,
+                FolioPosition::TopLeft | FolioPosition::TopCenter | FolioPosition::TopRight
+            );
+            let content = folio_content(pattern.filter(|_| top == is_header), position);
+            let rid = add_part(&content, kind, parts, rels);
+            out.push_str(&format!(
+                "<w:{kind}Reference w:type=\"{variant}\" r:id=\"{rid}\"/>"
+            ));
+        }
     }
 
     let landscape = section.sheet.name.ends_with("landscape");
@@ -665,7 +691,7 @@ fn sect_pr(
         "<w:pgMar w:top=\"{margin}\" w:right=\"{margin}\" w:bottom=\"{margin}\" w:left=\"{margin}\" w:header=\"{folio_edge}\" w:footer=\"{folio_edge}\" w:gutter=\"0\"/>"
     ));
     out.push_str("<w:cols w:space=\"720\"/>");
-    if section.suppress_first {
+    if section.first_folio.is_some() {
         out.push_str("<w:titlePg/>");
     }
     out
@@ -696,7 +722,11 @@ pub(crate) fn build(
         .cloned()
         .expect("the template parser guarantees a Body style");
     let table_settings = ctx.template.table_settings();
-    if table_settings.get("continued").map(String::as_str) != Some("none") {
+    let has_table = doc
+        .blocks
+        .iter()
+        .any(|block| matches!(block, Block::Table(_)));
+    if has_table && table_settings.get("continued").map(String::as_str) != Some("none") {
         ctx.warn(
             "Word repeats a table's frozen header rows on continuation pages but cannot print the Table rule's continued label there",
         );
@@ -723,6 +753,15 @@ pub(crate) fn build(
         }
     }
 
+    let order: HashMap<_, _> = doc
+        .blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(i, block)| match block {
+            Block::Paragraph(p) => Some((p.id.as_str(), i)),
+            Block::Table(_) => None,
+        })
+        .collect();
     let page_of = |index: usize| -> Option<String> {
         doc.blocks.get(index).and_then(|block| match block {
             Block::Paragraph(paragraph) => paragraph.page.clone(),
@@ -762,7 +801,11 @@ pub(crate) fn build(
                 Block::Table(table) => {
                     // The next block wanting `keep: previous` holds on to
                     // this table: bind its last row to what follows.
-                    let bind_next = style_of(index + 1).is_some_and(|style| style.keep.previous);
+                    let bind_next = index + 1 < section.end
+                        && style_of(index + 1).is_some_and(|style| style.keep.previous);
+                    if table.widths.is_some() {
+                        ctx.warn("saved column widths are not applied; table columns follow the editor’s equal-width grid or Word auto-fit");
+                    }
                     body.push_str(&table_xml(
                         ctx,
                         doc,
@@ -829,7 +872,7 @@ pub(crate) fn build(
                     }
                     runs.push_str(&marked_runs(
                         doc,
-                        &[paragraph.id.as_str()],
+                        &order,
                         &paragraph.id,
                         &paragraph.text,
                         &style,
@@ -860,7 +903,7 @@ pub(crate) fn build(
     }
 
     let document_xml = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"{W_NS}\" xmlns:r=\"{R_NS}\"><w:body>{body}</w:body></w:document>"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"{W_NS}\" xmlns:r=\"{R_NS}\" {}><w:body>{body}</w:body></w:document>", super::NUMERAL_NAMESPACES
     );
     BodyBuild {
         document_xml,

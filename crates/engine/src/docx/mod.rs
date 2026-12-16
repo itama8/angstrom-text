@@ -8,7 +8,7 @@
 //! deterministic function of the document and those bytes.
 //!
 //! Everything Word cannot express is reported as a fidelity warning instead
-//! of being faked: OpenType figure variants, word spacing, the table
+//! of being faked: word spacing, the table
 //! continuation label, and numbered `Page` rules beyond the first page.
 
 mod body;
@@ -44,6 +44,7 @@ pub struct DocxExport {
     pub warnings: Vec<String>,
 }
 
+const NUMERAL_NAMESPACES: &str = "xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" mc:Ignorable=\"w14\"";
 const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const PKG_RELS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -110,7 +111,13 @@ pub fn export_docx(doc: &Document, faces: &[FontFace]) -> Result<DocxExport, Eng
             }
         }
     }
-    let has_folio = sections.iter().any(|section| section.folio.is_some());
+    let has_folio = sections.iter().any(|section| {
+        section.sheet.folio.pattern().is_some()
+            || section
+                .first_folio
+                .as_ref()
+                .is_some_and(|(folio, _)| folio.is_some())
+    });
     if has_folio {
         referenced.insert("Source Sans 3".to_string());
         generics.insert("Source Sans 3".to_string(), Some("sans-serif"));
@@ -284,61 +291,26 @@ fn plan_sections(
     runs.into_iter()
         .enumerate()
         .map(|(run_index, (name, start, end))| {
-            let first = run_index == 0;
-            // Geometry for the first run includes the Page 1 rules (the run
-            // does start at page 1); other runs take default + named.
-            let sheet = if first {
-                template.page.sheet(0, name.as_deref())
-            } else {
-                sheet_without_numbered(template, name.as_deref())
-            };
-
-            // The folio: default + named for the whole run, with Page 1's
-            // suppression applied to the run's first page via titlePg.
-            let mut rule = template.page.all.clone();
-            if let Some(named) = name.as_deref().and_then(|n| template.page.named_rule(n)) {
-                rule = rule.merged(named);
-            }
-            let folio = rule.folio.clone().and_then(|f| f.pattern().map(String::from));
-            let folio_position = rule.folio_position.unwrap_or(FolioPosition::BottomCenter);
-            let mut suppress_first = false;
-            if first {
-                let page_one = template
-                    .page
-                    .numbered
-                    .get(&1)
-                    .cloned()
-                    .map(|numbered| rule.clone().merged(numbered));
-                if let Some(page_one) = page_one {
-                    match page_one.folio {
-                        Some(Folio::None) if folio.is_some() => {
-                            suppress_first = true;
-                        }
-                        Some(Folio::Text(_)) if folio.is_some() => {
-                            warnings.insert(
-                                "a Page 1 folio pattern other than the section's own cannot vary within one Word section; the section's folio is used throughout".to_string(),
-                            );
-                        }
-                        _ => {}
-                    }
-                    if page_one.folio_position.is_some()
-                        && page_one.folio_position != rule.folio_position
-                    {
-                        warnings.insert(
-                            "Page 1's folio-position only applies to the first page; the export uses the section's position throughout".to_string(),
-                        );
-                    }
+            let mut sheet = sheet_without_numbered(template, name.as_deref());
+            let first_folio = if run_index == 0 {
+                let first = template.page.sheet(0, name.as_deref());
+                let override_folio = (first.folio != sheet.folio
+                    || first.folio_position != sheet.folio_position)
+                    .then(|| (first.folio.pattern().map(String::from), first.folio_position));
+                if first.paper != sheet.paper {
+                    warnings.insert(
+                        "Page 1 geometry applies to the entire first Word section; it cannot end at a dynamically reflowing first-page boundary".to_string(),
+                    );
+                    // Use the first page's geometry through the end of this
+                    // run, but not its folio on continuation pages.
+                    sheet = Sheet { folio: sheet.folio, folio_position: sheet.folio_position, ..first };
                 }
-            }
+                override_folio
+            } else {
+                None
+            };
+            Section { start, end, sheet, first_folio }
 
-            Section {
-                start,
-                end,
-                sheet,
-                folio,
-                folio_position,
-                suppress_first,
-            }
         })
         .collect()
 }
@@ -404,9 +376,8 @@ fn content_types(parts: &[(String, String)], fonts: bool) -> String {
         } else {
             "footer"
         };
-        let part = name.strip_prefix("word/").unwrap_or(name);
         out.push_str(&format!(
-            "<Override PartName=\"/{part}\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}+xml\"/>"
+            "<Override PartName=\"/{name}\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}+xml\"/>"
         ));
     }
     out.push_str("</Types>");

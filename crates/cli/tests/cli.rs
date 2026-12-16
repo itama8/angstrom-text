@@ -352,3 +352,41 @@ fn serve_embeds_web_and_shares_document_file() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+#[test]
+fn export_docx_writes_a_word_package_with_embedded_fonts() {
+    let dir = temp_dir("export-docx");
+    let source = dir.join("source.omakase");
+    let doc = dir.join("doc.omakase");
+    let out = dir.join("doc.docx");
+    let template =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/engineering-report.template");
+
+    ok(&["new", path_str(&source), path_str(&template)]);
+    ok(&[
+        "edit",
+        path_str(&source),
+        path_str(&doc),
+        "p1",
+        "Pump Station P-3 Condition Assessment",
+    ]);
+    ok(&["export-docx", path_str(&doc), path_str(&out)]);
+
+    let bytes = fs::read(&out).unwrap();
+    assert!(
+        bytes.len() > 500_000,
+        "embedded fonts make the file sizable"
+    );
+    assert_eq!(&bytes[..2], b"PK", "a DOCX is a zip archive");
+
+    for name in ["word/document.xml", "word/styles.xml", "word/fontTable.xml"] {
+        assert!(bytes
+            .windows(name.len())
+            .any(|entry| entry == name.as_bytes()));
+    }
+    assert!(bytes.windows(6).any(|entry| entry == b".odttf"));
+    let duplicate = run(&["export-docx", path_str(&doc), path_str(&out)]);
+    assert!(!duplicate.status.success());
+    assert!(String::from_utf8_lossy(&duplicate.stderr).contains("already exists"));
+    assert_eq!(fs::read(&out).unwrap(), bytes);
+}

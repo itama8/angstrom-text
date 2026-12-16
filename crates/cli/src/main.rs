@@ -8,10 +8,11 @@ use std::io::Write;
 use std::process::ExitCode;
 use std::time::Instant;
 
+mod fonts;
 mod serve;
 
 use angstrom_engine::{
-    apply_grid, apply_template, insert_table, number_blocks, parse_grid_op_json,
+    apply_grid, apply_template, export_docx, insert_table, number_blocks, parse_grid_op_json,
     read_table_clipboard, reflow, set_cell, set_page, set_paragraph_text, style_block, Block,
     Document, FlowSource, FlowState, Keep, MeasuredBlock, PageSetup, Paragraph, Template,
     DEFAULT_TEMPLATE, DOCUMENT_VERSION,
@@ -57,6 +58,7 @@ fn run(args: &[String]) -> CliResult {
         Some("set-cell") => cmd_set_cell(&args[1..]),
         Some("grid") => cmd_grid(&args[1..]),
         Some("template") => cmd_template(&args[1..]),
+        Some("export-docx") => cmd_export_docx(&args[1..]),
         Some("bench") => cmd_bench(&args[1..]),
         Some("serve") => serve::serve(&args[1..]),
         Some(command) => Err(format!(
@@ -95,6 +97,7 @@ fn print_help() {
     );
     println!("  grid INPUT OUTPUT TABLE_ID OP_JSON            Apply a grid op (insert/delete/move/merge/split/clear/widths/freeze)");
     println!("  template INPUT OUTPUT RULES_FILE              Apply a new template, migrating roles/pages");
+    println!("  export-docx INPUT OUTPUT.docx                 Export as a Word file (named styles, embedded fonts)");
     println!("  bench [PARAGRAPHS]                            Measure edit + markers + reflow (default 1000)");
     println!("  serve [--port N] [--host H] [--file FILE] [--no-open]");
     println!("                                                Editor in your browser + LAN URL/QR for phones");
@@ -117,7 +120,7 @@ fn load_doc(path: &str) -> Result<(Document, Template), String> {
     Ok((doc, template))
 }
 
-fn write_new(path: &str, contents: &str) -> CliResult {
+fn write_new(path: &str, contents: &[u8]) -> CliResult {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -129,14 +132,14 @@ fn write_new(path: &str, contents: &str) -> CliResult {
                 format!("cannot write {path}: {err}")
             }
         })?;
-    file.write_all(contents.as_bytes())
+    file.write_all(contents)
         .map_err(|err| format!("cannot write {path}: {err}"))
 }
 
 fn save_doc(path: &str, doc: &Document) -> CliResult {
     let mut json = doc.to_json_pretty().map_err(|err| err.to_string())?;
     json.push('\n');
-    write_new(path, &json)?;
+    write_new(path, json.as_bytes())?;
     println!("wrote {path}");
     Ok(())
 }
@@ -324,6 +327,24 @@ fn cmd_grid(args: &[String]) -> CliResult {
     let (doc, template) = load_doc(&args[0])?;
     let next = apply_grid(&doc, &template, &args[2], &op).map_err(|err| err.to_string())?;
     save_doc(&args[1], &next)
+}
+
+fn cmd_export_docx(args: &[String]) -> CliResult {
+    require_args(args, 2, 2, "angstrom export-docx INPUT OUTPUT.docx")?;
+    let (doc, _) = load_doc(&args[0])?;
+    let export = export_docx(&doc, &fonts::docx_faces()).map_err(|err| err.to_string())?;
+    for warning in &export.warnings {
+        eprintln!("angstrom: warning: {warning}");
+    }
+    write_new(&args[1], &export.bytes)?;
+    println!(
+        "wrote {} ({} KiB, {} warning{})",
+        args[1],
+        export.bytes.len() / 1024,
+        export.warnings.len(),
+        if export.warnings.len() == 1 { "" } else { "s" }
+    );
+    Ok(())
 }
 
 fn cmd_template(args: &[String]) -> CliResult {
