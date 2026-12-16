@@ -6,6 +6,7 @@ use super::read::{find_setting, is_rule_name, read, settings_for, tidy, tokens, 
 use crate::draft::suggest_property;
 use crate::flow::Keep;
 use crate::markers::parse_marker;
+use crate::table_style::normalize_table_property;
 use crate::template::{normalize_property, Template};
 
 /// A problem over `from..to` (byte offsets). `link` problems come from how
@@ -87,6 +88,51 @@ fn check_page(item: &Item, add: &mut impl FnMut(usize, usize, String, bool)) {
                 format!("Use {}.", setting.words.join(", ")),
                 false,
             );
+        }
+    }
+}
+
+fn check_table(item: &Item, add: &mut impl FnMut(usize, usize, String, bool)) {
+    let settings = settings_for(&item.name);
+    let mut seen: Vec<&str> = Vec::new();
+    for entry in &item.entries {
+        if entry.key.is_empty() {
+            add(
+                entry.from,
+                entry.to,
+                "Write a setting as name: value.".into(),
+                false,
+            );
+            continue;
+        }
+        if find_setting(settings, &entry.key).is_none() {
+            add(
+                entry.from,
+                entry.from + entry.key.len(),
+                format!("A table has no setting called “{}”.", entry.key),
+                false,
+            );
+            continue;
+        }
+        if seen.contains(&entry.key.as_str()) {
+            add(
+                entry.from,
+                entry.to,
+                format!("“{}” is already set in this rule.", entry.key),
+                false,
+            );
+            continue;
+        }
+        seen.push(&entry.key);
+        if entry.value.is_empty() {
+            add(
+                entry.from,
+                entry.to,
+                format!("“{}” needs a value.", entry.key),
+                false,
+            );
+        } else if let Err(reason) = normalize_table_property(&entry.key, &entry.value) {
+            add(entry.value_from, entry.to, sentence(&reason), false);
         }
     }
 }
@@ -182,7 +228,7 @@ pub fn check(source: &str) -> Look {
     };
     let styles: Vec<&str> = items
         .iter()
-        .filter(|i| i.is_rule() && !i.is_page())
+        .filter(|i| i.is_rule() && i.is_style())
         .map(|i| i.name.as_str())
         .collect();
     let mut defined: Vec<&str> = Vec::new();
@@ -217,6 +263,8 @@ pub fn check(source: &str) -> Look {
         defined.push(&item.name);
         if item.is_page() {
             check_page(item, &mut add);
+        } else if item.is_table() {
+            check_table(item, &mut add);
         } else {
             check_style(item, &styles, &mut add);
         }

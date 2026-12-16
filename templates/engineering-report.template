@@ -162,3 +162,21 @@ Reference {
   marker: "[1]";
   next: Reference;
 }
+Table {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.35;
+  color: #1a1d21;
+  font-variant-numeric: lining-nums tabular-nums;
+  header-font-weight: 600;
+  header-fill: none;
+  rule-top: 1pt #1a1d21;
+  rule-header: 0.5pt #1a1d21;
+  rule-bottom: 1pt #1a1d21;
+  rule-rows: 0.25pt #d1d5db;
+  cell-padding-x: 6pt;
+  cell-padding-y: 3pt;
+  numeric-align: right;
+  width: full;
+  continued: "(continued)";
+}

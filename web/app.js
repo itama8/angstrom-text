@@ -134,8 +134,34 @@ function styleRuleCss(className, style) {
   return css;
 }
 
+/** A table rule value (`0.75pt #333` or `none`) as a CSS border. */
+function ruleBorder(value) {
+  if (!value || value === "none") return "none";
+  const [width, color = "currentcolor"] = value.split(/\s+/);
+  return `${width} solid ${color}`;
+}
+
+/** CSS for every table, from the template's `Table` rule (with defaults). */
+function tableCss(table) {
+  if (!table) return "";
+  const cell = ["font-family", "font-size", "line-height", "color", "font-variant-numeric"]
+    .filter((key) => table[key])
+    .map((key) => `${key}: ${table[key]};`)
+    .join("");
+  const fill = table["header-fill"] === "none" ? "transparent" : table["header-fill"];
+  return `.report-table { width: ${table.width === "auto" ? "auto" : "100%"}; table-layout: ${table.width === "auto" ? "auto" : "fixed"}; border-top: ${ruleBorder(table["rule-top"])}; border-bottom: ${ruleBorder(table["rule-bottom"])}; }
+.report-table td { padding: ${table["cell-padding-y"]} ${table["cell-padding-x"]}; border-bottom: ${ruleBorder(table["rule-rows"])}; }
+.report-table .cell-edit { ${cell} }
+.report-table tr.header-row td { background: ${fill}; font-weight: ${table["header-font-weight"]};${table["header-color"] ? ` color: ${table["header-color"]};` : ""} }
+.report-table tr.header-row .cell-edit { font-weight: ${table["header-font-weight"]};${table["header-color"] ? ` color: ${table["header-color"]};` : ""} }
+.report-table tr.header-last td { border-bottom: ${ruleBorder(table["rule-header"])}; }
+.report-table tr:last-child td { border-bottom-color: ${(table["rule-rows"] === "none" ? "transparent" : table["rule-rows"]).split(/\s+/).pop()}; }
+.report-table td.numeric { text-align: ${table["numeric-align"]}; }
+`;
+}
+
 function generateTemplateCss(info, aliases = null) {
-  let css = "";
+  let css = tableCss(info.table);
   const names = new Set(info.styles.map((style) => style.name));
   for (const style of info.styles) {
     css += styleRuleCss(`role-${style.name}`, style);
@@ -643,18 +669,80 @@ function buildParagraphElement(block, piece = null) {
   return element;
 }
 
-function buildTableElement(block, editable) {
+/** Rows at the top of a table that repeat on every page it continues onto. */
+function headerRowCount(block) {
+  return Math.min(block.rows.length, block.freeze?.rows ?? 1);
+}
+
+/**
+ * The label above a table's continuation: its caption's number and the
+ * template's `continued` text ("Table 3 (continued)"), styled like the
+ * caption. `null` when the template turns the label off.
+ */
+function continuedLabel(block) {
+  const text = activeTemplateInfo().table?.continued;
+  if (!text || text === "none") return null;
+  const label = text.replace(/^["']|["']$/g, "");
+  const index = doc.blocks.findIndex((entry) => entry.id === block.id);
+  const caption = doc.blocks[index - 1];
+  const element = document.createElement("div");
+  element.className = "table-continued";
+  if (caption?.type === "paragraph") {
+    element.classList.add("para", `role-${caption.role}`);
+    const marker = markers.get(caption.id);
+    const name = marker ? marker.replace(/[\s:.\u2014\u2013-]+$/u, "") : caption.text;
+    element.textContent = `${name} ${label}`;
+  } else {
+    element.textContent = label;
+  }
+  return element;
+}
+
+/**
+ * A table, or the rows `piece.from..piece.to` of one when it is split across
+ * pages. A continuation repeats the header rows (read-only copies) under a
+ * "(continued)" label.
+ */
+function buildTableElement(block, editable, piece = null) {
   const wrapper = document.createElement("div");
   wrapper.className = "table-block";
   wrapper.dataset.block = block.id;
   if (editable) wrapper.contentEditable = "false";
+  const from = piece?.from ?? 0;
+  const to = piece?.to ?? block.rows.length;
+  if (from > 0) {
+    wrapper.dataset.from = String(from);
+    const label = continuedLabel(block);
+    if (label) wrapper.appendChild(label);
+  }
+  if (to < block.rows.length) wrapper.dataset.to = String(to);
   const table = document.createElement("table");
   table.className = "report-table";
   table.dataset.id = block.id;
-  const headerRows = block.freeze?.rows ?? 1;
-  block.rows.forEach((row, rowIndex) => {
+  const headerRows = headerRowCount(block);
+  // A column whose body cells are mostly numbers is a numeric column: its
+  // header aligns with its figures (and takes the tabular style).
+  const numericColumns = new Set();
+  for (let column = 0; column < (block.rows[0]?.length ?? 0); column += 1) {
+    let numbers = 0;
+    let filled = 0;
+    for (let row = headerRows; row < block.rows.length; row += 1) {
+      const text = block.rows[row][column]?.paragraphs.map((p) => p.text).join(" ").trim() ?? "";
+      if (!text) continue;
+      filled += 1;
+      if (/^[\s\-+−]?[\d.,%\s]+$/.test(text)) numbers += 1;
+    }
+    if (filled > 0 && numbers * 2 > filled) numericColumns.add(column);
+  }
+  const shown = [];
+  if (from > 0) for (let index = 0; index < headerRows; index += 1) shown.push([index, true]);
+  for (let index = from; index < to; index += 1) shown.push([index, false]);
+  for (const [rowIndex, repeat] of shown) {
+    const row = block.rows[rowIndex];
     const tr = document.createElement("tr");
     if (rowIndex < headerRows) tr.className = "header-row";
+    if (rowIndex === headerRows - 1) tr.classList.add("header-last");
+    if (repeat) tr.classList.add("repeat");
     row.forEach((cell, columnIndex) => {
       if (!cell) return;
       const td = document.createElement("td");
@@ -678,7 +766,8 @@ function buildTableElement(block, editable) {
       if (text.trim() !== "" && /^[\s\-+−]?[\d.,%\s]+$/.test(text.trim())) {
         td.classList.add("numeric");
       }
-      if (editable) {
+      if (rowIndex < headerRows && numericColumns.has(columnIndex)) td.classList.add("numeric");
+      if (editable && !repeat) {
         editableDiv.contentEditable = "true";
         editableDiv.spellcheck = false;
         editableDiv.addEventListener("focus", () => {
@@ -705,7 +794,7 @@ function buildTableElement(block, editable) {
       tr.appendChild(td);
     });
     table.appendChild(tr);
-  });
+  }
   wrapper.appendChild(table);
   return wrapper;
 }
@@ -728,7 +817,7 @@ function commitCell(tableId, row, column, element) {
 
 function buildBlockElement(block, { editable, piece = null }) {
   if (block.type === "paragraph") return buildParagraphElement(block, piece);
-  return buildTableElement(block, editable);
+  return buildTableElement(block, editable, piece);
 }
 
 /** Fewest lines on either side of a page break; matches the engine's WIDOW_LINES. */
@@ -820,22 +909,7 @@ function measureBlock(block, bench) {
       breaks: null,
     };
   } else {
-    const rowHeights = Array.from(element.querySelectorAll("tr")).map(
-      (tr) => tr.getBoundingClientRect().height,
-    );
-    const ends = [0];
-    for (const height of rowHeights) ends.push(ends[ends.length - 1] + height);
-    measure = {
-      before: 0,
-      space: 0,
-      after: 10,
-      tail: 0,
-      ends,
-      starts: ends.map((_, index) => index),
-      least: 1000,
-      rest: 1000,
-      breaks: null,
-    };
+    measure = measureTable(block, element, bench, width);
   }
   bench.removeChild(element);
   const info = activeTemplateInfo();
@@ -848,6 +922,49 @@ function measureBlock(block, bench) {
   // The engine keeps a paragraph as its role's rule says (`keep`).
   if (block.type === "paragraph") return { page: block.page ?? null, role, measure };
   return { page: block.page ?? null, measure };
+}
+
+/**
+ * A table splits between rows. A page may not start inside the header rows
+ * or before the first row under them, nor inside a merged cell; the rows
+ * redrawn atop a continuation (header copies and the "(continued)" label)
+ * are measured from a real continuation piece and reported as `head`.
+ */
+function measureTable(block, element, bench, width) {
+  const sum = (list) => list.reduce((total, value) => total + value, 0);
+  const heights = [...element.querySelectorAll("tr")].map((tr) => tr.getBoundingClientRect().height);
+  const ends = [0];
+  for (const height of heights) ends.push(ends[ends.length - 1] + height);
+  const after = parseFloat(getComputedStyle(element.querySelector("table")).marginBottom) || 0;
+  const total = element.getBoundingClientRect().height;
+  const headerRows = headerRowCount(block);
+  const breaks = ends.map((_, k) => k > headerRows && k < heights.length);
+  block.rows.forEach((row, r) => {
+    for (const cell of row) {
+      for (let k = r + 1; cell && k < r + (cell.rowSpan || 1); k += 1) breaks[k] = false;
+    }
+  });
+  let head = 0;
+  const first = breaks.indexOf(true);
+  if (first > 0) {
+    const piece = buildTableElement(block, false, { from: first });
+    piece.style.width = `${width}px`;
+    bench.appendChild(piece);
+    head = piece.getBoundingClientRect().height - after - sum(heights.slice(first));
+    bench.removeChild(piece);
+  }
+  return {
+    before: total - after - ends[ends.length - 1],
+    space: 0,
+    after,
+    tail: 0,
+    ends,
+    starts: ends.map((_, index) => index),
+    least: WIDOW_LINES,
+    rest: WIDOW_LINES,
+    breaks,
+    head: Math.max(0, head),
+  };
 }
 
 function measureBlocks() {
@@ -3030,9 +3147,11 @@ function renderTemplateMenu() {
     item.setAttribute("role", "menuitemradio");
     item.setAttribute("aria-checked", String(active?.id === entry.id));
     item.innerHTML = `<span>${escapeHtml(entry.label)}</span>${entry.saved ? "<small>saved</small>" : ""}`;
+    // The menu stays open so templates can be tried one after another.
     item.addEventListener("click", async () => {
-      toggleTemplateMenu(false);
       await swapTemplateSource(entry.source);
+      renderTemplateMenu();
+      item.focus({ preventScroll: true });
     });
     menu.appendChild(item);
   }
@@ -3120,6 +3239,8 @@ Shout {
 <dt>font-size</dt><dd>In points; a bare number means points.<pre>font-size: 14pt;</pre></dd>
 <dt>font-weight</dt><dd>400 regular or 600 semibold.<pre>font-weight: 600;</pre></dd>
 <dt>font-style</dt><dd>italic or normal.<pre>font-style: italic;</pre></dd>
+<dt>font-variant-numeric</dt><dd>How figures are drawn: <code>lining-nums</code> (full height) or <code>oldstyle-nums</code> (with descenders, for prose), and <code>tabular-nums</code> (equal width, for columns) or <code>proportional-nums</code>.<pre>font-variant-numeric: oldstyle-nums proportional-nums;
+font-variant-numeric: lining-nums tabular-nums;</pre></dd>
 <dt>line-height</dt><dd>Space per line as a multiple of the size, no unit.<pre>line-height: 1.5;</pre></dd>
 <dt>letter-spacing</dt><dd>Extra space between letters, in em. Good for capitals.<pre>letter-spacing: 0.08em;</pre></dd>
 <dt>word-spacing</dt><dd>Extra space between words, in points.<pre>word-spacing: 1pt;</pre></dd>
@@ -3141,6 +3262,21 @@ marker: "•";</pre></dd>
 keep: previous;
 keep: none;</pre></dd>
 </dl>
+<h2>Table</h2>
+<p>One <code>Table</code> rule styles every table: its rules, header, padding, numbers and the label on a table that continues onto the next page. Header rows are the first <code>freeze.rows</code> rows of the table and repeat on each page it continues onto. Unset settings keep the booktabs defaults.</p>
+<pre>Table {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9.5pt;
+  font-variant-numeric: lining-nums tabular-nums;
+  rule-top: 1pt #1a1d21;
+  rule-header: 0.5pt #1a1d21;
+  rule-bottom: 1pt #1a1d21;
+  rule-rows: 0.25pt #d1d5db;
+  numeric-align: right;
+  width: full;
+  continued: "(continued)";
+}</pre>
+<p>Rules are <code>none</code> or a width and a colour. <code>header-fill</code>, <code>header-color</code>, <code>header-font-weight</code>, <code>cell-padding-x</code>, <code>cell-padding-y</code> and <code>width: auto</code> are also available; <code>continued: none</code> turns the label off.</p>
 <h2>Try a new style</h2>
 <pre>Aside {
   font-family: "Source Sans 3", sans-serif;

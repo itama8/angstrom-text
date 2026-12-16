@@ -246,7 +246,7 @@ mod tests {
             Chapter { marker: "1."; }
             Section { marker: "1.1."; }
             Clause { marker: '1.1.1.'; }
-            Table { marker: "Table 1:"; }
+            TableCap { marker: "Table 1:"; }
             Plate { marker: "Plate 1-1"; }
             Bullet { marker: "•"; }
             "#,
@@ -290,7 +290,7 @@ mod tests {
             Chapter { marker: "1."; }
             Section { marker: "1.1."; }
             Clause { marker: '1.1.1.'; }
-            Table { marker: "Table 1:"; }
+            TableCap { marker: "Table 1:"; }
             Plate { marker: "Plate 1-1"; }
             Bullet { marker: "•"; }
             "#,
@@ -298,8 +298,8 @@ mod tests {
         assert_eq!(
             number(
                 &[
-                    "Chapter", "Table", "Plate", "Plate", "Bullet", "Body", "Chapter", "Table",
-                    "Plate"
+                    "Chapter", "TableCap", "Plate", "Plate", "Bullet", "Body", "Chapter",
+                    "TableCap", "Plate"
                 ],
                 &template
             ),

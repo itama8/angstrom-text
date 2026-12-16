@@ -46,6 +46,16 @@ impl Item {
     pub fn is_page(&self) -> bool {
         is_page_name(&self.name)
     }
+
+    /// The `Table` rule, which styles tables rather than paragraphs.
+    pub fn is_table(&self) -> bool {
+        self.name == "Table"
+    }
+
+    /// A paragraph style: neither a page nor the table rule.
+    pub fn is_style(&self) -> bool {
+        !self.is_page() && !self.is_table()
+    }
 }
 
 pub fn is_page_name(name: &str) -> bool {
@@ -77,7 +87,7 @@ const fn setting(
 }
 
 /// Every setting a style rule accepts, in the order of `TEMPLATE_PROPERTIES`.
-pub const STYLE_SETTINGS: [Setting; 19] = [
+pub const STYLE_SETTINGS: [Setting; 20] = [
     setting("font-family", None, &[], false),
     setting("font-size", Some("pt"), &[], false),
     setting("font-weight", None, &["400", "600"], true),
@@ -109,6 +119,7 @@ pub const STYLE_SETTINGS: [Setting; 19] = [
     setting("padding-bottom", Some("pt"), &[], false),
     setting("padding-left", Some("pt"), &[], false),
     setting("padding-right", Some("pt"), &["18pt"], false),
+    setting("font-variant-numeric", None, NUMERALS, false),
     setting("next", None, &[], false),
     setting("marker", None, &[], false),
     setting(
@@ -119,6 +130,37 @@ pub const STYLE_SETTINGS: [Setting; 19] = [
     ),
 ];
 
+const NUMERALS: &[&str] = &[
+    "lining-nums tabular-nums",
+    "oldstyle-nums proportional-nums",
+    "tabular-nums",
+    "oldstyle-nums",
+    "normal",
+];
+
+const RULE: &[&str] = &["1pt #1a1d21", "0.5pt #1a1d21", "0.25pt #d1d5db", "none"];
+
+/// Every setting the `Table` rule accepts, in the order of `TABLE_PROPERTIES`.
+pub const TABLE_SETTINGS: [Setting; 17] = [
+    setting("font-family", None, &[], false),
+    setting("font-size", Some("pt"), &["9.5pt"], false),
+    setting("line-height", None, &["1.35"], false),
+    setting("color", None, &["#1a1d21"], false),
+    setting("font-variant-numeric", None, NUMERALS, false),
+    setting("header-font-weight", None, &["600", "400"], true),
+    setting("header-color", None, &["#1a1d21"], false),
+    setting("header-fill", None, &["none", "#f3f4f6"], false),
+    setting("rule-top", None, RULE, false),
+    setting("rule-header", None, RULE, false),
+    setting("rule-bottom", None, RULE, false),
+    setting("rule-rows", None, RULE, false),
+    setting("cell-padding-x", Some("pt"), &["6pt"], false),
+    setting("cell-padding-y", Some("pt"), &["3pt"], false),
+    setting("numeric-align", None, &["right", "left"], true),
+    setting("width", None, &["full", "auto"], true),
+    setting("continued", None, &["\"(continued)\"", "none"], false),
+];
+
 /// Every setting a `Page` rule accepts.
 pub const PAGE_SETTINGS: [Setting; 2] = [
     setting("size", None, &["A4", "A3", "A5", "Letter", "Legal"], true),
@@ -126,7 +168,9 @@ pub const PAGE_SETTINGS: [Setting; 2] = [
 ];
 
 pub fn settings_for(name: &str) -> &'static [Setting] {
-    if is_page_name(name) {
+    if name == "Table" {
+        &TABLE_SETTINGS
+    } else if is_page_name(name) {
         &PAGE_SETTINGS
     } else {
         &STYLE_SETTINGS

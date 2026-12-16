@@ -140,3 +140,24 @@ fn starter_templates_keep_headings_and_captions_with_their_content() {
         );
     }
 }
+
+#[test]
+fn starter_templates_style_tables_with_tabular_lining_figures() {
+    for (name, source) in TEMPLATES {
+        let template = Template::parse(source).unwrap();
+        assert!(template.table.is_some(), "{name} has a Table rule");
+        let table = template.table_settings();
+        assert_eq!(
+            table["font-variant-numeric"], "lining-nums tabular-nums",
+            "{name}"
+        );
+        assert_eq!(table["numeric-align"], "right", "{name}");
+        assert_eq!(table["continued"], "\"(continued)\"", "{name}");
+        assert_ne!(table["rule-top"], "none", "{name}: booktabs top rule");
+    }
+    let essay = Template::parse(TEMPLATES[2].1).unwrap();
+    assert_eq!(
+        essay.style("Body").unwrap().prop("font-variant-numeric"),
+        Some("oldstyle-nums proportional-nums")
+    );
+}

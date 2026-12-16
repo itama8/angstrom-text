@@ -16,7 +16,8 @@ use crate::pages::PageSetup;
 /// offset where line or row `k` begins. `space` is the part of `before` that
 /// is dropped at the top of a page. `least` and `rest` are the fewest units
 /// to leave on either side of a page break. `breaks`, when present, marks
-/// which units may start a page.
+/// which units may start a page. `head` is drawn again at the top of every
+/// continuation: a table's repeated header rows and its "(continued)" label.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MeasuredBlock {
     pub before: f64,
@@ -28,12 +29,56 @@ pub struct MeasuredBlock {
     pub least: usize,
     pub rest: usize,
     pub breaks: Option<Vec<bool>>,
+    #[serde(default)]
+    pub head: f64,
 }
 
 impl MeasuredBlock {
     /// Offset where line or row `k` begins.
     pub fn start(&self, k: usize) -> usize {
         self.starts.get(k).copied().unwrap_or(0)
+    }
+
+    /// The rest of the block from offset `offset` (a value of `starts`), as
+    /// a page that starts there sees it: no space above, `head` redrawn on
+    /// top, and lines or rows counted from the break.
+    pub fn from_offset(&self, offset: usize) -> MeasuredBlock {
+        let total = self.ends.len().saturating_sub(1);
+        if offset == 0 || total == 0 {
+            return self.clone();
+        }
+        // The unit that starts at `offset` (the last one that starts before
+        // it, should the host's offsets have moved).
+        let from = (1..=total)
+            .take_while(|&k| self.start(k) <= offset)
+            .last()
+            .unwrap_or(0);
+        if from == 0 {
+            return self.clone();
+        }
+        let base = self.ends[from];
+        let ends: Vec<f64> = self.ends[from..].iter().map(|end| end - base).collect();
+        let starts: Vec<usize> = if self.starts.len() > from {
+            self.starts[from..].to_vec()
+        } else {
+            (0..ends.len()).map(|index| from + index).collect()
+        };
+        let breaks = self
+            .breaks
+            .as_ref()
+            .map(|breaks| breaks.iter().skip(from).copied().collect());
+        MeasuredBlock {
+            before: self.head,
+            space: 0.0,
+            after: self.after,
+            tail: self.tail,
+            ends,
+            starts,
+            least: self.least,
+            rest: self.rest,
+            breaks,
+            head: self.head,
+        }
     }
 }
 
@@ -479,6 +524,7 @@ mod tests {
             least: 2,
             rest: 2,
             breaks: None,
+            head: 0.0,
         }
     }
 
@@ -745,6 +791,57 @@ mod tests {
         assert_eq!(
             starts(&reflow(&source, None, 0, 2, None)),
             vec![(0, 0), (1, 3)]
+        );
+    }
+
+    #[test]
+    fn table_rows_break_after_the_header_and_continuations_repeat_it() {
+        // Header row 0 is 100px; rows 1..=12 are 100px each. A continuation
+        // redraws the header and a "(continued)" label: 150px.
+        let rows = 13;
+        let table = MeasuredBlock {
+            before: 0.0,
+            space: 0.0,
+            after: 0.0,
+            tail: 0.0,
+            ends: (0..=rows).map(|k| k as f64 * 100.0).collect(),
+            starts: (0..=rows).collect(),
+            least: 2,
+            rest: 2,
+            // A page may not start inside the header or before the first row.
+            breaks: Some((0..=rows).map(|k| k >= 2).collect()),
+            head: 150.0,
+        };
+        let rest = table.from_offset(9);
+        assert_eq!(rest.before, 150.0);
+        assert_eq!(rest.ends.len(), 5);
+        assert_eq!(rest.start(0), 9);
+        assert_eq!(table.from_offset(0), table);
+
+        struct Tables(Vec<MeasuredBlock>, PageSetup);
+        impl FlowSource for Tables {
+            fn count(&self) -> usize {
+                self.0.len()
+            }
+            fn setup(&self) -> &PageSetup {
+                &self.1
+            }
+            fn page(&self, _block: usize) -> Option<&str> {
+                None
+            }
+            fn measure(&self, block: usize, _width: f64, from: usize) -> MeasuredBlock {
+                self.0[block].from_offset(from)
+            }
+        }
+        let mut prose = item(1, 0, 100.0);
+        prose.least = 1;
+        prose.rest = 1;
+        let source = Tables(vec![prose, table], default_setup());
+        // Page 1: prose + header + 7 rows (900px); page 2: head (150) + rows
+        // 8..=12 (500px).
+        assert_eq!(
+            starts(&reflow(&source, None, 0, 2, None)),
+            vec![(0, 0), (1, 8)]
         );
     }
 

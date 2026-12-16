@@ -112,6 +112,7 @@ pub fn parse_template(source: &str) -> Result<String, JsValue> {
             "named": named,
         },
         "styleOrder": template.style_names().collect::<Vec<_>>(),
+        "table": template.table_settings(),
     });
     Ok(value.to_string())
 }
@@ -377,59 +378,6 @@ struct RequestSource {
     keeps: Vec<Keep>,
 }
 
-/// The rest of a block from text offset `offset` (a value of `starts`), as
-/// the flow sees it when a page starts there.
-fn suffix(measure: &MeasuredBlock, offset: usize) -> MeasuredBlock {
-    let total = measure.ends.len().saturating_sub(1);
-    if offset == 0 || total == 0 {
-        return measure.clone();
-    }
-    // The line that starts at `offset` (the last one that starts before it,
-    // should the host's offsets have moved).
-    let from = (1..=total)
-        .take_while(|&k| measure.start(k) <= offset)
-        .last()
-        .unwrap_or(0);
-    if from == 0 {
-        return measure.clone();
-    }
-    if from >= total {
-        return MeasuredBlock {
-            before: 0.0,
-            space: 0.0,
-            after: measure.after,
-            tail: measure.tail,
-            ends: vec![0.0],
-            starts: vec![measure.start(from)],
-            least: measure.least,
-            rest: measure.rest,
-            breaks: measure.breaks.as_ref().map(|_| vec![]),
-        };
-    }
-    let base = measure.ends[from];
-    let ends: Vec<f64> = measure.ends[from..].iter().map(|end| end - base).collect();
-    let starts: Vec<usize> = if measure.starts.len() > from {
-        measure.starts[from..].to_vec()
-    } else {
-        (0..ends.len()).map(|index| from + index).collect()
-    };
-    let breaks = measure
-        .breaks
-        .as_ref()
-        .map(|breaks| breaks.iter().skip(from).copied().collect());
-    MeasuredBlock {
-        before: 0.0,
-        space: 0.0,
-        after: measure.after,
-        tail: measure.tail,
-        ends,
-        starts,
-        least: measure.least,
-        rest: measure.rest,
-        breaks,
-    }
-}
-
 impl FlowSource for RequestSource {
     fn count(&self) -> usize {
         self.blocks.len()
@@ -450,7 +398,7 @@ impl FlowSource for RequestSource {
     }
 
     fn measure(&self, block: usize, _width: f64, from: usize) -> MeasuredBlock {
-        suffix(&self.blocks[block].measure, from)
+        self.blocks[block].measure.from_offset(from)
     }
 }
 
@@ -655,6 +603,8 @@ mod tests {
             .unwrap()
             .contains(&json!("Body")));
         assert_eq!(template["page"]["named"][0]["name"], "Landscape");
+        assert_eq!(template["table"]["numeric-align"], "right");
+        assert_eq!(template["table"]["continued"], "\"(continued)\"");
 
         let metrics = sheet_metrics(DEFAULT_TEMPLATE, 0, None).unwrap();
         let metrics: Value = serde_json::from_str(&metrics).unwrap();

@@ -436,6 +436,7 @@ fn cmd_bench(args: &[String]) -> CliResult {
                         least: 2,
                         rest: 2,
                         breaks: None,
+                        head: 0.0,
                     },
                 }
             }

@@ -12,7 +12,10 @@ pub struct RuleBlock {
     pub from: usize,
     pub to: usize,
     pub text: String,
+    /// Not a paragraph style: a `Page` rule or the `Table` rule.
     pub page: bool,
+    /// The `Table` rule.
+    pub table: bool,
 }
 
 /// Every rule in `source`, in order.
@@ -22,7 +25,8 @@ pub fn rule_blocks(source: &str) -> Vec<RuleBlock> {
         .filter(|item| item.is_rule())
         .map(|item| RuleBlock {
             text: print_block(&item.name, &entry_texts(&item), None),
-            page: item.is_page(),
+            page: !item.is_style(),
+            table: item.is_table(),
             name: item.name,
             from: item.from,
             to: item.to,

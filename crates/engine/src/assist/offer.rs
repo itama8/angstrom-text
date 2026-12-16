@@ -58,7 +58,7 @@ fn dedupe(list: Vec<String>) -> Vec<String> {
 fn values(items: &[Item], standard: &[Item], block: &Item, key: &str) -> Vec<String> {
     let styles: Vec<&Item> = items
         .iter()
-        .filter(|b| b.is_rule() && !b.is_page())
+        .filter(|b| b.is_rule() && b.is_style())
         .collect();
     let used = |blocks: &[&Item]| -> Vec<String> {
         blocks
@@ -483,7 +483,7 @@ fn offer_rule(source: &str, pos: usize, items: &[Item], standard: &[Item]) -> Op
     let lower = name.to_lowercase();
     let like = rules
         .iter()
-        .filter(|r| !r.is_page() && r.name.len() > 2 && lower.contains(&r.name.to_lowercase()))
+        .filter(|r| r.is_style() && r.name.len() > 2 && lower.contains(&r.name.to_lowercase()))
         .max_by_key(|r| r.name.len());
     // Two styles with one counter would number separately, so leave that out.
     let entries: Vec<String> = like

@@ -12,9 +12,10 @@ use crate::error::{EngineError, Span};
 use crate::flow::Keep;
 use crate::markers::{counter_parent, digit_path, outer_path, parse_marker};
 use crate::pages::{Orientation, PageRule, PageSetup, PaperSize};
+use crate::table_style::{normalize_table_property, TableStyle};
 
-/// The 16 style properties that may appear on a style rule.
-pub const STYLE_PROPERTIES: [&str; 16] = [
+/// The 17 style properties that may appear on a style rule.
+pub const STYLE_PROPERTIES: [&str; 17] = [
     "font-family",
     "font-size",
     "font-weight",
@@ -31,10 +32,11 @@ pub const STYLE_PROPERTIES: [&str; 16] = [
     "padding-bottom",
     "padding-left",
     "padding-right",
+    "font-variant-numeric",
 ];
 
-/// All 19 template properties, including `next`, `marker` and `keep`.
-pub const TEMPLATE_PROPERTIES: [&str; 19] = [
+/// All 20 template properties, including `next`, `marker` and `keep`.
+pub const TEMPLATE_PROPERTIES: [&str; 20] = [
     "font-family",
     "font-size",
     "font-weight",
@@ -51,6 +53,7 @@ pub const TEMPLATE_PROPERTIES: [&str; 19] = [
     "padding-bottom",
     "padding-left",
     "padding-right",
+    "font-variant-numeric",
     "next",
     "marker",
     "keep",
@@ -109,6 +112,16 @@ Caption {
   color: #646961;
   next: Body;
 }
+Table {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 10pt;
+  font-variant-numeric: lining-nums tabular-nums;
+  rule-top: 1pt #4b5563;
+  rule-header: 0.5pt #4b5563;
+  rule-bottom: 1pt #4b5563;
+  rule-rows: 0.25pt #d1d5db;
+  continued: "(continued)";
+}
 "#;
 
 /// A compiled template: ordered style rules and page setup.
@@ -118,6 +131,8 @@ pub struct Template {
     pub styles: Vec<StyleRule>,
     /// Page rules (`Page`, `Page <Name>`, `Page <N>`).
     pub page: PageSetup,
+    /// The `Table` rule, if the template has one.
+    pub table: Option<TableStyle>,
     style_index: HashMap<String, usize>,
 }
 
@@ -185,6 +200,11 @@ impl Template {
     pub fn has_named_page(&self, page: &str) -> bool {
         self.page.has_named_page(page)
     }
+
+    /// Every table setting with its value (the `Table` rule over defaults).
+    pub fn table_settings(&self) -> BTreeMap<String, String> {
+        crate::table_style::resolved(self.table.as_ref())
+    }
 }
 
 impl TemplateContext for Template {
@@ -231,6 +251,7 @@ fn check_error(name: &str, entry: &str, span: Span) -> EngineError {
 enum Header {
     Style(String),
     Page(Option<String>),
+    Table,
 }
 
 struct Parser<'a> {
@@ -239,6 +260,7 @@ struct Parser<'a> {
     styles: Vec<StyleRule>,
     style_index: HashMap<String, usize>,
     page: PageSetup,
+    table: Option<TableStyle>,
     defined_pages: HashSet<String>,
 }
 
@@ -250,6 +272,7 @@ impl<'a> Parser<'a> {
             styles: Vec::new(),
             style_index: HashMap::new(),
             page: PageSetup::default(),
+            table: None,
             defined_pages: HashSet::new(),
         }
     }
@@ -302,6 +325,7 @@ impl<'a> Parser<'a> {
                 Header::Page(id) => {
                     self.parse_page(header, id.as_deref(), body, body_start, rule_span)?
                 }
+                Header::Table => self.parse_table(body, body_start, rule_span)?,
             }
             self.pos = close + 1;
         }
@@ -379,6 +403,50 @@ impl<'a> Parser<'a> {
             }
             Target::Named(name) => self.page.merge_named(&name, rule),
         }
+        Ok(())
+    }
+
+    fn parse_table(
+        &mut self,
+        body: &str,
+        body_start: usize,
+        rule_span: Span,
+    ) -> Result<(), EngineError> {
+        if self.table.is_some() {
+            return Err(template_error("Duplicate rule Table.", rule_span));
+        }
+        let mut props = BTreeMap::new();
+        for (entry, entry_span) in entries(body, body_start) {
+            let Some(colon) = entry.find(':').filter(|&colon| colon > 0) else {
+                return Err(check_error("Table", entry, entry_span));
+            };
+            let key = entry[..colon].trim();
+            let value = entry[colon + 1..].trim();
+            if value.is_empty() || has_forbidden(value) {
+                return Err(check_error("Table", entry, entry_span));
+            }
+            if props.contains_key(key) {
+                return Err(template_error(
+                    format!("Table — “{key}” is set twice."),
+                    entry_span,
+                ));
+            }
+            match normalize_table_property(key, value) {
+                Ok(normalized) => {
+                    props.insert(key.to_string(), normalized);
+                }
+                Err(reason) => {
+                    return Err(template_error(
+                        format!("Table — check “{entry}”: {reason}."),
+                        entry_span,
+                    ));
+                }
+            }
+        }
+        self.table = Some(TableStyle {
+            props,
+            span: rule_span,
+        });
         Ok(())
     }
 
@@ -528,6 +596,7 @@ impl<'a> Parser<'a> {
         Ok(Template {
             styles: self.styles,
             page: self.page,
+            table: self.table,
             style_index: self.style_index,
         })
     }
@@ -575,6 +644,15 @@ pub fn default_keep(name: &str, marker: Option<&str>) -> Keep {
 fn parse_header(header: &str, span: Span) -> Result<Header, EngineError> {
     if header == "Page" {
         return Ok(Header::Page(None));
+    }
+    if header == "Table" {
+        return Ok(Header::Table);
+    }
+    if header.starts_with("Table") && header[5..].starts_with(char::is_whitespace) {
+        return Err(template_error(
+            "One Table rule styles every table; write it as Table.",
+            span,
+        ));
     }
     if let Some(rest) = header.strip_prefix("Page") {
         if rest.starts_with(char::is_whitespace) {
@@ -669,6 +747,7 @@ pub(crate) fn normalize_property(key: &str, value: &str) -> Result<String, Strin
             &["underline", "line-through", "none"],
             "text-decoration",
         ),
+        "font-variant-numeric" => normalize_numeric(value),
         "padding-top" | "padding-bottom" | "padding-left" | "padding-right" => normalize_length(
             value,
             "pt",
@@ -677,6 +756,44 @@ pub(crate) fn normalize_property(key: &str, value: &str) -> Result<String, Strin
         ),
         _ => Err("unsupported property".to_string()),
     }
+}
+
+/// `normal`, or figure styles that do not contradict each other:
+/// `lining-nums` or `oldstyle-nums`, `tabular-nums` or `proportional-nums`,
+/// and `slashed-zero`.
+fn normalize_numeric(value: &str) -> Result<String, String> {
+    const GROUPS: [&[&str]; 3] = [
+        &["lining-nums", "oldstyle-nums"],
+        &["tabular-nums", "proportional-nums"],
+        &["slashed-zero"],
+    ];
+    let words: Vec<String> = value
+        .split_whitespace()
+        .map(str::to_ascii_lowercase)
+        .collect();
+    if words == ["normal"] {
+        return Ok("normal".to_string());
+    }
+    let mut used = [false; 3];
+    for word in &words {
+        let Some(group) = GROUPS
+            .iter()
+            .position(|group| group.contains(&word.as_str()))
+        else {
+            return Err("font-variant-numeric must be normal or lining-nums, oldstyle-nums, tabular-nums, proportional-nums, slashed-zero".to_string());
+        };
+        if used[group] {
+            return Err(format!(
+                "font-variant-numeric takes one of {}",
+                GROUPS[group].join(" or ")
+            ));
+        }
+        used[group] = true;
+    }
+    if words.is_empty() {
+        return Err("font-variant-numeric needs a value".to_string());
+    }
+    Ok(words.join(" "))
 }
 
 fn normalize_keyword(value: &str, allowed: &[&str], key: &str) -> Result<String, String> {
@@ -1023,7 +1140,7 @@ mod tests {
             Chapter { marker: "1."; }
             Section { marker: "1.1."; }
             Clause { marker: '1.1.1.'; }
-            Table { marker: "Table 1:"; }
+            TableCap { marker: "Table 1:"; }
             Bullet { marker: "•"; }
             "#,
         )
@@ -1042,7 +1159,7 @@ mod tests {
             Some("Section")
         );
         assert_eq!(
-            template.style("Table").unwrap().within,
+            template.style("TableCap").unwrap().within,
             None,
             "single-level markers count independently"
         );
@@ -1123,12 +1240,63 @@ mod tests {
     }
 
     #[test]
-    fn style_property_registry_has_19_entries() {
-        assert_eq!(TEMPLATE_PROPERTIES.len(), 19);
-        assert_eq!(STYLE_PROPERTIES.len(), 16);
+    fn style_property_registry_has_20_entries() {
+        assert_eq!(TEMPLATE_PROPERTIES.len(), 20);
+        assert_eq!(STYLE_PROPERTIES.len(), 17);
         assert!(TEMPLATE_PROPERTIES.contains(&"next"));
         assert!(TEMPLATE_PROPERTIES.contains(&"marker"));
         assert!(TEMPLATE_PROPERTIES.contains(&"keep"));
+    }
+
+    #[test]
+    fn table_rule_styles_every_table_and_fills_defaults() {
+        let template = Template::parse(
+            r#"
+            Body { font-variant-numeric: oldstyle-nums proportional-nums; }
+            Table {
+              font-family: "Source Sans 3", sans-serif;
+              font-size: 9.5;
+              font-variant-numeric: lining-nums tabular-nums;
+              rule-top: 1 #1a1d21;
+              rule-rows: none;
+              header-fill: none;
+              continued: "(cont.)";
+            }
+            "#,
+        )
+        .unwrap();
+        let table = template.table_settings();
+        assert_eq!(table["font-size"], "9.5pt");
+        assert_eq!(table["rule-top"], "1pt #1a1d21");
+        assert_eq!(table["rule-rows"], "none");
+        assert_eq!(
+            table["rule-bottom"], "1pt #4b5563",
+            "unset rules take the default"
+        );
+        assert_eq!(table["continued"], "\"(cont.)\"");
+        assert_eq!(
+            template.style("Body").unwrap().prop("font-variant-numeric"),
+            Some("oldstyle-nums proportional-nums")
+        );
+        assert!(
+            !template.has_role("Table"),
+            "Table is not a paragraph style"
+        );
+        // Without a Table rule every table gets the defaults.
+        let plain = Template::parse("Body {}").unwrap();
+        assert!(plain.table.is_none());
+        assert_eq!(plain.table_settings()["numeric-align"], "right");
+
+        assert!(message("Body {} Table {} Table {}").contains("Duplicate rule Table"));
+        assert!(message("Body {} Table Wide {}").contains("write it as Table"));
+        assert!(message("Body {} Table { marker: \"1.\"; }").contains("unsupported table setting"));
+        assert!(message("Body {} Table { rule-top: thick; }").contains("rule-top must be"));
+        assert!(message("Body {} Table { width: auto; width: full; }").contains("set twice"));
+        assert!(
+            message("Body { font-variant-numeric: lining-nums oldstyle-nums; }")
+                .contains("takes one of")
+        );
+        assert!(message("Body { font-variant-numeric: small-caps; }").contains("must be normal"));
     }
 
     #[test]

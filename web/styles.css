@@ -644,6 +644,27 @@ main.building article {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* A table's margins stay inside its block, so the block's height is what
+   the page holds. */
+.table-block {
+  display: flow-root;
+}
+/* Cells are set flush left (numbers per the Table rule), never justified. */
+.report-table .cell-edit {
+  text-align: left;
+}
+.report-table td.numeric .cell-edit {
+  text-align: inherit;
+}
+/* "Table 3 (continued)" above a table's continuation. */
+.table-continued {
+  padding-top: 0 !important;
+  padding-bottom: 2pt !important;
+  text-indent: 0 !important;
+}
+.report-table tr.repeat .cell-edit {
+  cursor: default;
+}
 .cell-edit {
   white-space: pre-wrap;
   outline: none;
@@ -1281,9 +1302,20 @@ main.editing .template-panel {
   font-size: 11px;
   color: #8a958f;
 }
+.template-menu button:focus-visible {
+  outline: none;
+}
+.template-menu button:enabled:hover,
+.template-menu button:focus-visible {
+  background: var(--wash);
+  box-shadow: none;
+  color: var(--ink);
+}
+/* The active template is shown by the dot alone. */
 .template-menu button[aria-checked="true"] {
   color: var(--ink);
   font-weight: 600;
+  box-shadow: none;
 }
 .template-menu button[aria-checked="true"]::before {
   content: "";

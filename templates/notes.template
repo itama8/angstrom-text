@@ -163,3 +163,19 @@ Code {
   next: Point;
   keep: together;
 }
+Table {
+  font-size: 10pt;
+  line-height: 1.35;
+  font-variant-numeric: lining-nums tabular-nums;
+  header-font-weight: 600;
+  header-fill: #f3f4f6;
+  rule-top: 0.75pt #1f2933;
+  rule-header: 0.5pt #1f2933;
+  rule-bottom: 0.75pt #1f2933;
+  rule-rows: 0.25pt #d1d5db;
+  cell-padding-x: 5pt;
+  cell-padding-y: 2.5pt;
+  numeric-align: right;
+  width: full;
+  continued: "(continued)";
+}

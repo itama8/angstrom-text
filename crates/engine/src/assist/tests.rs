@@ -298,3 +298,54 @@ fn keep_completes_and_checks() {
             .is_empty()
     );
 }
+
+#[test]
+fn table_rule_completes_and_checks_its_own_settings() {
+    // Typing the name offers the starter Table rule.
+    let (out, offer) = tab(&format!("{SHEET}Tab|")).unwrap();
+    assert!(out.contains("Table {\n  font-family:"), "{out}");
+    assert!(out.contains("rule-top: 1pt #4b5563;"), "{out}");
+    assert_eq!(offer.options, vec!["Table".to_string()]);
+    // Inside it, table settings complete; paragraph-only ones do not.
+    let (out, _) = tab(&format!("{SHEET}Table {{\n  rule-h|\n}}")).unwrap();
+    assert!(out.contains("rule-header: |"), "{out}");
+    let (out, _) = tab(&format!("{SHEET}Table {{\n  numeric-align: l|\n}}")).unwrap();
+    assert!(out.contains("numeric-align: left;|"), "{out}");
+    assert!(tab(&format!("{SHEET}Table {{\n  marke|\n}}")).is_none());
+    // Problems sit on the text they concern.
+    let source = format!("{SHEET}Table {{\n  rule-top: thick;\n  marker: \"1.\";\n}}\n");
+    let look = check(&source);
+    let spots: Vec<&str> = look
+        .problems
+        .iter()
+        .map(|p| &source[p.from..p.to])
+        .collect();
+    assert_eq!(spots, vec!["thick", "marker"], "{:?}", look.problems);
+    // A Table rule is not a style a paragraph can name.
+    let source = format!("{SHEET}Table {{}}\nShout {{\n  next: Table;\n}}\n");
+    assert!(check(&source)
+        .problems
+        .iter()
+        .any(|p| p.message.contains("no style called Table")));
+    assert!(check(&format!(
+        "{SHEET}Table {{\n  rule-rows: none;\n  width: auto;\n}}\n"
+    ))
+    .problems
+    .is_empty());
+}
+
+#[test]
+fn numerals_complete_for_styles() {
+    let (out, offer) = tab(&format!(
+        "{SHEET}Shout {{\n  font-variant-numeric: old|\n}}"
+    ))
+    .unwrap();
+    assert!(
+        out.contains("font-variant-numeric: oldstyle-nums proportional-nums;|"),
+        "{out}"
+    );
+    assert!(offer.options.contains(&"oldstyle-nums".to_string()));
+    let source =
+        format!("{SHEET}Shout {{\n  font-variant-numeric: lining-nums oldstyle-nums;\n}}\n");
+    assert!(check(&source).problems[0].message.contains("takes one of"));
+}

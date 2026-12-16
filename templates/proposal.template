@@ -180,3 +180,22 @@ Signature {
   next: Meta;
   keep: next together;
 }
+Table {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.35;
+  color: #1f2a2e;
+  font-variant-numeric: lining-nums tabular-nums;
+  header-font-weight: 600;
+  header-color: #12303a;
+  header-fill: #eef5f6;
+  rule-top: 1pt #12303a;
+  rule-header: 0.5pt #12303a;
+  rule-bottom: 1pt #12303a;
+  rule-rows: 0.25pt #c9d6d8;
+  cell-padding-x: 6pt;
+  cell-padding-y: 3.5pt;
+  numeric-align: right;
+  width: full;
+  continued: "(continued)";
+}

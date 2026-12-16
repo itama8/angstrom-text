@@ -16,6 +16,7 @@ pub mod error;
 pub mod flow;
 pub mod markers;
 pub mod pages;
+pub mod table_style;
 pub mod tables;
 pub mod template;
 
@@ -43,6 +44,10 @@ pub use markers::{
     counter_parent, digit_path, marker_prefix, number_blocks, outer_path, parse_marker,
 };
 pub use pages::{px, snap, Orientation, PageRule, PageSetup, PaperSize, Sheet, GAP_MM, MARGIN_MM};
+pub use table_style::{
+    continued_label, normalize_table_property, TableStyle, CONTINUED, TABLE_DEFAULTS,
+    TABLE_PROPERTIES,
+};
 pub use tables::{apply_grid, insert_table, parse_grid_op_json, set_cell, Axis, GridOp};
 pub use template::{
     parse as parse_template, StyleRule, Template, DEFAULT_TEMPLATE, STYLE_PROPERTIES,

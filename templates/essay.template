@@ -81,6 +81,7 @@ Body {
   color: #222222;
   text-align: justify;
   text-indent: 15pt;
+  font-variant-numeric: oldstyle-nums proportional-nums;
   padding-left: 36pt;
   padding-right: 36pt;
   padding-bottom: 0pt;
@@ -182,4 +183,20 @@ Footnote {
   padding-bottom: 3pt;
   marker: "1";
   next: Footnote;
+}
+Table {
+  font-size: 10.5pt;
+  line-height: 1.35;
+  font-variant-numeric: lining-nums tabular-nums;
+  header-font-weight: 600;
+  header-fill: none;
+  rule-top: 0.75pt #222222;
+  rule-header: 0.4pt #222222;
+  rule-bottom: 0.75pt #222222;
+  rule-rows: none;
+  cell-padding-x: 6pt;
+  cell-padding-y: 3pt;
+  numeric-align: right;
+  width: auto;
+  continued: "(continued)";
 }
