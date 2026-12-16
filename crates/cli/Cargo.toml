@@ -13,3 +13,4 @@ path = "src/main.rs"
 
 [dependencies]
 angstrom-engine = { workspace = true }
+serde_json = { workspace = true }
