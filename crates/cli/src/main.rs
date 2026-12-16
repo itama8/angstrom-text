@@ -32,7 +32,9 @@ fn main() -> ExitCode {
 
 fn run(args: &[String]) -> CliResult {
     match args.first().map(String::as_str) {
-        None | Some("-h") | Some("--help") => {
+        // A bare `angstrom` (or a double-clicked binary) opens the editor.
+        None => serve::serve(&[]),
+        Some("-h") | Some("--help") => {
             print_help();
             Ok(())
         }
@@ -66,7 +68,9 @@ fn run(args: &[String]) -> CliResult {
 fn print_help() {
     println!("angstrom — sub-millisecond typesetting engine");
     println!();
-    println!("Usage: angstrom <COMMAND> [ARGS]");
+    println!("Usage: angstrom [COMMAND] [ARGS]");
+    println!();
+    println!("With no command, starts the editor and opens it in your browser (same as 'serve').");
     println!();
     println!("Commands:");
     println!("  version                                       Print engine and schema versions");
@@ -92,7 +96,8 @@ fn print_help() {
     println!("  grid INPUT OUTPUT TABLE_ID OP_JSON            Apply a grid op (insert/delete/move/merge/split/clear/widths/freeze)");
     println!("  template INPUT OUTPUT RULES_FILE              Apply a new template, migrating roles/pages");
     println!("  bench [PARAGRAPHS]                            Measure edit + markers + reflow (default 1000)");
-    println!("  serve [--port N] [--host H] [--file FILE]     Zero-install LAN editor (URL + QR)");
+    println!("  serve [--port N] [--host H] [--file FILE] [--no-open]");
+    println!("                                                Editor in your browser + LAN URL/QR for phones");
     println!();
     println!(
         "Output files must not already exist. Paragraph numbers and table coordinates are 1-based."

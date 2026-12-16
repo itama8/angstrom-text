@@ -64,6 +64,25 @@ dependency.
 The `.omakase` file extension and v2 JSON schema name are retained for
 compatibility with existing `.omakase` v2 documents.
 
+## Quick start
+
+Needs only Rust ([rustup](https://rustup.rs)). The WASM module is prebuilt in
+`web/pkg/`, so wasm-pack is not required to run the editor.
+
+```bash
+cargo install --git https://github.com/itama8/angstrom-text angstrom-cli
+angstrom                          # starts the editor and opens it in your browser
+```
+
+Or from a clone: `cargo run --release -p angstrom-cli`.
+
+The terminal shows the local URL and a QR code for the LAN URL. Scan it with
+a phone on the same Wi-Fi to edit the same document from the phone's browser;
+the phone icon at the top right of the editor shows the same QR. Use
+`angstrom serve --file report.omakase` to keep the document in a file both
+devices save to, `--port N` to pick a port (otherwise the first free port from
+3000), and `--no-open` to skip opening the browser.
+
 ## Build & run
 
 Prerequisites:
@@ -88,10 +107,14 @@ wasm-pack build crates/wasm --target web --release --out-dir ../../web/pkg
 
 CLI commands currently implemented: `version`, `new`, `read`, `numbers`,
 `edit`, `style`, `style-block`, `page`, `insert-table`, `set-cell`, `grid`,
-`template`, `bench`, `serve`, plus `--help`. `serve` embeds `web/`, the
-prebuilt WASM package, fonts, and starter templates into the single binary,
-binds `0.0.0.0:3000` by default, prints a LAN URL + ASCII QR code, and serves
-`GET/PUT /api/doc` against `--file` so desktop and phone share one document.
+`template`, `bench`, `serve`, plus `--help`; running `angstrom` with no
+command is the same as `serve`. `serve` embeds `web/`, the prebuilt WASM
+package, fonts, and starter templates into the single binary, binds
+`0.0.0.0` on the first free port from 3000 (or exactly `--port N`), opens the
+editor in the default browser (unless `--no-open`), prints a LAN URL + ASCII
+QR code, serves the same QR to the editor's phone popover via
+`GET /api/network`, and serves `GET/PUT /api/doc` against `--file` so desktop
+and phone share one document.
 Example headless flow:
 
 ```bash

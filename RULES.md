@@ -93,8 +93,12 @@ count, spend, and estimated savings earn no judging points.
   client assets, or private study files into this repo or the demo. All demo
   and template content must be fictionalized.
 - **Out of scope (hard no):** AI chatbot / runtime LLM dependency, custom font
-  shaping or PDF binary generation, DOCX import/export, live Excel formulas,
-  CRDT/auth/cloud database, Vim mode, Electron/desktop wrapper.
+  shaping or PDF binary generation, DOCX import, live Excel formulas,
+  CRDT/auth/cloud database, Vim mode, Electron/Tauri desktop wrapper (the
+  single `angstrom` binary opens the editor in the user's own browser).
+- **DOCX export is in scope** (decided Dec 16): formatting only (named styles,
+  marks, tables, page geometry, keep/widow rules, embedded fonts) so the file
+  keeps editing cleanly in Word. No tracked changes, comments, or fields.
 - **Vertical slice first:** keep the end-to-end demo path working early
   (template parser → pages/flow → markers → WASM → minimal web editor →
   `angstrom serve` → one template → bench) before polishing assist/clipboard.

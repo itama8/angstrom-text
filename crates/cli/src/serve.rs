@@ -231,18 +231,22 @@ fn lan_ip() -> Option<String> {
 
 pub fn serve(args: &[String]) -> Result<(), String> {
     let mut host = "0.0.0.0".to_string();
-    let mut port: u16 = 3000;
+    let mut port: Option<u16> = None;
     let mut file: Option<PathBuf> = None;
+    let mut open = true;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
             "--port" => {
                 index += 1;
                 let value = args.get(index).ok_or("--port needs a value")?;
-                port = value
-                    .parse::<u16>()
-                    .map_err(|_| format!("invalid port '{value}'"))?;
+                port = Some(
+                    value
+                        .parse::<u16>()
+                        .map_err(|_| format!("invalid port '{value}'"))?,
+                );
             }
+            "--no-open" => open = false,
             "--host" => {
                 index += 1;
                 host = args.get(index).cloned().ok_or("--host needs a value")?;
@@ -253,7 +257,7 @@ pub fn serve(args: &[String]) -> Result<(), String> {
             }
             "-h" | "--help" => {
                 println!(
-                    "Usage: angstrom serve [--port 3000] [--host 0.0.0.0] [--file report.omakase]"
+                    "Usage: angstrom serve [--port 3000] [--host 0.0.0.0] [--file report.omakase] [--no-open]"
                 );
                 return Ok(());
             }
@@ -262,12 +266,11 @@ pub fn serve(args: &[String]) -> Result<(), String> {
         index += 1;
     }
 
-    let listener = TcpListener::bind((host.as_str(), port))
-        .map_err(|err| format!("cannot bind {host}:{port}: {err}"))?;
+    let listener = bind(&host, port)?;
     let actual_port = listener
         .local_addr()
         .map(|address| address.port())
-        .unwrap_or(port);
+        .unwrap_or(port.unwrap_or(DEFAULT_PORT));
     let lan_host = if host == "0.0.0.0" || host == "::" {
         lan_ip()
     } else if host == "127.0.0.1" || host == "localhost" {
@@ -283,8 +286,9 @@ pub fn serve(args: &[String]) -> Result<(), String> {
         qr_svg,
     });
 
+    let local_url = format!("http://127.0.0.1:{actual_port}/");
     println!("Angstrom Text server");
-    println!("  Local:  http://127.0.0.1:{actual_port}/");
+    println!("  Local:  {local_url}");
     if let Some(url) = &state.lan_url {
         println!("  LAN:    {url}");
         println!("  Scan the QR code with a phone on the same network:");
@@ -292,6 +296,9 @@ pub fn serve(args: &[String]) -> Result<(), String> {
     }
     if let Some(file) = &state.file {
         println!("  Shared document file: {}", file.display());
+    }
+    if open && !open_browser(&local_url) {
+        println!("  Open {local_url} in your browser.");
     }
     println!("  Press Ctrl+C to stop.");
 
@@ -307,6 +314,54 @@ pub fn serve(args: &[String]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+const DEFAULT_PORT: u16 = 3000;
+
+/// Binds the requested port, or, when none was given, the first free port
+/// from 3000 up, so a busy 3000 never stops the editor from starting.
+fn bind(host: &str, port: Option<u16>) -> Result<TcpListener, String> {
+    if let Some(port) = port {
+        return TcpListener::bind((host, port))
+            .map_err(|err| format!("cannot bind {host}:{port}: {err}"));
+    }
+    let mut last_error = None;
+    for candidate in DEFAULT_PORT..DEFAULT_PORT + 20 {
+        match TcpListener::bind((host, candidate)) {
+            Ok(listener) => return Ok(listener),
+            Err(err) => last_error = Some(err),
+        }
+    }
+    let err = last_error.map(|err| err.to_string()).unwrap_or_default();
+    Err(format!(
+        "cannot bind {host}:{DEFAULT_PORT}-{}: {err}",
+        DEFAULT_PORT + 19
+    ))
+}
+
+/// Opens the URL in the default browser without waiting for it; returns
+/// false when no opener could be started (e.g. a headless machine).
+fn open_browser(url: &str) -> bool {
+    use std::process::{Command, Stdio};
+    let mut command = if cfg!(target_os = "macos") {
+        let mut command = Command::new("open");
+        command.arg(url);
+        command
+    } else if cfg!(windows) {
+        let mut command = Command::new("cmd");
+        command.args(["/C", "start", "", url]);
+        command
+    } else {
+        let mut command = Command::new("xdg-open");
+        command.arg(url);
+        command
+    };
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_ok()
 }
 
 fn qr_svg(url: &str) -> Option<String> {
