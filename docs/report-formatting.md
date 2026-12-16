@@ -326,7 +326,7 @@ polish or later work.
 | Block quotes, callouts and asides | `padding-left`/`padding-right` + face, colour or style change | Without borders or fills, a callout is set off by indent and a typeface switch |
 | Derived multi-level numbering | `marker: "1."`, `"1.1."`, `"1.1.1."` with automatic `within` linking and restarts | §1.8. Survives reordering. |
 | Independent counters | `"Table 1:"`, `"Figure 1:"`, `"Finding 1:"`, `"R1."`, `"D1"`, `"[1]"` | Each is a separate top-level sequence |
-| Per-chapter numbering | `"Table 1.1:"` links to the `"1."` heading and restarts per chapter | Long reports (see gap G5 for an ordering hazard) |
+| Per-chapter numbering | `"Table 1.1:"` links to the `"1."` heading and restarts per chapter | Long reports (G5, fixed: the parent is chosen by marker shape, not template order) |
 | Static markers | `"•"`, `"–"`, `"☐"`, `"→"`, `"* * *"`, `"Finding:"` | Bullets, checklists, section-break ornaments |
 | Writing flow | `next` | Title → Subtitle → Meta, Heading → Body, Point → Point. Keeps writers from choosing a style on every Enter. |
 | Paper and orientation | `Page { size; orientation }`, `Page Landscape`, `Page <N>` | Landscape schedules between portrait sections |
@@ -383,10 +383,12 @@ Caption  TableCaption  FigureCaption  Note
   `Reference`; `Lead`, `Break`, `Footnote`; `Detail`, `Action`, `Decision`,
   `Code`). A document that uses an extra role cannot be swapped to a
   template that lacks it until the engine has a fallback (G13).
-- **Template order matters for numbering.** In every template, `Heading`
-  (`"1."`) comes before every other marker whose digit path is a bare `1`
-  (`Table 1:`, `Finding 1:`, `[1]` …). Otherwise `Heading2` would count
-  within the wrong style (G5).
+- **Template order no longer matters for numbering (G5, fixed).** A nested
+  marker counts within the style whose marker has the same text before the
+  digits (`Table 1.1:` under `Table 1:`), else within a bare section number
+  (`1.1.` and `Table 1.1:` under `1.`), preferring the parent whose
+  separator matches (`1.1.` under `1.`, not `1)`). The templates still list
+  `Heading` first among numbered styles because it reads best.
 - Templates cannot contain comments yet (G11). The rationale lives in this
   note and should move to `templates/README.md` when the files land.
 
@@ -1320,7 +1322,7 @@ referenced throughout this note.
 | G2 | No table presentation in templates | TYPESETTING.md first test | A `Table` rule family (§2.2). Repeat `freeze.rows` as header rows on continuation pages with a "(continued)" caption. | P0 |
 | G3 | No page numbers | — | Folio on `Page` rules, with `Page 1` suppressing it for covers | P1 |
 | G4 | No running header or footer | — | Header and footer slots fed by the current text of a role | P1 |
-| G5 | **Counter parent inferred from the digit path only, ignoring prefix text and depending on template order** | Verified at `0e10548`: with `Caption { marker: "Table 1:"; }` placed **before** `Heading { marker: "1."; }`, `Sub { marker: "1.1."; }` links to `Caption`. The sequence Heading, Caption, Sub, Heading, Sub numbers as `1.`, `Table 1:`, `1.1.`, `2.`, **`1.2.`** (should be `2.1.`). | Prefer a parent whose marker has the same non-digit prefix (`""` for `1.1.`, `Table ` for `Table 1.1:`). Otherwise error on ambiguity, or add an explicit `within:`. Add a regression test. Until then, keep `Heading` first among numbered styles (as all four templates do). | P1 (bug-like) |
+| G5 | **Counter parent inferred from the digit path only, ignoring prefix text and depending on template order** | Verified at `0e10548`: with `Caption { marker: "Table 1:"; }` placed **before** `Heading { marker: "1."; }`, `Sub { marker: "1.1."; }` links to `Caption`. The sequence Heading, Caption, Sub, Heading, Sub numbers as `1.`, `Table 1:`, `1.1.`, `2.`, **`1.2.`** (should be `2.1.`). | **Fixed.** `markers::counter_parent` ranks candidates: same prefix, then a bare section number, then other labels; within a tier, a parent whose text after the digits starts with the child's separator. Template order only settles identical candidates. Regression tests: `caption_declared_before_heading_does_not_capture_sub_numbering`, `per_chapter_labels_count_within_the_bare_section_number`. An explicit `within:` remains possible later work. | Done |
 | G6 | No marker gap or hanging-marker control | List alignment relies on `padding-left` + negative `text-indent`, which assumes an inline marker and a single-width glyph. `9.` and `10.` headings shift text. | `marker-gap`, `marker-position: hanging` | P1 |
 | G7 | Margins fixed at 24 mm. `Body` padding is inherited by every role, including table-cell paragraphs. | The report measure is ≈ 80+ characters. Narrowing it through `Body` padding would squeeze cells. | `Page { margin… }`, plus a `Cell` role default for table paragraphs | P1 |
 | G8 | Numbered lists cannot restart locally | A `"1)"` step list counts across the whole document. Only `within` a `1.` heading restarts it, and then it prints as `2.1`. | `restart: <Role>` or list membership per TYPESETTING.md | P2 |

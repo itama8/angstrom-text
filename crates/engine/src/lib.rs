@@ -38,7 +38,9 @@ pub use error::{EngineError, Span, ValidationCode, ValidationError};
 pub use flow::{
     at_top, reflow, resume, shift, FlowSource, FlowState, MeasuredBlock, Page, Position,
 };
-pub use markers::{digit_path, number_blocks, outer_path, parse_marker};
+pub use markers::{
+    counter_parent, digit_path, marker_prefix, number_blocks, outer_path, parse_marker,
+};
 pub use pages::{px, snap, Orientation, PageRule, PageSetup, PaperSize, Sheet, GAP_MM, MARGIN_MM};
 pub use tables::{apply_grid, insert_table, parse_grid_op_json, set_cell, Axis, GridOp};
 pub use template::{

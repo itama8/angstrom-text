@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::document::TemplateContext;
 use crate::error::{EngineError, Span};
-use crate::markers::{digit_path, outer_path, parse_marker};
+use crate::markers::{counter_parent, digit_path, outer_path, parse_marker};
 use crate::pages::{Orientation, PageRule, PageSetup, PaperSize};
 
 /// The 16 style properties that may appear on a style rule.
@@ -480,8 +480,9 @@ impl<'a> Parser<'a> {
             .iter()
             .map(|style| style.marker.clone())
             .collect();
+        let borrowed: Vec<Option<&str>> = markers.iter().map(Option::as_deref).collect();
         for index in 0..self.styles.len() {
-            let Some(marker) = markers[index].as_deref() else {
+            let Some(marker) = borrowed[index] else {
                 continue;
             };
             let Some(path) = digit_path(marker) else {
@@ -490,20 +491,7 @@ impl<'a> Parser<'a> {
             let Some(outer) = outer_path(path) else {
                 continue;
             };
-            let prefix = marker_prefix(marker);
-            let same_prefix = (0..self.styles.len()).find(|&candidate| {
-                candidate != index
-                    && markers[candidate].as_deref().is_some_and(|other| {
-                        digit_path(other) == Some(outer) && marker_prefix(other) == prefix
-                    })
-            });
-            let parent = same_prefix.or_else(|| {
-                (0..self.styles.len()).find(|&candidate| {
-                    candidate != index
-                        && markers[candidate].as_deref().and_then(digit_path) == Some(outer)
-                })
-            });
-            match parent {
+            match counter_parent(&borrowed, index) {
                 Some(parent) => {
                     let parent_name = self.styles[parent].name.clone();
                     self.styles[index].within = Some(parent_name);
@@ -526,13 +514,6 @@ impl<'a> Parser<'a> {
             style_index: self.style_index,
         })
     }
-}
-
-fn marker_prefix(marker: &str) -> &str {
-    let start = marker
-        .find(|c: char| c.is_ascii_digit())
-        .unwrap_or(marker.len());
-    &marker[..start]
 }
 
 fn parse_header(header: &str, span: Span) -> Result<Header, EngineError> {

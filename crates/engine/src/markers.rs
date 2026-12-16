@@ -64,6 +64,57 @@ pub fn outer_path(path: &str) -> Option<&str> {
     }
 }
 
+/// Text before a marker's first ASCII digit: `""` for `"1.1."`, `"Table "`
+/// for `"Table 1.1:"`.
+pub fn marker_prefix(marker: &str) -> &str {
+    let start = marker
+        .find(|c: char| c.is_ascii_digit())
+        .unwrap_or(marker.len());
+    &marker[..start]
+}
+
+/// Choose the style a nested marker counts within.
+///
+/// `markers` lists every style's marker in template order; `child` is the
+/// index of the nested style. A candidate must carry the child's outer digit
+/// path (`1` for `1.1.`). Among candidates, in order of preference:
+///
+/// 1. the same text before the digits (`Table 1.1:` under `Table 1:`);
+/// 2. no text before the digits — a bare section number, which is what a
+///    per-chapter label (`Table 1.1:`) counts within;
+/// 3. any other labelled counter;
+///
+/// and within a tier, a parent whose text right after its digits starts with
+/// the child's separator (`1.1.` under `1.` rather than `1)`). Template order
+/// only settles candidates that are otherwise identical.
+pub fn counter_parent(markers: &[Option<&str>], child: usize) -> Option<usize> {
+    let marker = markers.get(child).copied().flatten()?;
+    let path = digit_path(marker)?;
+    let outer = outer_path(path)?;
+    let separator = path[outer.len()..].trim_end_matches(|c: char| c.is_ascii_digit());
+    let prefix = marker_prefix(marker);
+    markers
+        .iter()
+        .enumerate()
+        .filter(|&(index, other)| index != child && other.and_then(digit_path) == Some(outer))
+        .map(|(index, other)| {
+            let other = other.unwrap_or_default();
+            let other_prefix = marker_prefix(other);
+            let tier = if other_prefix == prefix {
+                0
+            } else if other_prefix.is_empty() {
+                1
+            } else {
+                2
+            };
+            let after = &other[other_prefix.len() + outer.len()..];
+            let joins = usize::from(separator.is_empty() || !after.starts_with(separator));
+            ((tier, joins, index), index)
+        })
+        .min_by_key(|&(rank, _)| rank)
+        .map(|(_, index)| index)
+}
+
 /// Compute the derived marker for each top-level role in document order.
 ///
 /// Unknown roles and roles without a marker return `None`. Static markers
@@ -262,6 +313,71 @@ mod tests {
                 Some("2.".to_string()),
                 Some("Table 2:".to_string()),
                 Some("Plate 2-1".to_string()),
+            ]
+        );
+    }
+
+    /// G5 regression (docs/report-formatting.md §5): a caption declared before
+    /// the heading must not capture the heading's sub-level counter.
+    #[test]
+    fn caption_declared_before_heading_does_not_capture_sub_numbering() {
+        let template = template(
+            r#"
+            Body {}
+            Caption { marker: "Table 1:"; }
+            Heading { marker: "1."; }
+            Sub { marker: "1.1."; }
+            "#,
+        );
+        assert_eq!(
+            number(&["Heading", "Caption", "Sub", "Heading", "Sub"], &template),
+            vec![
+                Some("1.".to_string()),
+                Some("Table 1:".to_string()),
+                Some("1.1.".to_string()),
+                Some("2.".to_string()),
+                Some("2.1.".to_string()),
+            ]
+        );
+    }
+
+    /// A per-chapter label with no same-prefix parent counts within the bare
+    /// section number, wherever other labelled counters sit in the template.
+    #[test]
+    fn per_chapter_labels_count_within_the_bare_section_number() {
+        let template = template(
+            r#"
+            Body {}
+            Finding { marker: "Finding 1:"; }
+            Ref { marker: "[1]"; }
+            Step { marker: "1)"; }
+            Heading { marker: "1."; }
+            Sub { marker: "1.1."; }
+            Plate { marker: "Table 1.1:"; }
+            "#,
+        );
+        assert_eq!(
+            template.style("Plate").unwrap().within.as_deref(),
+            Some("Heading")
+        );
+        assert_eq!(
+            template.style("Sub").unwrap().within.as_deref(),
+            Some("Heading"),
+            "“1.1.” extends “1.”, not “1)”"
+        );
+        assert_eq!(
+            number(
+                &["Heading", "Finding", "Plate", "Plate", "Heading", "Step", "Plate"],
+                &template
+            ),
+            vec![
+                Some("1.".to_string()),
+                Some("Finding 1:".to_string()),
+                Some("Table 1.1:".to_string()),
+                Some("Table 1.2:".to_string()),
+                Some("2.".to_string()),
+                Some("1)".to_string()),
+                Some("Table 2.1:".to_string()),
             ]
         );
     }
