@@ -848,98 +848,6 @@ main.building article {
   }
 }
 
-@media (max-width: 720px) {
-  main,
-  main.editing {
-    display: block;
-    padding: 0;
-  }
-  aside {
-    top: 0;
-    left: 0;
-    right: 0;
-    z-index: 3;
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 8px;
-    width: 100%;
-    max-width: none;
-    max-height: 60dvh;
-    overflow: auto;
-    padding: 8px 10px;
-    background: var(--desk);
-    border-bottom: 1px solid #d7ddd8;
-  }
-  #styles {
-    display: flex;
-    flex: 1 1 100%;
-    order: 2;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-    margin: 0;
-    padding: 2px 0;
-    gap: 2px;
-  }
-  #styles button {
-    width: auto;
-    white-space: nowrap;
-    min-height: 38px;
-    padding: 5px 10px;
-  }
-  #styles kbd,
-  .peek-hint {
-    display: none !important;
-  }
-  .aside-tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-    order: 3;
-    flex: 1 1 100%;
-  }
-  .aside-tools > #rules-btn {
-    flex: none;
-  }
-  .aside-tools select {
-    width: auto;
-    max-width: 150px;
-  }
-  aside footer {
-    order: 4;
-    margin: 0;
-    font-size: 11px;
-    width: 100%;
-  }
-  main.editing aside {
-    display: block;
-    max-width: none;
-    padding: 12px;
-  }
-  main.editing #styles,
-  main.editing .aside-tools .tool-row,
-  main.editing .aside-tools select,
-  main.editing footer {
-    display: none;
-  }
-  main.editing .aside-tools {
-    display: block;
-  }
-  main.editing #rules-btn {
-    display: flex;
-    margin: 0;
-  }
-  .rules-editor {
-    height: 30dvh;
-  }
-  .sheets {
-    padding: 10px 4px 32px;
-  }
-}
-
 @media print {
   :root {
     --paper: white;
@@ -1160,34 +1068,14 @@ aside.library[hidden] {
     max-height: none;
   }
 }
-@media (max-width: 720px) {
-  #styles button.drop-before {
-    box-shadow: inset 2px 0 0 var(--focus);
-  }
-  #styles button.drop-after {
-    box-shadow: inset -2px 0 0 var(--focus);
-  }
-  aside.library {
-    position: static;
-    display: block;
-    max-width: none;
-    max-height: none;
-    background: transparent;
-    border: 0;
-    padding: 12px;
-  }
-  .playground-sheet {
-    padding: clamp(18px, 7vw, 48px);
-  }
-}
 .sheets[hidden] {
   display: none;
 }
 
-/* Phone QR share control: sits at the top of the right sidepanel area. */
+/* Phone QR share control: sits below the desktop template controls. */
 .share {
   position: fixed;
-  top: 20px;
+  bottom: 20px;
   right: 20px;
   z-index: 30;
 }
@@ -1215,7 +1103,7 @@ aside.library[hidden] {
 }
 .share-pop {
   position: absolute;
-  top: calc(100% + 8px);
+  bottom: calc(100% + 8px);
   right: 0;
   width: 208px;
   padding: 12px 12px 10px;
@@ -1415,40 +1303,373 @@ main.editing .template-panel {
     right: 12px;
   }
 }
-@media (max-width: 720px) {
-  main,
-  main.editing {
-    display: flex;
-    flex-direction: column;
-  }
-  main > aside:first-child {
-    order: 0;
-  }
-  aside.template-panel {
-    order: 1;
-    position: static;
-    align-self: flex-end;
-    width: auto;
-    max-height: none;
-    margin: 4px 6px 0;
-    padding: 2px;
-    border: 0;
-    background: none;
-  }
-  main > article {
-    order: 2;
-  }
-  aside.library {
-    order: 3;
-  }
-  .template-menu {
-    background: var(--paper);
-  }
-}
 @media print {
   .template-panel,
   .library,
   .playground {
     display: none !important;
+  }
+}
+
+/* Phone editing is a readable screen view of the same paginated document.
+   The unscaled measurements and printed sheet geometry stay template-owned. */
+.phone-only {
+  display: none;
+}
+#editor-actions {
+  flex: none;
+}
+
+@media screen and (max-width: 720px) {
+  :root {
+    --phone-rest: max(48px, calc(env(safe-area-inset-bottom) + 25px));
+    --phone-bottom: calc(var(--phone-keyboard, 0px) + var(--phone-rest));
+    --phone-start: max(12px, env(safe-area-inset-left));
+    --phone-end: max(12px, env(safe-area-inset-right));
+  }
+  :root.phone-keyboard-open {
+    --phone-rest: 8px;
+  }
+  html {
+    scroll-padding-bottom: calc(var(--phone-bottom) + 100px);
+  }
+  main,
+  main.editing {
+    display: block;
+    padding: max(8px, env(safe-area-inset-top)) var(--phone-end)
+      calc(var(--phone-bottom) + 112px) var(--phone-start);
+  }
+  #app.phone-tools-open:not(.editing) {
+    padding-bottom: calc(var(--phone-bottom) + 245px);
+  }
+  html:has(#app.phone-tools-open:not(.editing)) {
+    scroll-padding-bottom: calc(var(--phone-bottom) + 245px);
+  }
+  .sheets {
+    gap: 12px;
+  }
+  .sheet-frame {
+    width: 100% !important;
+    height: auto !important;
+  }
+  .sheet {
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 24px clamp(16px, 5vw, 28px) !important;
+    transform: none !important;
+    border-radius: 3px;
+  }
+  .sheet .para {
+    font-size: max(17px, var(--template-font-size, 17px));
+  }
+  .sheet .report-table .cell-edit {
+    font-size: max(16px, var(--table-font-size, var(--template-font-size, 16px)));
+  }
+  .sheet .para.split {
+    text-align-last: auto !important;
+  }
+  .folio {
+    position: static;
+    margin-top: 18px;
+    text-align: center;
+  }
+  .sheet .table-block {
+    overflow-x: auto;
+  }
+  .sheet .report-table {
+    min-width: calc(var(--table-columns, 1) * 4.5rem);
+  }
+
+  /* All three tool surfaces share the same raised, thumb-height edge. */
+  #app:not(.editing) #editor-tools,
+  #app:not(.editing) .template-panel,
+  #app.editing #phone-workspace-nav {
+    position: fixed;
+    inset: auto var(--phone-end) var(--phone-bottom) var(--phone-start);
+    z-index: 10;
+    justify-self: stretch;
+    align-self: stretch;
+    width: auto;
+    max-width: none;
+    padding: 6px;
+    border: 1px solid #d7ddd8;
+    border-radius: 15px;
+    background: var(--paper);
+    box-shadow: 0 8px 24px #24383026, 0 2px 5px #24383012;
+  }
+  .phone-only button,
+  #editor-tools button,
+  .template-panel button {
+    -webkit-tap-highlight-color: transparent;
+  }
+  #app:not(.editing) #editor-tools {
+    display: flex;
+    gap: 0;
+    max-height: min(60dvh, 330px);
+  }
+  #app.phone-templates-open:not(.editing) #editor-tools {
+    visibility: hidden;
+  }
+  #styles {
+    display: flex;
+    flex: none;
+    overflow: auto hidden;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
+    margin: 0;
+    padding: 2px;
+    gap: 3px;
+  }
+  #styles button {
+    flex: none;
+    width: auto;
+    white-space: nowrap;
+    min-height: 44px;
+    padding: 4px 12px;
+    font-size: 15px;
+  }
+  #app kbd,
+  #app .peek-hint,
+  #app.editing #phone-drawer-toggle {
+    display: none;
+  }
+  #phone-drawer-toggle {
+    display: grid;
+    place-items: center;
+    flex: none;
+    align-self: center;
+    width: 64px;
+    height: 32px;
+    color: var(--muted);
+  }
+  #styles button.drop-before {
+    box-shadow: inset 2px 0 0 var(--focus);
+  }
+  #styles button.drop-after {
+    box-shadow: inset -2px 0 0 var(--focus);
+  }
+  #phone-drawer-toggle[aria-expanded="true"] {
+    background: var(--wash);
+  }
+  #phone-drawer-toggle[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+  #editor-actions {
+    display: none;
+  }
+  #app.phone-tools-open:not(.editing) #editor-actions {
+    display: block;
+    flex: 0 1 auto;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-top: 1px solid #dce2dc;
+    padding: 6px 2px 0;
+  }
+  .aside-tools {
+    display: block;
+    padding: 0;
+  }
+  .aside-tools .tool-row {
+    display: contents;
+  }
+  #editor-actions .aside-tools {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+  #editor-actions button {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 5px 8px;
+    width: 100%;
+    white-space: normal;
+    font-size: 14px;
+    text-align: left;
+  }
+  #phone-templates {
+    grid-area: 1 / 1;
+  }
+  #page-btn {
+    grid-area: 2 / 1;
+  }
+  #print-btn {
+    grid-area: 2 / 2;
+  }
+  #docx-btn {
+    grid-column: 1 / -1;
+  }
+  #editor-actions footer {
+    margin: 4px 8px;
+  }
+  #editor-actions #docx-status:not(:empty),
+  #editor-actions #docx-notes {
+    flex-basis: 100%;
+  }
+  #editor-actions #docx-status:empty,
+  #editor-actions #telemetry {
+    display: none;
+  }
+  #app:not(.editing) .template-panel {
+    display: none;
+  }
+  #app.phone-templates-open:not(.editing) .template-panel {
+    display: block;
+    max-height: 55dvh;
+    overflow: auto;
+  }
+  #template-btn {
+    display: none;
+  }
+  .phone-panel-head:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .template-menu {
+    padding: 2px;
+    background: transparent;
+    box-shadow: none;
+  }
+  .template-menu button {
+    min-height: 44px;
+    align-items: center;
+    font-size: 16px;
+  }
+  .phone-back {
+    display: grid;
+    flex: 0 0 44px;
+    min-width: 44px;
+    min-height: 44px;
+    place-items: center;
+  }
+  .phone-back::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    border: solid currentColor;
+    border-width: 0 0 2px 2px;
+    transform: translateX(2px) rotate(45deg);
+  }
+
+  #app.editing .phone-workspace-heading {
+    display: block;
+    margin: 14px 4px;
+  }
+  .phone-workspace-heading h1 {
+    margin: 0;
+    font-size: 22px;
+    line-height: 1.2;
+  }
+  .phone-workspace-heading p {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  #app.editing #editor-tools,
+  #app.editing article,
+  #app.editing .library {
+    display: none;
+  }
+  #app.editing[data-phone-view="rules"] #editor-tools,
+  #app.editing[data-phone-view="preview"] article,
+  #app.building[data-phone-view="sample"] article,
+  #app.building[data-phone-view="guide"] article,
+  #app.building[data-phone-view="library"] .library:not([hidden]) {
+    display: block;
+  }
+  #app.building[data-phone-view="guide"] .sample-frame,
+  #app.building[data-phone-view="sample"] .guide-frame {
+    display: none;
+  }
+  #app.editing #editor-tools,
+  #app.editing .library {
+    position: static;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    padding: 0 4px;
+  }
+  #app.editing #phone-workspace-nav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .phone-workspace-views {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    gap: 2px;
+  }
+  .phone-workspace-views button {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 2px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .phone-workspace-views button[aria-pressed="true"] {
+    background: var(--wash);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  #app:not(.building) .phone-workspace-views button:not([data-phone-view="rules"]):not([data-phone-view="preview"]),
+  #app.building .phone-workspace-views button[data-phone-view="preview"],
+  #app.building #builder-btn {
+    display: none;
+  }
+  .rules-editor {
+    height: clamp(160px, calc(100dvh - var(--phone-keyboard, 0px) - 340px), 500px);
+    resize: none;
+  }
+  #rules-input,
+  .rules-view {
+    font-size: 16px;
+  }
+  #phone-library-result:not(:empty) {
+    display: block;
+    margin: 6px 2px 0;
+    color: var(--focus);
+  }
+  .rule-hint {
+    height: auto;
+    min-height: 20px;
+  }
+  .rule-hint button {
+    min-height: 44px;
+  }
+  .rules-actions button,
+  .builder-btn,
+  .guide-copy,
+  .library button,
+  .library-save input {
+    min-height: 44px;
+  }
+  .library-save input,
+  .guide-sheet {
+    font-size: 16px;
+  }
+  .library-head button {
+    min-width: 44px;
+    font-size: 24px;
+  }
+  .library-item {
+    font-size: 16px;
+  }
+  .guide-sheet pre {
+    padding-right: 10px;
+    overflow-wrap: anywhere;
+  }
+  .guide-copy {
+    position: static;
+    display: block;
+    margin-left: auto;
+    font-size: 14px;
+  }
+  .error-bar {
+    top: max(8px, env(safe-area-inset-top));
+    bottom: auto;
   }
 }

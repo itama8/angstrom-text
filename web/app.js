@@ -2,6 +2,7 @@ import init, * as wasm from "./pkg/angstrom_wasm.js";
 
 const $ = (selector) => document.querySelector(selector);
 const encoder = new TextEncoder();
+const phoneLayout = window.matchMedia("screen and (max-width: 720px)");
 
 let doc = null;
 let templateInfo = null;
@@ -130,7 +131,10 @@ function styleRuleCss(className, style) {
     if (key === "next" || key === "marker") continue;
     css += `${key}: ${value};`;
   }
-  css += `--hang: ${hang};}\n`;
+  css += `--hang: ${hang};--template-font-size: ${style.resolved["font-size"] ?? "17px"};}\n`;
+  if (style.resolved["text-align"] === "justify") {
+    css += `@media screen and (max-width: 720px) { .sheet .${className} { text-align: left; } }\n`;
+  }
   return css;
 }
 
@@ -151,7 +155,7 @@ function tableCss(table) {
   const fill = table["header-fill"] === "none" ? "transparent" : table["header-fill"];
   return `.report-table { width: ${table.width === "auto" ? "auto" : "100%"}; table-layout: ${table.width === "auto" ? "auto" : "fixed"}; border-top: ${ruleBorder(table["rule-top"])}; border-bottom: ${ruleBorder(table["rule-bottom"])}; }
 .report-table td { padding: ${table["cell-padding-y"]} ${table["cell-padding-x"]}; border-bottom: ${ruleBorder(table["rule-rows"])}; }
-.report-table .cell-edit { ${cell} }
+.report-table .cell-edit { ${cell} --table-font-size: ${table["font-size"] ?? "var(--template-font-size)"}; }
 .report-table tr.header-row td { background: ${fill}; font-weight: ${table["header-font-weight"]};${table["header-color"] ? ` color: ${table["header-color"]};` : ""} }
 .report-table tr.header-row .cell-edit { font-weight: ${table["header-font-weight"]};${table["header-color"] ? ` color: ${table["header-color"]};` : ""} }
 .report-table tr.header-last td { border-bottom: ${ruleBorder(table["rule-header"])}; }
@@ -231,8 +235,18 @@ function activeParaRole() {
 
 function updateActiveStyle() {
   const role = activeParaRole();
-  for (const button of document.querySelectorAll("#styles button")) {
-    button.setAttribute("aria-pressed", String(button.dataset.role === role));
+  const list = $("#styles");
+  let active;
+  for (const button of list.querySelectorAll("button")) {
+    const on = button.dataset.role === role;
+    button.setAttribute("aria-pressed", String(on));
+    if (on) active = button;
+  }
+  if (active && phoneLayout.matches && list.clientWidth > 0) {
+    const left = active.offsetLeft - list.scrollLeft;
+    const right = left + active.offsetWidth;
+    if (left < 0) list.scrollLeft += left - 2;
+    else if (right > list.clientWidth) list.scrollLeft += right - list.clientWidth + 2;
   }
 }
 
@@ -340,6 +354,7 @@ function renderStyleButtons() {
     container.appendChild(button);
   });
   for (const dot of keep) container.appendChild(dot);
+  updateActiveStyle();
   placeStyleDot();
 }
 
@@ -719,6 +734,7 @@ function buildTableElement(block, editable, piece = null) {
   const table = document.createElement("table");
   table.className = "report-table";
   table.dataset.id = block.id;
+  table.style.setProperty("--table-columns", block.rows[0]?.length ?? 1);
   const headerRows = headerRowCount(block);
   // A column whose body cells are mostly numbers is a numeric column: its
   // header aligns with its figures (and takes the tabular style).
@@ -1089,6 +1105,7 @@ function renderSheets(state) {
     restoreSelection(snapshot);
   }
   updatePageLabel();
+  syncReportPreview();
 }
 
 /**
@@ -1826,7 +1843,7 @@ function selectedPlainText(selection) {
 }
 
 function handleCopy(event, cut) {
-  if (closestCell(event.target)) return;
+  if (rulesOpen || closestCell(event.target)) return;
   flushNativeEdits();
   const selection = getModelSelection();
   if (!selection || selection.collapsed) return;
@@ -1841,7 +1858,7 @@ function handleCopy(event, cut) {
 }
 
 function handlePaste(event) {
-  if (event.target?.tagName === "TEXTAREA") return;
+  if (rulesOpen || event.target?.matches("textarea, input")) return;
   const html = event.clipboardData?.getData("text/html") || "";
   const text = event.clipboardData?.getData("text/plain") || "";
   const inCell = closestCell(event.target);
@@ -2168,7 +2185,13 @@ function scheduleSelectionBar() {
 
 function updateSelectionBar() {
   const bar = $("#selection-bar");
-  if (rulesOpen || pointerSelecting) return hideSelectionBar();
+  if (rulesOpen || pointerSelecting || (phoneLayout.matches && !$("#template-menu").hidden)) {
+    return hideSelectionBar();
+  }
+  const viewportTop = phoneLayout.matches ? window.visualViewport?.offsetTop ?? 0 : 0;
+  const viewportBottom = phoneLayout.matches
+    ? Math.min($("#editor-tools").getBoundingClientRect().top, viewportTop + (window.visualViewport?.height ?? window.innerHeight))
+    : window.innerHeight;
   const range = markRange();
   // At a blank caret the bar shows only while formatting waits for the next text.
   const caret = !range && pendingMarks ? getModelSelection() : null;
@@ -2181,7 +2204,7 @@ function updateSelectionBar() {
   barSuppressedFor = null;
   const domRange = window.getSelection().getRangeAt(0);
   const rects = [...domRange.getClientRects()].filter(
-    (rect) => (waiting ? rect.height > 0 : rect.width > 0) && rect.bottom > 0 && rect.top < window.innerHeight,
+    (rect) => (waiting ? rect.height > 0 : rect.width > 0) && rect.bottom > viewportTop && rect.top < viewportBottom,
   );
   if (!rects.length && waiting) {
     const box = paraElement(pendingMarks.point.id)?.getBoundingClientRect();
@@ -2203,8 +2226,18 @@ function updateSelectionBar() {
   const height = bar.offsetHeight;
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   let y = coarse ? bottom + 12 : top - height - 8;
-  if (y < 8) y = Math.min(bottom + 8, window.innerHeight - height - 8);
-  if (y + height > window.innerHeight - 8) y = Math.max(8, top - height - 8);
+  if (phoneLayout.matches) {
+    const above = top - height - 8;
+    const below = bottom + 12;
+    if (y < viewportTop + 8 || y + height > viewportBottom - 8) {
+      if (above >= viewportTop + 8) y = above;
+      else if (below + height <= viewportBottom - 8) y = below;
+      else return hideSelectionBar();
+    }
+  } else {
+    if (y < 8) y = Math.min(bottom + 8, window.innerHeight - height - 8);
+    if (y + height > window.innerHeight - 8) y = Math.max(8, top - height - 8);
+  }
   const x = Math.max(8, Math.min(window.innerWidth - width - 8, (left + right) / 2 - width / 2));
   bar.style.left = `${Math.round(x)}px`;
   bar.style.top = `${Math.round(y)}px`;
@@ -2408,7 +2441,7 @@ function reportRules(look, problems) {
     const anchor = view.querySelector(".rule-anchor");
     const top = anchor ? anchor.offsetTop - view.scrollTop : -1;
     const inSight = anchor && top >= 0 && top < view.clientHeight - 8;
-    if (!inSight || !rulesFocused) message = `Line ${line}. ${first.message}`;
+    if (phoneLayout.matches || !inSight || !rulesFocused) message = `Line ${line}. ${first.message}`;
   }
   if (box.textContent !== message) box.textContent = message;
   const ready = look.problems.length === 0;
@@ -2544,21 +2577,32 @@ function toggleRules(force) {
   const open = force ?? !rulesOpen;
   if (open === rulesOpen) return;
   flushNativeEdits();
+  if (open) {
+    toggleTemplateMenu(false);
+    if (phoneLayout.matches) phoneReportScroll = window.scrollY;
+  }
   rulesOpen = open;
   $("#rules-panel").hidden = !rulesOpen;
   $("#app").classList.toggle("editing", rulesOpen);
   $("#rules-btn").setAttribute("aria-expanded", String(rulesOpen));
   hideSelectionBar();
   if (rulesOpen) {
-    sheetsRoot().inert = true;
+    syncReportPreview();
     clearStylePreview();
     const input = rulesInput();
     input.value = doc.template;
     previewTemplate = null;
     lastPreviewSource = null;
     rulesLookText = null;
-    input.focus({ preventScroll: true });
-    rulesFocused = true;
+    $("#phone-library-result").textContent = "";
+    setPhoneView("rules");
+    if (phoneLayout.matches) {
+      document.activeElement?.blur();
+      $("#phone-workspace-back").focus({ preventScroll: true });
+    } else {
+      input.focus({ preventScroll: true });
+      rulesFocused = true;
+    }
     const role = activeParaRole() ?? "Body";
     const offset = ruleOffset(input.value, role);
     input.setSelectionRange(offset, offset);
@@ -2569,16 +2613,21 @@ function toggleRules(force) {
     renderRulesView();
   } else {
     closeBuilder({ focus: false });
-    sheetsRoot().inert = false;
+    syncReportPreview();
     previewTemplate = null;
     $("#rules-hint").replaceChildren();
     $("#rules-diagnostics").textContent = "";
     refreshTemplate();
-    if (activeParaId) {
+    if (!phoneLayout.matches && activeParaId) {
       const block = findTopParagraph(activeParaId);
       if (block) setCaret({ id: activeParaId, offset: block.text.length });
     }
     render();
+    if (phoneLayout.matches) {
+      window.scrollTo({ top: phoneReportScroll });
+      const returnTo = $("#app").classList.contains("phone-tools-open") ? "#rules-btn" : "#phone-drawer-toggle";
+      $(returnTo).focus({ preventScroll: true });
+    }
   }
   requestAnimationFrame(fitScale);
 }
@@ -2613,7 +2662,8 @@ function bindRules() {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      if (building) closeBuilder();
+      if (phoneLayout.matches) phoneWorkspaceBack();
+      else if (building) closeBuilder();
       else toggleRules(false);
     } else if (event.key === "Enter" && mod) {
       event.preventDefault();
@@ -2930,6 +2980,7 @@ function renderLibrary() {
   list.replaceChildren();
   $("#library-back").hidden = !libraryTemplate;
   $("#library-title").textContent = libraryTemplate ? libraryTemplate.label : "Templates";
+  updatePhoneBackLabel();
   if (!libraryTemplate) {
     const entries = [
       ...BUILT_IN_TEMPLATES.map((t) => ({ ...t, kind: "starter" })),
@@ -2992,20 +3043,25 @@ async function openLibraryTemplate(entry) {
     showError(String(err));
     return;
   }
+  if (!building) return;
   const blocks = JSON.parse(callWasm(() => wasm.rules_blocks(source)));
   libraryTemplate = { label: entry.label, source, blocks };
   renderLibrary();
+  if (phoneLayout.matches) window.scrollTo({ top: 0 });
   $("#library-list button")?.focus({ preventScroll: true });
 }
 
 function libraryBack() {
   libraryTemplate = null;
   renderLibrary();
+  if (phoneLayout.matches) window.scrollTo({ top: 0 });
   $("#library-list button")?.focus({ preventScroll: true });
 }
 
 /** Copy one rule into the template being edited; a rule of that name is replaced. */
 function copyRuleIn(original, button) {
+  // Reveal the textarea before editing so native undo still records the copy.
+  if (phoneLayout.matches) setPhoneView("rules");
   const input = rulesInput();
   const current = input.value;
   const mine = JSON.parse(callWasm(() => wasm.rules_blocks(current)));
@@ -3030,7 +3086,11 @@ function copyRuleIn(original, button) {
     libraryStatus(`Added ${block.name}`);
   }
   rulesPreview();
-  button.focus({ preventScroll: true });
+  if (phoneLayout.matches) {
+    const status = $("#phone-library-result");
+    status.textContent = existing ? `Replaced ${block.name} from the library.` : `Added ${block.name} from the library.`;
+    $("#phone-workspace-nav button[data-phone-view='rules']").focus({ preventScroll: true });
+  } else button.focus({ preventScroll: true });
 }
 
 function saveLibraryTemplate(event) {
@@ -3063,6 +3123,7 @@ function openBuilder() {
   buildGuide();
   fillPlayground();
   renderLibrary();
+  setPhoneView("sample", { focus: true });
   sizePlayground();
   window.scrollTo({ top: 0 });
 }
@@ -3076,7 +3137,10 @@ function closeBuilder({ focus = true } = {}) {
   $("#playground").hidden = true;
   $("#library").hidden = true;
   requestAnimationFrame(fitScale);
-  if (focus && rulesOpen) rulesInput().focus({ preventScroll: true });
+  if (focus && rulesOpen) {
+    if (phoneLayout.matches) setPhoneView("rules", { focus: true });
+    else rulesInput().focus({ preventScroll: true });
+  }
 }
 
 function bindBuilder() {
@@ -3167,7 +3231,7 @@ function renderTemplateMenu() {
     item.addEventListener("click", async () => {
       await swapTemplateSource(entry.source);
       renderTemplateMenu();
-      item.focus({ preventScroll: true });
+      if (!menu.hidden) menu.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
     });
     menu.appendChild(item);
   }
@@ -3179,6 +3243,10 @@ function toggleTemplateMenu(force) {
   if (open) renderTemplateMenu();
   menu.hidden = !open;
   $("#template-btn").setAttribute("aria-expanded", String(open));
+  $("#phone-templates").setAttribute("aria-expanded", String(open));
+  $("#phone-template-header").hidden = !open;
+  $("#app").classList.toggle("phone-templates-open", open);
+  scheduleSelectionBar();
   if (open) {
     const target = menu.querySelector('[aria-checked="true"]') ?? menu.querySelector("button");
     target?.focus({ preventScroll: true });
@@ -3206,7 +3274,7 @@ function bindTemplatePanel() {
       event.preventDefault();
       event.stopPropagation();
       toggleTemplateMenu(false);
-      $("#template-btn").focus({ preventScroll: true });
+      $(phoneLayout.matches ? "#phone-templates" : "#template-btn").focus({ preventScroll: true });
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
@@ -3215,7 +3283,7 @@ function bindTemplatePanel() {
   });
   document.addEventListener("pointerdown", (event) => {
     if ($("#template-menu").hidden) return;
-    if (!$("#template-panel").contains(event.target)) toggleTemplateMenu(false);
+    if (!event.target.closest("#template-panel, #phone-templates")) toggleTemplateMenu(false);
   });
   loadKnownTemplates();
 }
@@ -3451,6 +3519,105 @@ function crossPageArrow(event) {
 // Bindings
 // ---------------------------------------------------------------------------
 
+// Phone-only navigation shares the report, rules input and template actions
+// with desktop. Changing views never reinitializes the draft.
+let phoneReportScroll = 0;
+const phoneViewHelp = {
+  rules: "Edit paragraph and page rules. Apply to keep your changes.",
+  preview: "Read the report with your draft rules. Nothing is applied yet.",
+  sample: "Try your styles on sample text. Edits here don’t change the report.",
+  guide: "See what each rule does and copy an example to try.",
+  library: "Browse templates, copy individual rules, or save your draft as a template.",
+};
+
+function syncReportPreview() {
+  const root = sheetsRoot();
+  const readOnly = rulesOpen && phoneLayout.matches;
+  root.inert = rulesOpen && !readOnly;
+  if (root.contentEditable !== String(!readOnly)) root.contentEditable = String(!readOnly);
+  if (readOnly) root.setAttribute("aria-readonly", "true");
+  else root.removeAttribute("aria-readonly");
+  const editable = String(!readOnly);
+  for (const cell of root.querySelectorAll(`.cell-edit[contenteditable="${!readOnly ? "false" : "true"}"]`)) {
+    cell.contentEditable = editable;
+  }
+}
+
+function setPhoneDrawer(open, { focus = false } = {}) {
+  const toggle = $("#phone-drawer-toggle");
+  $("#app").classList.toggle("phone-tools-open", open);
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.setAttribute("aria-label", open ? "Collapse tools" : "More tools");
+  if (focus) toggle.focus({ preventScroll: true });
+  scheduleSelectionBar();
+}
+
+function setPhoneView(view, { focus = false } = {}) {
+  $("#app").dataset.phoneView = view;
+  $("#phone-workspace-title").textContent = building ? "Template builder" : "Typesetting";
+  $("#phone-workspace-help").textContent = phoneViewHelp[view];
+  updatePhoneBackLabel();
+  for (const button of $("#phone-workspace-nav").querySelectorAll("[data-phone-view]")) {
+    const active = button.dataset.phoneView === view;
+    button.setAttribute("aria-pressed", String(active));
+    if (active && focus && phoneLayout.matches) button.focus({ preventScroll: true });
+  }
+  if (phoneLayout.matches) window.scrollTo({ top: 0 });
+  if (view === "rules") scheduleRulesView();
+}
+
+function phoneLibraryDetailOpen() {
+  return building && $("#app").dataset.phoneView === "library" && Boolean(libraryTemplate);
+}
+
+function updatePhoneBackLabel() {
+  const label = phoneLibraryDetailOpen() ? "Back to template library"
+    : building ? "Back to typesetting" : "Back to editor tools";
+  $("#phone-workspace-back").setAttribute("aria-label", label);
+}
+
+function phoneWorkspaceBack() {
+  if (phoneLibraryDetailOpen()) libraryBack();
+  else if (building) closeBuilder();
+  else toggleRules(false);
+}
+
+function bindPhoneLayout() {
+  const drawer = $("#phone-drawer-toggle");
+  drawer.addEventListener("mousedown", (event) => event.preventDefault());
+  drawer.addEventListener("click", () => setPhoneDrawer(drawer.getAttribute("aria-expanded") !== "true"));
+  $("#phone-templates").addEventListener("click", () => toggleTemplateMenu(true));
+  $("#phone-template-back").addEventListener("click", () => {
+    toggleTemplateMenu(false);
+    $("#phone-templates").focus({ preventScroll: true });
+  });
+  $("#phone-workspace-back").addEventListener("click", phoneWorkspaceBack);
+  $("#phone-workspace-nav").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-phone-view]");
+    if (button) setPhoneView(button.dataset.phoneView, { focus: true });
+  });
+  const syncViewport = () => {
+    const viewport = window.visualViewport;
+    const editingField = document.activeElement?.matches("input, textarea, [contenteditable='true']");
+    const inset = phoneLayout.matches && editingField && viewport?.scale === 1
+      ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+      : 0;
+    const keyboard = inset > 90;
+    document.documentElement.classList.toggle("phone-keyboard-open", keyboard);
+    document.documentElement.style.setProperty("--phone-keyboard", `${keyboard ? inset : 0}px`);
+    scheduleSelectionBar();
+  };
+  window.visualViewport?.addEventListener("resize", syncViewport);
+  window.visualViewport?.addEventListener("scroll", syncViewport);
+  document.addEventListener("focusin", syncViewport);
+  document.addEventListener("focusout", () => requestAnimationFrame(syncViewport));
+  phoneLayout.addEventListener("change", () => {
+    syncViewport();
+    syncReportPreview();
+    updateActiveStyle();
+  });
+}
+
 // Phone share popover: the server exposes the LAN URL and a QR SVG; the button
 // stays hidden when there is no LAN address (or no server at all).
 function bindShare() {
@@ -3554,6 +3721,7 @@ function bindControls() {
   bindStyleDrag();
   bindBuilder();
   bindTemplatePanel();
+  bindPhoneLayout();
 
   const root = sheetsRoot();
   root.addEventListener("beforeinput", handleBeforeInput);
@@ -3638,10 +3806,10 @@ function bindControls() {
   });
   window.addEventListener("blur", () => peek(false));
   document.addEventListener("keydown", (event) => {
-    const inTextarea = event.target?.tagName === "TEXTAREA";
+    const inLocalInput = Boolean(event.target?.closest?.("textarea, input, #playground-sheet"));
     const mod = event.ctrlKey || event.metaKey;
     if (event.key === "Alt") peek(true);
-    if (event.altKey && !mod && !inTextarea && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+    if (event.altKey && !mod && !inLocalInput && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
       stepStyle(event.key === "ArrowUp" ? -1 : 1);
       return;
@@ -3650,6 +3818,13 @@ function bindControls() {
       if (!$("#template-menu").hidden) {
         event.preventDefault();
         toggleTemplateMenu(false);
+        if (phoneLayout.matches) $("#phone-templates").focus({ preventScroll: true });
+        return;
+      }
+      if (phoneLayout.matches && (rulesOpen || $("#app").classList.contains("phone-tools-open"))) {
+        event.preventDefault();
+        if (rulesOpen) phoneWorkspaceBack();
+        else setPhoneDrawer(false, { focus: true });
         return;
       }
       if (rulesOpen) {
@@ -3665,14 +3840,14 @@ function bindControls() {
       clearStylePreview();
       return;
     }
-    if (event.altKey && /^[1-9]$/.test(event.key) && !inTextarea) {
+    if (event.altKey && /^[1-9]$/.test(event.key) && !inLocalInput) {
       event.preventDefault();
       const style = templateInfo.styles[Number(event.key) - 1];
       if (style) applyStyle(style.name);
-    } else if (event.altKey && event.key.toLowerCase() === "p" && !inTextarea) {
+    } else if (event.altKey && event.key.toLowerCase() === "p" && !inLocalInput) {
       event.preventDefault();
       cyclePage();
-    } else if (mod && !event.altKey && !inTextarea && ["b", "i", "u"].includes(event.key.toLowerCase())) {
+    } else if (mod && !event.altKey && !inLocalInput && ["b", "i", "u"].includes(event.key.toLowerCase())) {
       event.preventDefault();
       const key = event.key.toLowerCase();
       toggleMark(key === "b" ? "bold" : key === "i" ? "italic" : "underline");
@@ -3680,17 +3855,18 @@ function bindControls() {
       event.preventDefault();
       flushNativeEdits();
       saveNow();
-    } else if (mod && event.key.toLowerCase() === "z" && !inTextarea) {
+    } else if (mod && event.key.toLowerCase() === "z" && !inLocalInput) {
       event.preventDefault();
       if (event.shiftKey) redo();
       else undo();
-    } else if (mod && event.key.toLowerCase() === "y" && !inTextarea) {
+    } else if (mod && event.key.toLowerCase() === "y" && !inLocalInput) {
       event.preventDefault();
       redo();
     }
   });
 
   window.addEventListener("resize", fitScale);
+  phoneLayout.addEventListener("change", () => requestAnimationFrame(sizePlayground));
   window.addEventListener("beforeprint", () => {
     flushNativeEdits();
     hideSelectionBar();

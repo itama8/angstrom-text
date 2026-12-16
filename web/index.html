@@ -2,22 +2,41 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Angstrom Text</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <main id="app">
-      <aside aria-label="Styles and typesetting">
+      <header class="phone-only phone-workspace-heading">
+        <h1 id="phone-workspace-title">Typesetting</h1>
+        <p id="phone-workspace-help"></p>
+      </header>
+      <aside id="editor-tools" aria-label="Styles and typesetting">
         <div id="styles" class="styles" aria-label="Paragraph styles"></div>
         <div class="peek-hint" aria-hidden="true"><kbd>Alt ↑ ↓</kbd> step style</div>
-        <div class="aside-tools">
-          <button id="rules-btn" aria-expanded="false">Typesetting</button>
-          <div class="tool-row">
-            <button id="page-btn" title="Change the kind of page from this page on (Alt+P)">Page <span id="page-kind" class="page-kind">Standard</span> <kbd>Alt P</kbd></button>
-            <button id="print-btn" title="Print / Save PDF (Ctrl+P)">Print</button>
-            <button id="docx-btn" type="button">Download DOCX</button>
+        <button id="phone-drawer-toggle" class="phone-only" type="button" aria-label="More tools" aria-expanded="false" aria-controls="editor-actions">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+        </button>
+        <div id="editor-actions">
+          <div class="aside-tools">
+            <button id="rules-btn" aria-expanded="false">Typesetting</button>
+            <div class="tool-row">
+              <button id="page-btn" title="Change the kind of page from this page on (Alt+P)">Page <span id="page-kind" class="page-kind">Standard</span> <kbd>Alt P</kbd></button>
+              <button id="print-btn" title="Print / Save PDF (Ctrl+P)">Print</button>
+              <button id="docx-btn" type="button">Download DOCX</button>
+              <button id="phone-templates" class="phone-only" type="button" aria-expanded="false" aria-controls="template-menu">Templates</button>
+            </div>
           </div>
+          <footer>
+            <span id="telemetry"></span>
+            <span id="save-status" role="status"></span>
+            <div id="docx-status" role="status"></div>
+            <details id="docx-notes" hidden>
+              <summary>DOCX layout notes</summary>
+              <ul></ul>
+            </details>
+          </footer>
         </div>
         <section id="rules-panel" class="rules-panel" hidden>
           <div class="rules-editor">
@@ -33,6 +52,7 @@
           </div>
           <div id="rules-hint" class="rule-hint" aria-live="polite"></div>
           <div id="rules-diagnostics" class="diagnostics" role="alert"></div>
+          <p id="phone-library-result" class="phone-only" role="status"></p>
           <div class="rules-actions">
             <button id="rules-apply" class="primary">Apply</button>
             <button id="rules-cancel">Cancel</button>
@@ -42,15 +62,6 @@
             Template builder
           </button>
         </section>
-        <footer>
-          <span id="telemetry"></span>
-          <span id="save-status" role="status"></span>
-          <div id="docx-status" role="status"></div>
-          <details id="docx-notes" hidden>
-            <summary>DOCX layout notes</summary>
-            <ul></ul>
-          </details>
-        </footer>
       </aside>
       <article aria-label="Report">
         <div
@@ -63,7 +74,7 @@
           aria-label="Report text"
         ></div>
         <div id="playground" class="playground sheets" hidden>
-          <div class="sheet-frame playground-frame">
+          <div class="sheet-frame playground-frame sample-frame">
             <div
               id="playground-sheet"
               class="sheet playground-sheet"
@@ -74,7 +85,7 @@
               aria-label="Template playground"
             ></div>
           </div>
-          <div class="sheet-frame playground-frame">
+          <div class="sheet-frame playground-frame guide-frame">
             <div id="guide-sheet" class="sheet guide-sheet" aria-label="How typesetting works"></div>
           </div>
         </div>
@@ -83,11 +94,15 @@
         <button id="template-btn" type="button" aria-expanded="false" aria-haspopup="menu">
           <span>Template</span><span id="template-active" class="template-active"></span>
         </button>
+        <div id="phone-template-header" class="phone-only phone-panel-head" hidden>
+          <button id="phone-template-back" type="button" class="phone-back" aria-label="Back to tools"></button>
+          <strong>Choose a template</strong>
+        </div>
         <div id="template-menu" class="template-menu" role="menu" aria-label="Choose a template" hidden></div>
       </aside>
       <aside id="library" class="library" aria-label="Other templates" hidden>
         <div class="library-head">
-          <button id="library-back" type="button" aria-label="Back to templates" hidden>‹</button>
+          <button id="library-back" type="button" aria-label="Back to templates" class="phone-library-back" hidden>‹</button>
           <span id="library-title">Templates</span>
         </div>
         <div id="library-list" class="library-list"></div>
@@ -97,6 +112,16 @@
           <button type="submit">Save</button>
         </form>
       </aside>
+      <nav id="phone-workspace-nav" class="phone-only" aria-label="Workspace views">
+        <button id="phone-workspace-back" type="button" class="phone-back" aria-label="Back to editor tools"></button>
+        <div class="phone-workspace-views" role="group" aria-label="View">
+          <button type="button" data-phone-view="rules" aria-pressed="true">Rules</button>
+          <button type="button" data-phone-view="preview" aria-pressed="false">Preview</button>
+          <button type="button" data-phone-view="sample" aria-pressed="false">Sample</button>
+          <button type="button" data-phone-view="guide" aria-pressed="false">Guide</button>
+          <button type="button" data-phone-view="library" aria-pressed="false">Library</button>
+        </div>
+      </nav>
     </main>
     <div id="share" class="share">
       <button
