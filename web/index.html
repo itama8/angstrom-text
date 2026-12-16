@@ -11,10 +11,11 @@
       <aside aria-label="Styles and typesetting">
         <div class="brand">Angstrom <span>Text</span></div>
         <div id="styles" class="styles" aria-label="Paragraph styles"></div>
+        <div class="peek-hint" aria-hidden="true"><kbd>Alt ↑ ↓</kbd> step style</div>
         <div class="aside-tools">
           <button id="rules-btn" aria-expanded="false">Typesetting</button>
           <div class="tool-row">
-            <button id="page-btn" title="Cycle named page (Alt+P)">Page <kbd>Alt P</kbd></button>
+            <button id="page-btn" title="Change the kind of page from this page on (Alt+P)">Page <span id="page-kind" class="page-kind">Standard</span> <kbd>Alt P</kbd></button>
             <button id="print-btn" title="Print / Save PDF (Ctrl+P)">Print</button>
           </div>
           <select id="template-select" title="Swap template" aria-label="Swap template">
@@ -27,18 +28,25 @@
           </select>
         </div>
         <section id="rules-panel" class="rules-panel" hidden>
-          <p class="rules-help">
+          <p class="rules-help" id="rules-help">
             One rule per paragraph style. <b>Body</b> supplies the defaults, <b>next</b>
-            picks the style after Enter, and <b>Page</b> sets the paper. Type a few
-            letters (<b>col</b>, <b>fs13</b>, <b>center</b>, <b>Heading2</b>) and press
-            <b>Tab</b> to complete; <b>Enter</b> tidies the line. Brackets and quotes
-            close themselves.
+            picks the style after Enter, and <b>Page</b> sets the paper. <b>Tab</b> takes
+            the grey suggestion, <b>Enter</b> finishes the line, and an empty line's
+            Enter leaves the rule. <b>Ctrl Enter</b> applies.
           </p>
           <div class="rules-editor">
-            <div id="rules-ghost" class="rules-ghost" aria-hidden="true" hidden></div>
-            <textarea id="rules-input" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Typesetting rules"></textarea>
+            <pre id="rules-view" class="rules-view" aria-hidden="true"></pre>
+            <textarea
+              id="rules-input"
+              spellcheck="false"
+              autocapitalize="off"
+              autocomplete="off"
+              wrap="soft"
+              aria-label="Typesetting rules"
+              aria-describedby="rules-help"
+            ></textarea>
           </div>
-          <div id="rules-suggestion" class="rules-suggestion" aria-live="polite" hidden></div>
+          <div id="rules-hint" class="rule-hint" aria-live="polite"></div>
           <div id="rules-diagnostics" class="diagnostics" role="alert"></div>
           <div class="rules-actions">
             <button id="rules-apply" class="primary">Apply</button>
@@ -67,8 +75,6 @@
       <button type="button" data-mark="bold" title="Bold (Ctrl+B)" aria-label="Bold"><b>B</b></button>
       <button type="button" data-mark="italic" title="Italic (Ctrl+I)" aria-label="Italic"><i>I</i></button>
       <button type="button" data-mark="underline" title="Underline (Ctrl+U)" aria-label="Underline"><u>U</u></button>
-      <span class="divider" aria-hidden="true"></span>
-      <button type="button" data-action="page" class="text" title="Cycle named page (Alt+P)">Page</button>
     </div>
     <div id="error-bar" class="error-bar" hidden></div>
     <script type="module" src="/app.js"></script>

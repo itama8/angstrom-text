@@ -7,14 +7,15 @@
 use std::collections::BTreeMap;
 
 use angstrom_engine::{
-    apply_grid, apply_template as engine_apply_template, assist_complete, assist_enter,
-    check_draft_all, insert_table as engine_insert_table, number_blocks, parse_grid_op_json,
-    read_table_clipboard, reflow, replace_range as engine_replace_range, resume,
-    set_cell as engine_set_cell, set_page as engine_set_page,
-    set_paragraph_text as engine_set_paragraph_text, split_paragraph as engine_split_paragraph,
-    style_block as engine_style_block, toggle_mark as engine_toggle_mark, write_table_clipboard,
-    Block, Document, EngineError, FlowSource, FlowState, MarkKind, MarkPoint, MeasuredBlock,
-    PageRule, PageSetup, Template, DEFAULT_TEMPLATE, DOCUMENT_VERSION,
+    apply_grid, apply_template as engine_apply_template, check_draft_all, check_rules,
+    complete_rule, insert_table as engine_insert_table, next_rule_value, number_blocks,
+    parse_grid_op_json, press_rule_key, read_table_clipboard, reflow,
+    replace_range as engine_replace_range, resume, set_cell as engine_set_cell,
+    set_page as engine_set_page, set_paragraph_text as engine_set_paragraph_text,
+    split_paragraph as engine_split_paragraph, style_block as engine_style_block, tidy_rules,
+    toggle_mark as engine_toggle_mark, write_table_clipboard, Block, Document, EngineError,
+    FlowSource, FlowState, MarkKind, MarkPoint, MeasuredBlock, PageRule, PageSetup, Template,
+    DEFAULT_TEMPLATE, DOCUMENT_VERSION,
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -479,16 +480,96 @@ pub fn check_draft(source: &str) -> Result<String, JsValue> {
     serde_json::to_string(&check_draft_all(source)).map_err(|err| js_error(err.to_string()))
 }
 
-/// Emmet-style Tab completion at a byte cursor position, as JSON.
-#[wasm_bindgen]
-pub fn assist_complete_at(source: &str, cursor: usize) -> Result<String, JsValue> {
-    serde_json::to_string(&assist_complete(source, cursor)).map_err(|err| js_error(err.to_string()))
+/// Byte offset of a UTF-16 position in `text` (clamped to a char boundary).
+fn byte_at(text: &str, utf16: usize) -> usize {
+    let mut units = 0usize;
+    for (index, ch) in text.char_indices() {
+        if units >= utf16 {
+            return index;
+        }
+        units += ch.len_utf16();
+    }
+    text.len()
 }
 
-/// Auto-format the current declaration line on Enter, as JSON or `null`.
+/// UTF-16 position of a byte offset in `text`.
+fn utf16_at(text: &str, byte: usize) -> usize {
+    text[..byte.min(text.len())].encode_utf16().count()
+}
+
+/// What a key does in the template editor, as JSON `{from,to,insert,anchor,head}`
+/// in UTF-16 positions, or `null` to let the text field handle it.
 #[wasm_bindgen]
-pub fn assist_enter_at(source: &str, cursor: usize) -> Result<String, JsValue> {
-    serde_json::to_string(&assist_enter(source, cursor)).map_err(|err| js_error(err.to_string()))
+pub fn rules_press(source: &str, from: usize, to: usize, key: &str) -> String {
+    match press_rule_key(source, byte_at(source, from), byte_at(source, to), key) {
+        Some(edit) => json!({
+            "from": utf16_at(source, edit.from),
+            "to": utf16_at(source, edit.to),
+            "insert": edit.insert,
+            "anchor": utf16_at(&apply_edit(source, edit.from, edit.to, &edit.insert), edit.anchor),
+            "head": utf16_at(&apply_edit(source, edit.from, edit.to, &edit.insert), edit.head),
+        })
+        .to_string(),
+        None => "null".to_string(),
+    }
+}
+
+fn apply_edit(source: &str, from: usize, to: usize, insert: &str) -> String {
+    format!("{}{}{}", &source[..from], insert, &source[to..])
+}
+
+/// What Tab would add at the caret, as JSON (UTF-16 positions) or `null`.
+#[wasm_bindgen]
+pub fn rules_complete(source: &str, pos: usize) -> String {
+    match complete_rule(source, byte_at(source, pos)) {
+        Some(offer) => {
+            let after = apply_edit(source, offer.from, offer.to, &offer.insert);
+            json!({
+                "from": utf16_at(source, offer.from),
+                "to": utf16_at(source, offer.to),
+                "insert": offer.insert,
+                "anchor": utf16_at(&after, offer.anchor),
+                "head": utf16_at(&after, offer.head),
+                "typed": offer.typed,
+                "options": offer.options,
+                "ghost": offer.ghost,
+                "swap": offer.swap,
+            })
+            .to_string()
+        }
+        None => "null".to_string(),
+    }
+}
+
+/// Problems, colour tokens, and name ranges of a draft template, as JSON with
+/// UTF-16 positions.
+#[wasm_bindgen]
+pub fn rules_check(source: &str) -> String {
+    let look = check_rules(source);
+    let at = |byte: usize| utf16_at(source, byte);
+    json!({
+        "problems": look.problems.iter().map(|p| json!({
+            "from": at(p.from), "to": at(p.to), "message": p.message, "link": p.link,
+        })).collect::<Vec<_>>(),
+        "tokens": look.tokens.iter().map(|t| json!([at(t.from), at(t.to), t.kind])).collect::<Vec<_>>(),
+        "names": look.names.iter().map(|[a, b]| json!([at(*a), at(*b)])).collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
+/// The template in its canonical form.
+#[wasm_bindgen]
+pub fn rules_tidy(source: &str) -> String {
+    tidy_rules(source)
+}
+
+/// The next value after `pos` to select with Tab, as `[anchor, head]` or `null`.
+#[wasm_bindgen]
+pub fn rules_next_value(source: &str, pos: usize) -> String {
+    match next_rule_value(source, byte_at(source, pos)) {
+        Some((from, to)) => json!([utf16_at(source, from), utf16_at(source, to)]).to_string(),
+        None => "null".to_string(),
+    }
 }
 
 #[cfg(test)]

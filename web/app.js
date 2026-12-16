@@ -210,8 +210,80 @@ function updateActiveStyle() {
   }
 }
 
+// When a paragraph's style changes, a ghost dot stays on the style it came
+// from. Leaving the paragraph sends the dot to the new style, where it fades.
+let styleTrail = null;
+let styleDot = null;
+
+function dotPlace(button) {
+  return { x: button.offsetLeft + 4, y: button.offsetTop + button.offsetHeight / 2 - 3 };
+}
+
+function styleButton(role) {
+  return $("#styles").querySelector(`button[data-role="${cssEscape(role)}"]`);
+}
+
+function placeStyleDot() {
+  const trail = styleTrail;
+  const button = trail && trail.role !== trail.origin ? styleButton(trail.origin) : null;
+  if (!button) {
+    styleDot?.remove();
+    styleDot = null;
+    return;
+  }
+  if (!styleDot) {
+    styleDot = document.createElement("span");
+    styleDot.className = "style-dot";
+    styleDot.setAttribute("aria-hidden", "true");
+  }
+  if (styleDot.parentElement !== $("#styles")) $("#styles").appendChild(styleDot);
+  const { x, y } = dotPlace(button);
+  styleDot.style.left = `${x}px`;
+  styleDot.style.top = `${y}px`;
+}
+
+function settleStyleTrail() {
+  const trail = styleTrail;
+  styleTrail = null;
+  const dot = styleDot;
+  styleDot = null;
+  if (!dot) return;
+  const target = trail ? styleButton(trail.role) : null;
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!target || still) {
+    dot.remove();
+    return;
+  }
+  const to = dotPlace(target);
+  const dx = to.x - parseFloat(dot.style.left);
+  const dy = to.y - parseFloat(dot.style.top);
+  dot.classList.add("travelling");
+  const motion = dot.animate(
+    [
+      { transform: "translate(0, 0)", opacity: 1 },
+      { transform: `translate(${dx}px, ${dy}px)`, opacity: 1, offset: 0.62 },
+      { transform: `translate(${dx}px, ${dy}px) scale(1.6)`, opacity: 0 },
+    ],
+    { duration: 560, easing: "cubic-bezier(0.3, 0.7, 0.2, 1)" },
+  );
+  motion.onfinish = () => dot.remove();
+}
+
+function noteStyleChange(ids, role) {
+  const sameIds =
+    styleTrail && styleTrail.ids.length === ids.length && styleTrail.ids.every((id, i) => id === ids[i]);
+  if (!sameIds) {
+    if (styleTrail) settleStyleTrail();
+    const origin = findTopParagraph(ids[0])?.role;
+    styleTrail = { ids, origin, role };
+  } else {
+    styleTrail.role = role;
+  }
+}
+
 function renderStyleButtons() {
   const container = $("#styles");
+  const keep = [...container.querySelectorAll(".style-dot.travelling")];
   container.innerHTML = "";
   templateInfo.styles.forEach((style, index) => {
     const button = document.createElement("button");
@@ -239,6 +311,8 @@ function renderStyleButtons() {
     });
     container.appendChild(button);
   });
+  for (const dot of keep) container.appendChild(dot);
+  placeStyleDot();
 }
 
 function refreshMarkers() {
@@ -781,6 +855,7 @@ function renderSheets(state) {
     pendingSelection = null;
     restoreSelection(snapshot);
   }
+  updatePageLabel();
 }
 
 function fitScale() {
@@ -1369,10 +1444,15 @@ function handleBeforeInput(event) {
     event.preventDefault();
     splitAtSelection(selection);
   } else if (type === "insertText" || type === "insertReplacementText") {
+    const data = normalizeInlineText(event.data ?? "");
+    if (pendingMarks && selection.collapsed && samePoint(pendingMarks.point, selection.from) && data) {
+      event.preventDefault();
+      insertWithPending(selection.from, data);
+      return;
+    }
     if (sameParagraph(selection) && !selection.tables.length) return native();
     event.preventDefault();
-    const data = event.data ?? event.dataTransfer?.getData("text/plain") ?? "";
-    replaceSelection(selection, data);
+    replaceSelection(selection, event.data ?? event.dataTransfer?.getData("text/plain") ?? "");
   } else if (type === "insertCompositionText") {
     native();
   } else if (BACKWARD_DELETES.has(type) || FORWARD_DELETES.has(type) || type === "deleteContent") {
@@ -1526,6 +1606,16 @@ function scheduleStylePreview(role) {
   }, 230);
 }
 
+/** Alt+Up / Alt+Down: step the paragraph through the template's styles. */
+function stepStyle(delta) {
+  const id = selectedTopParagraphIds()[0] ?? activeParaId;
+  const block = id ? findTopParagraph(id) : null;
+  if (!block) return;
+  const names = templateInfo.styles.map((style) => style.name);
+  const index = Math.max(0, names.indexOf(block.role));
+  applyStyle(names[(index + delta + names.length) % names.length]);
+}
+
 function applyStyle(role) {
   clearStylePreview();
   flushNativeEdits();
@@ -1541,39 +1631,48 @@ function applyStyle(role) {
       json = callWasm(() => wasm.style_block(json, id, role));
     }
     activeParaId = ids[0];
+    noteStyleChange(ids, role);
     applyResult(json, { selection: selectionSnapshot() });
   } catch (err) {
     showError(String(err));
   }
 }
 
+/** First block of the sheet holding the caret (or the active block). */
+function currentSheetStart() {
+  const selection = window.getSelection();
+  const node = selection?.rangeCount ? selection.getRangeAt(0).startContainer : null;
+  const element = node && (node.nodeType === 1 ? node : node.parentElement);
+  let sheet = element?.closest?.(".sheet");
+  if (!sheet || !sheetsRoot().contains(sheet)) {
+    const id = activeBlockId ?? activeParaId;
+    sheet = id ? sheetsRoot().querySelector(`[data-block="${cssEscape(id)}"]`)?.closest(".sheet") : null;
+  }
+  return sheet?.firstElementChild?.dataset.block ?? doc.blocks[0]?.id;
+}
+
+function currentPageName() {
+  return findBlock(currentSheetStart())?.page ?? null;
+}
+
+function updatePageLabel() {
+  const label = $("#page-kind");
+  if (label) label.textContent = currentPageName() ?? "Standard";
+}
+
+/** Change the kind of page from the current page to the end; earlier pages keep theirs. */
 function cyclePage() {
   flushNativeEdits();
-  const selection = getModelSelection();
-  let firstId;
-  let lastId;
-  if (selection && !selection.collapsed) {
-    firstId = selection.from.id;
-    lastId = selection.to.id;
-  } else {
-    const id = activeBlockId ?? activeParaId ?? doc.blocks[0]?.id;
-    if (!id) return;
-    firstId = id;
-    lastId = id;
-  }
+  const firstId = currentSheetStart();
+  const lastId = doc.blocks[doc.blocks.length - 1]?.id;
   const block = findBlock(firstId);
-  if (!block) return;
+  if (!block || !lastId) return;
   const names = [null, ...templateInfo.page.named.map((entry) => entry.name)];
   const current = block.page ?? null;
   const next = names[(names.indexOf(current) + 1) % names.length];
   try {
     const json = callWasm(() =>
-      wasm.set_page(
-        JSON.stringify(doc),
-        firstId,
-        lastId,
-        next === null ? undefined : next,
-      ),
+      wasm.set_page(JSON.stringify(doc), firstId, lastId, next === null ? undefined : next),
     );
     applyResult(json, { selection: selectionSnapshot() });
   } catch (err) {
@@ -1618,8 +1717,88 @@ function isMarkActive(kind, range) {
   );
 }
 
+// Formatting chosen at a blank caret applies to the next text typed there.
+let pendingMarks = null;
+const MARK_KINDS = ["bold", "italic", "underline"];
+
+function samePoint(a, b) {
+  return Boolean(a && b && a.id === b.id && a.offset === b.offset);
+}
+
+/** Mark kinds the next typed character would carry (marks extend at their end). */
+function marksAtCaret(point) {
+  const kinds = new Set();
+  for (const mark of doc.marks) {
+    if (comparePoints(mark.from, point) < 0 && comparePoints(mark.to, point) >= 0) kinds.add(mark.kind);
+  }
+  return kinds;
+}
+
+function caretKinds(point) {
+  if (pendingMarks && samePoint(pendingMarks.point, point)) return pendingMarks.kinds;
+  return marksAtCaret(point);
+}
+
+function togglePendingMark(kind, point) {
+  const base = marksAtCaret(point);
+  const kinds = new Set(caretKinds(point));
+  if (kinds.has(kind)) kinds.delete(kind);
+  else kinds.add(kind);
+  const same = kinds.size === base.size && [...kinds].every((k) => base.has(k));
+  pendingMarks = same ? null : { point, kinds };
+  scheduleSelectionBar();
+}
+
+/** Make `from..to` (one paragraph) carry exactly `kinds`. */
+function markRangeAs(json, from, to, kinds) {
+  for (const kind of MARK_KINDS) {
+    const next = JSON.parse(json);
+    const covered = next.marks.some(
+      (mark) =>
+        mark.kind === kind &&
+        coversInDoc(next, mark, from, to),
+    );
+    if (covered !== kinds.has(kind)) {
+      json = callWasm(() => wasm.toggle_mark(json, from.id, from.offset, to.id, to.offset, kind));
+    }
+  }
+  return json;
+}
+
+function coversInDoc(docObject, mark, from, to) {
+  const order = new Map();
+  let ordinal = 0;
+  for (const block of docObject.blocks) {
+    if (block.type === "paragraph") order.set(block.id, ordinal++);
+    else for (const row of block.rows) for (const cell of row) if (cell) for (const p of cell.paragraphs) order.set(p.id, ordinal++);
+  }
+  const cmp = (a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) || a.offset - b.offset;
+  return cmp(mark.from, from) <= 0 && cmp(mark.to, to) >= 0;
+}
+
+function insertWithPending(point, text) {
+  flushNativeEdits();
+  const kinds = pendingMarks.kinds;
+  pendingMarks = null;
+  try {
+    let json = callWasm(() =>
+      wasm.replace_range(JSON.stringify(doc), point.id, point.offset, point.id, point.offset, text),
+    );
+    const end = { id: point.id, offset: point.offset + text.length };
+    json = markRangeAs(json, point, end, kinds);
+    applyResult(json, { selection: { anchor: end, focus: end } });
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
 function toggleMark(kind) {
   flushNativeEdits();
+  const prose = getModelSelection();
+  if (prose && prose.collapsed && !prose.tables.length) {
+    togglePendingMark(kind, prose.from);
+    return;
+  }
   const cell = getCellSelection();
   if (cell) commitCell(cell.table, cell.row, cell.col, cell.element);
   const range = markRange();
@@ -1675,7 +1854,10 @@ function updateSelectionBar() {
   const bar = $("#selection-bar");
   if (rulesOpen || pointerSelecting) return hideSelectionBar();
   const range = markRange();
-  if (!range) {
+  // At a blank caret the bar shows only while formatting waits for the next text.
+  const caret = !range && pendingMarks ? getModelSelection() : null;
+  const waiting = caret && caret.collapsed && samePoint(caret.from, pendingMarks.point);
+  if (!range && !waiting) {
     barSuppressedFor = null;
     return hideSelectionBar();
   }
@@ -1683,17 +1865,23 @@ function updateSelectionBar() {
   barSuppressedFor = null;
   const domRange = window.getSelection().getRangeAt(0);
   const rects = [...domRange.getClientRects()].filter(
-    (rect) => rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight,
+    (rect) => (waiting ? rect.height > 0 : rect.width > 0) && rect.bottom > 0 && rect.top < window.innerHeight,
   );
+  if (!rects.length && waiting) {
+    const box = paraElement(pendingMarks.point.id)?.getBoundingClientRect();
+    if (box) rects.push(box);
+  }
   if (!rects.length) return hideSelectionBar();
   const left = Math.min(...rects.map((rect) => rect.left));
   const right = Math.max(...rects.map((rect) => rect.right));
   const top = Math.min(...rects.map((rect) => rect.top));
   const bottom = Math.max(...rects.map((rect) => rect.bottom));
   for (const button of bar.querySelectorAll("[data-mark]")) {
-    button.setAttribute("aria-pressed", String(isMarkActive(button.dataset.mark, range)));
+    const on = waiting
+      ? pendingMarks.kinds.has(button.dataset.mark)
+      : isMarkActive(button.dataset.mark, range);
+    button.setAttribute("aria-pressed", String(on));
   }
-  bar.querySelector("[data-action=page]").hidden = Boolean(range.cell);
   bar.hidden = false;
   const width = bar.offsetWidth;
   const height = bar.offsetHeight;
@@ -1715,7 +1903,6 @@ function bindSelectionBar() {
     if (!button) return;
     event.preventDefault();
     if (button.dataset.mark) toggleMark(button.dataset.mark);
-    else if (button.dataset.action === "page") cyclePage();
     scheduleSelectionBar();
   });
   const root = sheetsRoot();
@@ -1743,23 +1930,15 @@ function bindSelectionBar() {
 }
 
 // ---------------------------------------------------------------------------
-// Rules panel: live preview, diagnostics, and typesetting assist
 // ---------------------------------------------------------------------------
-
-function utf16ToByte(text, index) {
-  return encoder.encode(text.slice(0, index)).length;
-}
-
-function byteToUtf16(text, byteIndex) {
-  let bytes = 0;
-  let index = 0;
-  for (const ch of text) {
-    if (bytes >= byteIndex) break;
-    bytes += encoder.encode(ch).length;
-    index += ch.length;
-  }
-  return index;
-}
+// Typesetting panel
+//
+// A transparent textarea takes the keys and the caret; a view behind it shows
+// the same text with its parts told apart by weight, slant and tone, problems
+// underlined with their message beside the line, and what Tab would add as a
+// ghost at the caret. The engine (rules_press / rules_complete / rules_check)
+// decides what every key means; this code only connects it to the screen.
+// ---------------------------------------------------------------------------
 
 function ruleOffset(source, role) {
   const escaped = role.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -1768,240 +1947,279 @@ function ruleOffset(source, role) {
   return match.index + match[0].indexOf(role);
 }
 
-let currentAssist = null;
-const ASSIST_LABELS = {
-  declaration: "declaration",
-  property: "property",
-  value: "value",
-  fix: "fix",
-  block: "new rule",
-  page: "page rule",
-};
+let rulesLook = null;
+let rulesLookText = null;
+let rulesOffer = null;
+let rulesFocused = false;
+let rulesFrame = null;
 
-function compactSuggestion(text) {
-  return text.replace(/\n\s*\n/g, " … ").replace(/\n\s*/g, " ").trim();
+function rulesInput() {
+  return $("#rules-input");
 }
 
-/** Ask the engine for a completion at the textarea caret. */
-function computeAssist() {
-  const input = $("#rules-input");
-  if (input.selectionStart !== input.selectionEnd) return null;
-  const value = input.value;
-  const cursor = input.selectionStart;
-  let result = null;
+function lookAtRules() {
+  const text = rulesInput().value;
+  if (rulesLookText !== text) {
+    try {
+      rulesLook = JSON.parse(callWasm(() => wasm.rules_check(text)));
+    } catch (err) {
+      rulesLook = { problems: [], tokens: [], names: [] };
+      showError(String(err));
+    }
+    rulesLookText = text;
+  }
+  return rulesLook;
+}
+
+/** Problems wait until the caret leaves them; a link problem waits for a name being typed. */
+function shownProblems(look, head) {
+  if (!rulesFocused) return look.problems;
+  const naming = look.names.some(([from, to]) => head >= from && head <= to);
+  return look.problems.filter(
+    (problem) => !(head >= problem.from && head <= problem.to) && !(problem.link && naming),
+  );
+}
+
+function computeOffer() {
+  const input = rulesInput();
+  if (!rulesFocused || input.selectionStart !== input.selectionEnd) return null;
   try {
-    result = JSON.parse(callWasm(() => wasm.assist_complete_at(value, utf16ToByte(value, cursor))));
+    return JSON.parse(callWasm(() => wasm.rules_complete(input.value, input.selectionStart)));
   } catch {
     return null;
   }
-  if (!result?.replacement) return null;
-  return {
-    kind: result.kind,
-    from: byteToUtf16(value, result.replacement.from),
-    to: byteToUtf16(value, result.replacement.to),
-    text: result.replacement.text,
-    alternatives: result.alternatives ?? [],
-    value,
-    cursor,
+}
+
+function scheduleRulesView() {
+  if (rulesFrame !== null) return;
+  rulesFrame = requestAnimationFrame(() => {
+    rulesFrame = null;
+    renderRulesView();
+  });
+}
+
+function renderRulesView() {
+  if (!rulesOpen) return;
+  const input = rulesInput();
+  const view = $("#rules-view");
+  const text = input.value;
+  const look = lookAtRules();
+  const head = input.selectionEnd;
+  const problems = shownProblems(look, head);
+  rulesOffer = computeOffer();
+
+  // Per-character look: token kind and whether it is wrong.
+  const kinds = new Array(text.length).fill("");
+  for (const [from, to, kind] of look.tokens) {
+    for (let i = from; i < to; i += 1) kinds[i] = kind;
+  }
+  const bad = new Uint8Array(text.length);
+  for (const { from, to } of problems) for (let i = from; i < to; i += 1) bad[i] = 1;
+  // Widgets: the ghost at the caret, one message at the end of each line.
+  const widgets = new Map();
+  const addWidget = (at, html) => widgets.set(at, (widgets.get(at) ?? "") + html);
+  if (rulesOffer) {
+    const ghost = rulesOffer.ghost.replace(/\n/g, " ");
+    addWidget(head, `<span class="rule-ghost${rulesOffer.swap ? " swap" : ""}">${escapeHtml(ghost)}</span>`);
+  }
+  const lines = new Set();
+  for (const { to, message } of problems) {
+    const end = text.indexOf("\n", to) < 0 ? text.length : text.indexOf("\n", to);
+    if (lines.has(end)) continue;
+    lines.add(end);
+    addWidget(end, `<span class="rule-anchor"><span class="rule-message">${escapeHtml(message)}</span></span>`);
+  }
+
+  let html = "";
+  let run = "";
+  let runKey = null;
+  const flush = () => {
+    if (!run) return;
+    const [kind, wrong] = runKey.split("|");
+    const classes = [kind && `rule-${kind}`, wrong === "1" && "rule-bad"].filter(Boolean).join(" ");
+    html += classes ? `<span class="${classes}">${escapeHtml(run)}</span>` : escapeHtml(run);
+    run = "";
   };
+  for (let i = 0; i <= text.length; i += 1) {
+    if (widgets.has(i)) {
+      flush();
+      html += widgets.get(i);
+    }
+    if (i === text.length) break;
+    const key = `${kinds[i]}|${bad[i]}`;
+    if (key !== runKey) {
+      flush();
+      runKey = key;
+    }
+    run += text[i];
+  }
+  flush();
+  view.innerHTML = `${html}\n​`;
+  const scrollbar = input.offsetWidth - input.clientWidth;
+  view.style.paddingRight = `${12 + scrollbar}px`;
+  view.scrollTop = input.scrollTop;
+  reportRules(look, problems);
 }
 
-function ghostSuffix(assist) {
-  const typed = assist.value.slice(assist.from, assist.cursor);
-  const text = assist.text;
-  if (text.toLowerCase().startsWith(typed.toLowerCase())) return text.slice(typed.length);
-  const typedTrim = typed.trimStart();
-  const textTrim = text.trimStart();
-  if (typedTrim && textTrim.toLowerCase().startsWith(typedTrim.toLowerCase())) {
-    return textTrim.slice(typedTrim.length);
+/** The one quiet line under the box: what Tab would add, and a problem out of sight. */
+function reportRules(look, problems) {
+  const hint = $("#rules-hint");
+  hint.replaceChildren();
+  const offer = rulesOffer;
+  if (offer) {
+    const kbd = document.createElement("kbd");
+    kbd.textContent = "Tab";
+    hint.appendChild(kbd);
+    offer.options.slice(0, 6).forEach((option, index) => {
+      const swappable =
+        index === 0 || (offer.insert.includes(offer.options[0]) && !option.startsWith("new "));
+      const element = document.createElement(swappable ? "button" : "span");
+      element.textContent = option;
+      if (index === 0) element.className = "first";
+      if (swappable) {
+        element.type = "button";
+        element.dataset.index = String(index);
+      }
+      hint.appendChild(element);
+    });
   }
-  return `  → ${compactSuggestion(text)}`;
+  const box = $("#rules-diagnostics");
+  const view = $("#rules-view");
+  const [first] = problems;
+  let message = "";
+  if (first) {
+    const line = rulesInput().value.slice(0, first.to).split("\n").length;
+    const anchor = view.querySelector(".rule-anchor");
+    const top = anchor ? anchor.offsetTop - view.scrollTop : -1;
+    const inSight = anchor && top >= 0 && top < view.clientHeight - 8;
+    if (!inSight || !rulesFocused) message = `Line ${line}. ${first.message}`;
+  }
+  if (box.textContent !== message) box.textContent = message;
+  const ready = look.problems.length === 0;
+  $("#rules-apply").disabled = !ready;
 }
 
-function updateGhost() {
-  const input = $("#rules-input");
-  const ghost = $("#rules-ghost");
-  const assist = currentAssist;
-  const value = input.value;
-  const lineEnd = value.indexOf("\n", input.selectionStart);
-  const rest = value.slice(input.selectionStart, lineEnd < 0 ? value.length : lineEnd);
-  if (!rulesOpen || !assist || rest.trim() !== "" || document.activeElement !== input) {
-    ghost.hidden = true;
-    return;
-  }
-  let suffix = ghostSuffix(assist);
-  const newline = suffix.indexOf("\n");
-  if (newline >= 0) suffix = `${suffix.slice(0, newline)} …`;
-  if (!suffix) {
-    ghost.hidden = true;
-    return;
-  }
-  ghost.innerHTML = `${escapeHtml(value.slice(0, input.selectionStart))}<span class="ghost-text">${escapeHtml(suffix)}</span>`;
-  ghost.style.width = `${input.clientWidth}px`;
-  ghost.style.height = `${input.clientHeight}px`;
-  ghost.hidden = false;
-  ghost.scrollTop = input.scrollTop;
+function rulesSelect(anchor, head = anchor) {
+  const input = rulesInput();
+  const start = Math.min(anchor, head);
+  const end = Math.max(anchor, head);
+  input.setSelectionRange(start, end, head < anchor ? "backward" : "forward");
 }
 
-function updateRulesSuggestion() {
-  const box = $("#rules-suggestion");
-  if (!rulesOpen) {
-    box.hidden = true;
-    $("#rules-ghost").hidden = true;
-    currentAssist = null;
-    return;
-  }
-  currentAssist = computeAssist();
-  updateGhost();
-  if (!currentAssist) {
-    box.hidden = true;
-    return;
-  }
-  const label = ASSIST_LABELS[currentAssist.kind] ?? currentAssist.kind;
-  let html = `<button type="button" class="suggest primary-suggest" data-index="-1"><kbd>Tab</kbd> <span class="ghost">${escapeHtml(compactSuggestion(currentAssist.text))}</span></button><span class="kind">${escapeHtml(label)}</span>`;
-  if (currentAssist.alternatives.length) {
-    html += `<div class="alts">${currentAssist.alternatives
-      .map(
-        (alternative, index) =>
-          `<button type="button" class="suggest" data-index="${index}">${escapeHtml(compactSuggestion(alternative))}</button>`,
-      )
-      .join("")}</div>`;
-  }
-  box.innerHTML = html;
-  box.hidden = false;
-}
-
-/** Replace `from..to` in the textarea, keeping native undo where possible. */
-function replaceInRules(from, to, text, caret = from + text.length) {
-  const input = $("#rules-input");
+/** Replace `from..to`, keeping the text field's own undo. */
+function replaceInRules(from, to, insert, anchor = from + insert.length, head = anchor) {
+  const input = rulesInput();
   input.focus({ preventScroll: true });
-  input.setSelectionRange(from, to);
-  let done = false;
-  try {
-    done = document.execCommand("insertText", false, text);
-  } catch {}
-  if (!done || input.value.slice(from, from + text.length) !== text) {
-    input.setRangeText(text, from, to, "end");
-    input.dispatchEvent(new Event("input"));
+  if (from !== to || insert) {
+    input.setSelectionRange(from, to);
+    let done = false;
+    try {
+      done = document.execCommand("insertText", false, insert);
+    } catch {}
+    if (!done) {
+      input.setRangeText(insert, from, to, "end");
+      input.dispatchEvent(new Event("input"));
+    }
   }
-  input.setSelectionRange(caret, caret);
+  rulesSelect(anchor, head);
+  keepCaretInView();
+  scheduleRulesView();
 }
 
-function acceptAssist(assist, alternativeIndex = -1) {
-  const text = alternativeIndex >= 0 ? assist.alternatives[alternativeIndex] : assist.text;
-  let caret = assist.from + text.length;
-  if (assist.kind === "block" || assist.kind === "page") {
-    const blank = text.indexOf("{\n  \n}");
-    const firstLine = text.indexOf("\n");
-    if (blank >= 0) caret = assist.from + blank + 4;
-    else if (firstLine >= 0) caret = assist.from + text.length - 1;
-  }
-  replaceInRules(assist.from, assist.to, text, caret);
-  rulesPreview();
+function keepCaretInView() {
+  const input = rulesInput();
+  const lineHeight = parseFloat(getComputedStyle(input).lineHeight) || 19;
+  const lines = input.value.slice(0, input.selectionEnd).split("\n").length;
+  const y = lines * lineHeight;
+  if (y > input.scrollTop + input.clientHeight - 40) input.scrollTop = y - input.clientHeight + 48;
+  else if (y - lineHeight < input.scrollTop) input.scrollTop = Math.max(0, y - lineHeight - 8);
 }
 
-const AUTO_PAIRS = { "{": "}", "(": ")", "[": "]", '"': '"', "'": "'" };
-const CLOSERS = new Set(["}", ")", "]"]);
-const PAIR_BEFORE = /^[\s)\]};:,]?$/;
-
-/** Auto-close brackets and quotes; returns true when the key was handled. */
-function handleAutoClose(event, input) {
-  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return false;
-  const { selectionStart: start, selectionEnd: end, value } = input;
-  const key = event.key;
-  const next = value[end] ?? "";
-  const prev = value[start - 1] ?? "";
-  if (key === "Backspace") {
-    if (start === end && AUTO_PAIRS[prev] && AUTO_PAIRS[prev] === next) {
-      replaceInRules(start - 1, start + 1, "", start - 1);
-      return true;
-    }
-    return false;
-  }
-  if (AUTO_PAIRS[key] && start !== end) {
-    const inner = value.slice(start, end);
-    replaceInRules(start, end, key + inner + AUTO_PAIRS[key], start + 1);
-    input.setSelectionRange(start + 1, start + 1 + inner.length);
-    return true;
-  }
-  if (start !== end) return false;
-  if ((CLOSERS.has(key) || key === '"' || key === "'") && next === key) {
-    input.setSelectionRange(start + 1, start + 1);
-    return true;
-  }
-  if (key === "}") {
-    const lineStart = value.lastIndexOf("\n", start - 1) + 1;
-    const prefix = value.slice(lineStart, start);
-    if (prefix.length >= 2 && prefix.trim() === "") {
-      replaceInRules(start - 2, start, "}", start - 1);
-      return true;
-    }
-    return false;
-  }
-  if (!AUTO_PAIRS[key]) return false;
-  if ((key === '"' || key === "'") && /[\w]/.test(prev)) return false;
-  if (!PAIR_BEFORE.test(next)) return false;
-  replaceInRules(start, end, key + AUTO_PAIRS[key], start + 1);
+function runRulesEdit(edit) {
+  if (!edit) return false;
+  replaceInRules(edit.from, edit.to, edit.insert, edit.anchor, edit.head);
   return true;
 }
 
-function handleRulesEnter(input) {
-  const value = input.value;
-  const position = input.selectionStart;
-  let replacement = null;
+function pressRules(key) {
+  const input = rulesInput();
+  let edit = null;
   try {
-    replacement = JSON.parse(callWasm(() => wasm.assist_enter_at(value, utf16ToByte(value, position))));
+    edit = JSON.parse(
+      callWasm(() => wasm.rules_press(input.value, input.selectionStart, input.selectionEnd, key)),
+    );
   } catch {}
-  let from = position;
-  let head = "";
-  if (replacement) {
-    from = byteToUtf16(value, replacement.from);
-    head = replacement.text;
-  }
-  const end = input.selectionEnd;
-  const formatted = value.slice(0, from) + head;
-  const lineStart = formatted.lastIndexOf("\n") + 1;
-  const linePrefix = formatted.slice(lineStart);
-  const indent = linePrefix.match(/^\s*/)?.[0] ?? "";
-  const opens = linePrefix.trimEnd().endsWith("{");
-  const closing = value.slice(end).match(/^[ \t]*\}/);
-  let insert;
-  let caretOffset;
-  if (opens && closing) {
-    insert = `${head}\n${indent}  \n${indent}`;
-    caretOffset = head.length + indent.length + 3;
-    replaceInRules(from, end + closing[0].length - 1, insert, from + caretOffset);
-  } else {
-    insert = `${head}\n${indent}${opens ? "  " : ""}`;
-    replaceInRules(from, end, insert, from + insert.length);
-  }
-  rulesPreview();
+  return runRulesEdit(edit);
 }
 
+function takeOffer(index = 0) {
+  // Always from the text as it is now: a fast key may have landed since the view.
+  const offer = computeOffer();
+  if (!offer) return false;
+  if (index === 0) return runRulesEdit(offer);
+  const option = offer.options[index];
+  const insert = offer.insert.replace(offer.options[0], option);
+  const anchor = offer.from + insert.length + (offer.anchor - offer.from - offer.insert.length);
+  return runRulesEdit({ from: offer.from, to: offer.to, insert, anchor, head: anchor });
+}
+
+/** Tab takes the offer, or moves to the next value to fill in. */
+function rulesTab() {
+  if (takeOffer()) return true;
+  const input = rulesInput();
+  try {
+    const next = JSON.parse(callWasm(() => wasm.rules_next_value(input.value, input.selectionStart)));
+    if (next) {
+      rulesSelect(next[0], next[1]);
+      keepCaretInView();
+      scheduleRulesView();
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+let lastPreviewSource = null;
 function rulesPreview() {
-  const source = $("#rules-input").value;
-  const applyButton = $("#rules-apply");
-  const box = $("#rules-diagnostics");
+  const text = rulesInput().value;
+  const look = lookAtRules();
+  scheduleRulesView();
+  if (look.problems.length) return false;
+  const source = callWasm(() => wasm.rules_tidy(text));
+  if (source === lastPreviewSource) return true;
   try {
     const info = JSON.parse(callWasm(() => wasm.parse_template(source)));
     previewTemplate = { source, info };
+    lastPreviewSource = source;
     applyPreviewCss(source, info);
     render();
-    box.innerHTML = '<span class="ok">✓ Template is valid.</span>';
-    applyButton.disabled = false;
-    updateRulesSuggestion();
     return true;
   } catch (err) {
-    let diagnostics = [];
-    try {
-      diagnostics = JSON.parse(callWasm(() => wasm.check_draft(source)));
-    } catch {}
-    box.textContent = diagnostics.length
-      ? diagnostics.map((entry) => entry.message).join("\n")
-      : `Keep typing — ${String(err)}`;
-    applyButton.disabled = true;
-    updateRulesSuggestion();
+    $("#rules-diagnostics").textContent = String(err);
+    $("#rules-apply").disabled = true;
     return false;
+  }
+}
+
+function applyRules() {
+  const input = rulesInput();
+  const look = lookAtRules();
+  const [first] = look.problems;
+  if (first) {
+    rulesFocused = false;
+    rulesSelect(first.from, first.to);
+    keepCaretInView();
+    scheduleRulesView();
+    return;
+  }
+  const source = callWasm(() => wasm.rules_tidy(input.value));
+  try {
+    const json = callWasm(() => wasm.apply_template(JSON.stringify(doc), source));
+    previewTemplate = null;
+    applyResult(json);
+    toggleRules(false);
+  } catch (err) {
+    showError(String(err));
   }
 }
 
@@ -2018,24 +2236,26 @@ function toggleRules(force) {
   if (rulesOpen) {
     article.inert = true;
     clearStylePreview();
-    const input = $("#rules-input");
+    const input = rulesInput();
     input.value = doc.template;
     previewTemplate = null;
-    rulesPreview();
+    lastPreviewSource = null;
+    rulesLookText = null;
     input.focus({ preventScroll: true });
+    rulesFocused = true;
     const role = activeParaRole() ?? "Body";
     const offset = ruleOffset(input.value, role);
     input.setSelectionRange(offset, offset);
     const lines = input.value.slice(0, offset).split("\n").length - 1;
     const lineHeight = parseFloat(getComputedStyle(input).lineHeight) || 19;
     input.scrollTop = Math.max(0, lines * lineHeight - 60);
-    updateRulesSuggestion();
+    rulesPreview();
+    renderRulesView();
   } else {
     article.inert = false;
     previewTemplate = null;
-    $("#rules-suggestion").hidden = true;
-    $("#rules-ghost").hidden = true;
-    $("#rules-apply").disabled = false;
+    $("#rules-hint").replaceChildren();
+    $("#rules-diagnostics").textContent = "";
     refreshTemplate();
     if (activeParaId) {
       const block = findTopParagraph(activeParaId);
@@ -2047,74 +2267,58 @@ function toggleRules(force) {
 }
 
 function bindRules() {
-  const rulesInput = $("#rules-input");
-  rulesInput.addEventListener("input", () => rulesPreview());
-  for (const eventName of ["keyup", "click", "select", "focus"]) {
-    rulesInput.addEventListener(eventName, (event) => {
-      if (eventName === "keyup" && ["Shift", "Control", "Meta", "Alt"].includes(event.key)) return;
-      updateRulesSuggestion();
-    });
-  }
-  rulesInput.addEventListener("blur", () => {
-    $("#rules-ghost").hidden = true;
+  const input = rulesInput();
+  input.addEventListener("input", () => rulesPreview());
+  input.addEventListener("focus", () => {
+    rulesFocused = true;
+    scheduleRulesView();
   });
-  rulesInput.addEventListener("scroll", () => {
-    $("#rules-ghost").scrollTop = rulesInput.scrollTop;
+  input.addEventListener("blur", () => {
+    rulesFocused = false;
+    scheduleRulesView();
   });
-  rulesInput.addEventListener("keydown", (event) => {
+  input.addEventListener("scroll", () => {
+    $("#rules-view").scrollTop = input.scrollTop;
+    scheduleRulesView();
+  });
+  document.addEventListener("selectionchange", () => {
+    if (rulesOpen && document.activeElement === input) scheduleRulesView();
+  });
+  input.addEventListener("beforeinput", (event) => {
+    if (event.isComposing || event.inputType !== "insertText") return;
+    const data = event.data ?? "";
+    if ([...data].length !== 1) return;
+    if (pressRules(data)) event.preventDefault();
+  });
+  input.addEventListener("keydown", (event) => {
     if (event.isComposing) return;
+    const mod = event.ctrlKey || event.metaKey;
     if (event.key === "Escape") {
       event.preventDefault();
       toggleRules(false);
-      return;
-    }
-    if (handleAutoClose(event, rulesInput)) {
+    } else if (event.key === "Enter" && mod) {
       event.preventDefault();
-      return;
-    }
-    if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      applyRules();
+    } else if (event.key === "Enter" && !event.altKey) {
       event.preventDefault();
-      const assist = event.shiftKey ? null : computeAssist();
-      if (assist) {
-        acceptAssist(assist);
-      } else if (event.shiftKey) {
-        const { selectionStart: start, value } = rulesInput;
-        const lineStart = value.lastIndexOf("\n", start - 1) + 1;
-        if (value.startsWith("  ", lineStart)) replaceInRules(lineStart, lineStart + 2, "", Math.max(lineStart, start - 2));
-      } else {
-        const { selectionStart: start, selectionEnd: end } = rulesInput;
-        replaceInRules(start, end, "  ");
-      }
-      return;
-    }
-    if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      event.preventDefault();
-      handleRulesEnter(rulesInput);
+      pressRules("Enter");
+    } else if (event.key === "Backspace" && !mod && !event.altKey) {
+      if (pressRules("Backspace")) event.preventDefault();
+    } else if (event.key === "Tab" && !event.shiftKey && !mod && !event.altKey) {
+      if (rulesTab()) event.preventDefault();
     }
   });
-  const box = $("#rules-suggestion");
-  box.addEventListener("mousedown", (event) => event.preventDefault());
-  box.addEventListener("click", (event) => {
-    const button = event.target.closest("button.suggest");
-    if (!button || !currentAssist) return;
-    const assist = computeAssist() ?? currentAssist;
-    acceptAssist(assist, Number(button.dataset.index));
+  const hint = $("#rules-hint");
+  hint.addEventListener("mousedown", (event) => event.preventDefault());
+  hint.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-index]");
+    if (button) takeOffer(Number(button.dataset.index));
   });
-  $("#rules-apply").addEventListener("click", () => {
-    if (!rulesPreview()) return;
-    const source = rulesInput.value;
-    try {
-      const json = callWasm(() => wasm.apply_template(JSON.stringify(doc), source));
-      previewTemplate = null;
-      applyResult(json);
-      toggleRules(false);
-    } catch (err) {
-      showError(String(err));
-    }
-  });
+  new ResizeObserver(() => scheduleRulesView()).observe(input);
+  $("#rules-apply").addEventListener("click", applyRules);
   $("#rules-cancel").addEventListener("click", () => toggleRules(false));
   $("#rules-defaults").addEventListener("click", () => {
-    replaceInRules(0, rulesInput.value.length, wasm.default_template(), 0);
+    replaceInRules(0, input.value.length, wasm.default_template(), 0);
     rulesPreview();
   });
 }
@@ -2145,14 +2349,31 @@ function bindControls() {
   const root = sheetsRoot();
   root.addEventListener("beforeinput", handleBeforeInput);
   root.addEventListener("input", handleNativeInput);
+  let compositionPoint = null;
   root.addEventListener("compositionstart", (event) => {
     if (closestCell(event.target)) return;
     const selection = getModelSelection();
+    compositionPoint = selection?.collapsed ? selection.from : null;
     if (selection && !sameParagraph(selection)) replaceSelection(selection, "");
     composing = true;
   });
   root.addEventListener("compositionend", () => {
     composing = false;
+    const waiting = pendingMarks && samePoint(pendingMarks.point, compositionPoint);
+    if (waiting) {
+      flushNativeEdits();
+      const kinds = pendingMarks.kinds;
+      const end = getModelSelection()?.from;
+      pendingMarks = null;
+      if (end && end.id === compositionPoint.id && end.offset > compositionPoint.offset) {
+        try {
+          const json = markRangeAs(JSON.stringify(doc), compositionPoint, end, kinds);
+          applyResult(json, { history: false, selection: { anchor: end, focus: end } });
+        } catch (err) {
+          showError(String(err));
+        }
+      }
+    }
     scheduleIdle();
   });
   root.addEventListener("copy", (event) => handleCopy(event, false));
@@ -2166,6 +2387,17 @@ function bindControls() {
 
   document.addEventListener("selectionchange", () => {
     scheduleSelectionBar();
+    if (pendingMarks) {
+      const caret = getModelSelection();
+      if (!caret || !caret.collapsed || !samePoint(caret.from, pendingMarks.point)) pendingMarks = null;
+    }
+    if (styleTrail && !rulesOpen) {
+      const focus = closestPara(window.getSelection()?.focusNode);
+      if (focus && sheetsRoot().contains(focus) && !styleTrail.ids.includes(focus.dataset.id)) {
+        settleStyleTrail();
+      }
+    }
+    updatePageLabel();
     const selection = window.getSelection();
     if (!selection || !selection.rangeCount) return;
     if (closestCell(selection.anchorNode)) return;
@@ -2181,9 +2413,20 @@ function bindControls() {
     }
   });
 
+  const peek = (on) => $("#app").classList.toggle("peek", on);
+  window.addEventListener("keyup", (event) => {
+    if (event.key === "Alt") peek(false);
+  });
+  window.addEventListener("blur", () => peek(false));
   document.addEventListener("keydown", (event) => {
     const inTextarea = event.target?.tagName === "TEXTAREA";
     const mod = event.ctrlKey || event.metaKey;
+    if (event.key === "Alt") peek(true);
+    if (event.altKey && !mod && !inTextarea && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault();
+      stepStyle(event.key === "ArrowUp" ? -1 : 1);
+      return;
+    }
     if (event.key === "Escape") {
       if (rulesOpen) {
         event.preventDefault();

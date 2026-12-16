@@ -579,7 +579,7 @@ fn entries(body: &str, body_start: usize) -> Vec<(&str, Span)> {
     result
 }
 
-fn normalize_property(key: &str, value: &str) -> Result<String, String> {
+pub(crate) fn normalize_property(key: &str, value: &str) -> Result<String, String> {
     match key {
         "font-family" => Ok(value.to_string()),
         "font-size" => normalize_length(

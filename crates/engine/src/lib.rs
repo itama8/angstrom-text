@@ -19,7 +19,11 @@ pub mod pages;
 pub mod tables;
 pub mod template;
 
-pub use assist::{complete as assist_complete, enter as assist_enter, AssistResult, Replacement};
+pub use assist::{
+    check as check_rules, complete as complete_rule, next_value as next_rule_value,
+    press as press_rule_key, tidy as tidy_rules, Edit as RuleEdit, Look as RuleLook,
+    Offer as RuleOffer, Problem as RuleProblem,
+};
 pub use clipboard::{
     parse_tsv, read_table_clipboard, write_table_clipboard, ClipCell, ClipboardGrid,
     TableClipboard, MAX_CELLS, MAX_INPUT_CHARS,
