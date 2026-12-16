@@ -115,6 +115,10 @@ pub enum EngineError {
         line: usize,
         column: usize,
     },
+    /// Clipboard content could not be parsed into a table grid.
+    Clipboard { message: String },
+    /// A table grid operation could not be applied.
+    Table { message: String },
 }
 
 impl EngineError {
@@ -169,6 +173,8 @@ impl fmt::Display for EngineError {
                 line,
                 column,
             } => write!(f, "JSON error at {line}:{column}: {message}"),
+            Self::Clipboard { message } => write!(f, "clipboard error: {message}"),
+            Self::Table { message } => write!(f, "table error: {message}"),
         }
     }
 }
