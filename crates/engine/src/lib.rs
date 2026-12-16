@@ -11,6 +11,7 @@ pub mod assist;
 pub mod clipboard;
 pub mod document;
 pub mod draft;
+pub mod editing;
 pub mod error;
 pub mod flow;
 pub mod markers;
@@ -28,6 +29,7 @@ pub use document::{
     CellValue, Document, Freeze, Mark, MarkKind, MarkPoint, Paragraph, Table, TemplateContext,
 };
 pub use draft::{check as check_draft, check_all as check_draft_all, Diagnostic};
+pub use editing::{replace_range, split_paragraph};
 pub use error::{EngineError, Span, ValidationCode, ValidationError};
 pub use flow::{
     at_top, reflow, resume, shift, FlowSource, FlowState, MeasuredBlock, Page, Position,

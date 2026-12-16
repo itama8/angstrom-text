@@ -9,11 +9,12 @@ use std::collections::BTreeMap;
 use angstrom_engine::{
     apply_grid, apply_template as engine_apply_template, assist_complete, assist_enter,
     check_draft_all, insert_table as engine_insert_table, number_blocks, parse_grid_op_json,
-    read_table_clipboard, reflow, resume, set_cell as engine_set_cell, set_page as engine_set_page,
-    set_paragraph_text as engine_set_paragraph_text, style_block as engine_style_block,
-    toggle_mark as engine_toggle_mark, write_table_clipboard, Block, Document, EngineError,
-    FlowSource, FlowState, MarkKind, MarkPoint, MeasuredBlock, PageRule, PageSetup, Template,
-    DEFAULT_TEMPLATE, DOCUMENT_VERSION,
+    read_table_clipboard, reflow, replace_range as engine_replace_range, resume,
+    set_cell as engine_set_cell, set_page as engine_set_page,
+    set_paragraph_text as engine_set_paragraph_text, split_paragraph as engine_split_paragraph,
+    style_block as engine_style_block, toggle_mark as engine_toggle_mark, write_table_clipboard,
+    Block, Document, EngineError, FlowSource, FlowState, MarkKind, MarkPoint, MeasuredBlock,
+    PageRule, PageSetup, Template, DEFAULT_TEMPLATE, DOCUMENT_VERSION,
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -159,6 +160,48 @@ pub fn style_block(doc_json: &str, id: &str, role: &str) -> Result<String, JsVal
 pub fn set_paragraph_text(doc_json: &str, id: &str, text: &str) -> Result<String, JsValue> {
     let (doc, template) = load(doc_json).map_err(to_js)?;
     let next = engine_set_paragraph_text(&doc, &template, id, text).map_err(to_js)?;
+    next.to_json().map_err(to_js)
+}
+
+/// Replace the text between two points (possibly spanning paragraphs) with
+/// `text`, mapping marks; see `angstrom_engine::editing`.
+#[wasm_bindgen]
+pub fn replace_range(
+    doc_json: &str,
+    from_id: &str,
+    from_offset: usize,
+    to_id: &str,
+    to_offset: usize,
+    text: &str,
+) -> Result<String, JsValue> {
+    let (doc, template) = load(doc_json).map_err(to_js)?;
+    let from = MarkPoint {
+        id: from_id.to_string(),
+        offset: from_offset,
+    };
+    let to = MarkPoint {
+        id: to_id.to_string(),
+        offset: to_offset,
+    };
+    let next = engine_replace_range(&doc, &template, &from, &to, text).map_err(to_js)?;
+    next.to_json().map_err(to_js)
+}
+
+/// Split a top-level paragraph at `offset` into a new paragraph `new_id`.
+#[wasm_bindgen]
+pub fn split_paragraph(
+    doc_json: &str,
+    id: &str,
+    offset: usize,
+    new_id: &str,
+    role: &str,
+) -> Result<String, JsValue> {
+    let (doc, template) = load(doc_json).map_err(to_js)?;
+    let at = MarkPoint {
+        id: id.to_string(),
+        offset,
+    };
+    let next = engine_split_paragraph(&doc, &template, &at, new_id, role).map_err(to_js)?;
     next.to_json().map_err(to_js)
 }
 

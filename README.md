@@ -123,13 +123,14 @@ WASM first.
 | Area | Status |
 | --- | --- |
 | `crates/engine` `document` + `error` | Implemented: `.omakase` v2 schema, serde JSON, validation invariants, error types, pure edit operations (`style_block`, `set_page`, `apply_template`, `toggle_mark`) |
+| `crates/engine` `editing` | Implemented: `replace_range` (edits spanning paragraphs and tables, mark mapping with sticky mark ends) and `split_paragraph` — the operations behind the single editing surface |
 | `crates/engine` `template`, `pages`, `markers` | Implemented: strict template parser/compiler, 18-property registry, single-level `Body` inheritance, page rules and 64th-px sheet geometry, derived auto-numbering markers |
 | `crates/engine` `flow` | Implemented: deterministic pagination arithmetic (`reflow`, `resume`, `shift`, `at_top`) over host-supplied measurements |
 | `crates/engine` `tables`, `clipboard` | Implemented: rectangular table grid ops (insert/delete/move rows/cols, merge/split, clear, widths/freeze, set cell), zero-DOM HTML/TSV clipboard reader and writer with limits |
-| `crates/engine` `draft`, `assist` | Implemented: forgiving draft diagnostics with typo suggestions, Emmet-style Tab completion, rule scaffolding, and Enter declaration formatting |
-| `crates/wasm` | Implemented: JSON bridge over engine operations (`validate_document`, `parse_template`, `numbers`, edits, clipboard/table grid, `sheet_metrics`, `reflow_pages`, `check_draft`, `assist_complete_at`, `assist_enter_at`) |
+| `crates/engine` `draft`, `assist` | Implemented: forgiving draft diagnostics (typo suggestions, “needs a value” hints, errors inside an unclosed rule), Tab completion for property names, aliases (`ff`, `ta`), values (keywords, lengths with default units, colors used in the template, `next` style names, markers, page sizes), abbreviations (`fs13`, `c#333`), word triggers (`center`, `bold`), typo fixes, rule/page scaffolding, and Enter formatting (`:`/`;`, units, quotes, canonical names) |
+| `crates/wasm` | Implemented: JSON bridge over engine operations (`validate_document`, `parse_template`, `numbers`, edits, clipboard/table grid, `sheet_metrics`, `reflow_pages`, `check_draft`, `assist_complete_at`, `assist_enter_at`, `replace_range`, `split_paragraph`) |
 | `crates/cli` | Implemented: headless commands plus `serve` (embedded web/WASM/fonts/templates, LAN URL + ASCII QR, `GET/PUT /api/doc`) |
-| `web/` editor | Implemented: paginated live sheets, paragraph/table editing, styles + shortcuts, page cycling, clipboard table paste, template swap, typesetting rules panel with Tab/Enter assist and diagnostics, print CSS, mobile scaling, localStorage + `/api/doc` save |
+| `web/` editor | Implemented: one contenteditable surface across all paginated sheets (native mouse/keyboard/touch selection across paragraphs and pages), live re-pagination while typing, Enter role transitions, rendered bold/italic/underline, floating selection toolbar (B/I/U + Page) with Ctrl/Cmd+B/I/U, undo/redo via Ctrl/Cmd+Z, Shift+Z, Y, table cell editing, clipboard table and multi-line paste, styles + shortcuts, page cycling, template swap, typesetting panel with inline ghost completion, clickable alternatives, auto-closed brackets/quotes, Tab/Enter assist and diagnostics, print CSS, mobile scaling, localStorage + `/api/doc` save |
 | `templates/` starter templates | Implemented: proposal, engineering-report, essay, notes (shared 15-role core contract; rationale in [docs/report-formatting.md](docs/report-formatting.md)) |
 | `angstrom bench` | Implemented |
 
@@ -138,16 +139,20 @@ WASM first.
 | Metric | Target | Measured |
 | --- | --- | --- |
 | Engine edit + marker recount + reflow (1,000 paragraphs) | < 1 ms | **0.639 ms avg / 0.598 ms min** (release, `angstrom bench 1000`, 25 runs, Dec 16 2026) |
-| WASM module, gzipped | < 200 KiB | **148,686 bytes (~145.2 KiB)** (`wasm-pack --release`, `wasm-opt` disabled) |
-| Initial web payload (JS + CSS + WASM, excl. fonts), gzipped | < 250 KiB | **163,641 bytes (~159.8 KiB)** (sum of gzipped WASM + JS + CSS) |
-| Release native binary (with embedded web app) | < 5 MiB | **2.8 MiB** (includes web app, fonts, WASM, templates) |
+| WASM module, gzipped | < 200 KiB | **158,292 bytes (~154.6 KiB)** (`wasm-pack --release`, `wasm-opt` disabled, `gzip -9`, Dec 16 2026) |
+| Initial web payload (JS + CSS + WASM, excl. fonts), gzipped | < 250 KiB | **185,732 bytes (~181.4 KiB)** (sum of `gzip -9` WASM + JS glue + app JS + CSS) |
+| Release native binary (with embedded web app) | < 5 MiB | **2.9 MiB** (includes web app, fonts, WASM, templates) |
 | Browser warm load to first keystroke | < 100 ms | **59–64 ms warm reloads**; 117 ms cold headless Chromium on localhost |
 | Print fidelity | Screen breaks == `@media print` PDF breaks | Verified on the sample document: 5 rendered sheets produced a 5-page A4 PDF in headless Chromium |
 
 ## Known limitations
 
-- Inline marks (bold/italic/underline) are stored and toggled in the document,
-  but the web editor does not yet render mark styling on the page.
+- Selection runs across prose paragraphs and pages; a table is selected as a
+  whole (deleting a range that spans it removes it), and selection inside a
+  table stays within one cell.
+- Text typed right after a mark joins it and text typed right before does not;
+  the browser may briefly show otherwise until the paragraph re-syncs after a
+  typing pause.
 - The web shell paginates at block boundaries (the engine supports mid-block
   splits, but the shell's measurement adapter does not map split offsets back
   to text yet).

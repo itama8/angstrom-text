@@ -224,11 +224,6 @@ aside {
 .aside-tools button:hover kbd {
   opacity: 1;
 }
-.aside-tools button.icon {
-  min-width: 24px;
-  padding: 4px 6px;
-  width: auto;
-}
 .aside-tools select {
   width: 100%;
   border: 1px solid #cfd6d1;
@@ -277,6 +272,37 @@ aside {
     monospace;
   scrollbar-width: thin;
   tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  position: relative;
+}
+.rules-editor {
+  position: relative;
+}
+.rules-ghost {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  padding: 12px;
+  border-radius: 7px;
+  color: transparent;
+  font:
+    12px/1.6 ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  tab-size: 2;
+}
+.rules-ghost[hidden] {
+  display: none;
+}
+.rules-ghost .ghost-text {
+  color: #8a958f;
 }
 #rules-input:focus-visible {
   outline: 1px solid #80938b;
@@ -299,17 +325,47 @@ aside {
 .rules-suggestion kbd {
   display: inline-block;
   opacity: 1;
-  padding: 1px 5px;
+  padding: 0 5px;
   border: 1px solid #c7cfca;
   border-radius: 4px;
   background: #f4f6f4;
   font-size: 11px;
 }
+.rules-suggestion button.suggest {
+  font: inherit;
+  text-align: left;
+  padding: 3px 6px;
+  margin: 0 0 0 -6px;
+  border-radius: 5px;
+  color: var(--muted);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.rules-suggestion button.suggest:hover {
+  background: var(--wash);
+  box-shadow: none;
+  color: var(--ink);
+}
+.rules-suggestion .primary-suggest {
+  color: var(--ink);
+}
 .rules-suggestion .ghost {
   color: var(--ink);
 }
+.rules-suggestion .kind {
+  margin-left: 6px;
+  font-size: 11px;
+  color: #8a958f;
+}
 .rules-suggestion .alts {
-  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  margin: 2px 0 0 6px;
+}
+.rules-suggestion .alts button.suggest {
+  margin: 0;
+  padding: 2px 6px;
 }
 .diagnostics {
   margin-top: 10px;
@@ -408,6 +464,13 @@ article {
   align-items: center;
   gap: var(--gap);
 }
+.sheets:focus,
+.sheets:focus-visible {
+  outline: none;
+}
+.sheets {
+  caret-color: var(--focus);
+}
 .sheet-frame {
   overflow: hidden;
   flex: none;
@@ -447,9 +510,6 @@ article {
 .para u,
 .cell-edit u {
   text-decoration: underline;
-}
-.para:not([data-marker]):empty::before {
-  content: "\200b";
 }
 .para[data-marker]::before {
   content: attr(data-marker) " ";
@@ -509,6 +569,116 @@ article {
 }
 .cell-edit:empty::before {
   content: "\200b";
+}
+
+.selection-bar {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--paper);
+  box-shadow:
+    0 0 0 1px #2438301a,
+    0 6px 18px #2438301f;
+  font-size: 14px;
+}
+.selection-bar[hidden] {
+  display: none;
+}
+.selection-bar button {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 7px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.selection-bar button.text {
+  font-size: 13px;
+}
+.selection-bar button:enabled:hover {
+  background: var(--wash);
+  box-shadow: none;
+  color: var(--ink);
+}
+.selection-bar button[aria-pressed="true"] {
+  background: var(--wash);
+  color: var(--ink);
+}
+.selection-bar button[hidden],
+.selection-bar button[hidden] + .divider,
+.selection-bar .divider:has(+ button[hidden]) {
+  display: none;
+}
+.selection-bar .divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: #d5dbd6;
+}
+@media (pointer: coarse) {
+  .selection-bar button {
+    min-width: 40px;
+    height: 40px;
+  }
+}
+
+  .selection-bar {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--paper);
+  box-shadow:
+    0 0 0 1px #2438301a,
+    0 6px 18px #2438301f;
+  font-size: 14px;
+}
+.selection-bar[hidden] {
+  display: none;
+}
+.selection-bar button {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 7px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.selection-bar button.text {
+  font-size: 13px;
+}
+.selection-bar button:enabled:hover {
+  background: var(--wash);
+  box-shadow: none;
+  color: var(--ink);
+}
+.selection-bar button[aria-pressed="true"] {
+  background: var(--wash);
+  color: var(--ink);
+}
+.selection-bar button[hidden],
+.selection-bar button[hidden] + .divider,
+.selection-bar .divider:has(+ button[hidden]) {
+  display: none;
+}
+.selection-bar .divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: #d5dbd6;
+}
+@media (pointer: coarse) {
+  .selection-bar button {
+    min-width: 40px;
+    height: 40px;
+  }
 }
 
 .error-bar {
@@ -651,6 +821,7 @@ article {
     margin: 0 !important;
   }
   aside,
+  .selection-bar,
   .brand,
   .aside-tools,
   #styles,

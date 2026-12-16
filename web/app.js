@@ -13,9 +13,6 @@ let undoStack = [];
 let redoStack = [];
 let lastOpMs = 0;
 let saveTimer = null;
-let focusSnapshot = null;
-let historyPushed = false;
-let pendingFocus = null;
 let rulesOpen = false;
 let previewTemplate = null;
 let previewedStyle = null;
@@ -253,23 +250,6 @@ function refreshMarkers() {
   }
 }
 
-function applyResult(json, { history = true } = {}) {
-  if (history) {
-    undoStack.push(JSON.stringify(doc));
-    if (undoStack.length > 100) undoStack.shift();
-    redoStack = [];
-  }
-  doc = JSON.parse(json);
-  afterChange();
-}
-
-function afterChange() {
-  refreshTemplate();
-  render();
-  scheduleSave();
-  if (!rulesOpen) $("#rules-input").value = doc.template;
-}
-
 function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 350);
@@ -428,9 +408,20 @@ async function sampleDocument() {
 
 // ---------------------------------------------------------------------------
 // Pagination & rendering
+//
+// The whole report is one editing surface: `#sheets` is the only prose
+// contenteditable, so native selection runs across paragraphs and sheets.
+// Tables are contenteditable=false islands whose cells are their own editing
+// hosts. Paragraph elements carry `data-id`; DOM points map to model points
+// `{ id, offset }` (UTF-16 offsets) and back.
 // ---------------------------------------------------------------------------
 
 const EMPHASIS_TAGS = { bold: "strong", italic: "em", underline: "u" };
+const TAG_KINDS = { STRONG: "bold", EM: "italic", U: "underline" };
+
+function sheetsRoot() {
+  return $("#sheets");
+}
 
 function localMarksForParagraph(paragraphId, text, flowParagraphs) {
   const order = new Map(flowParagraphs.map((paragraph, index) => [paragraph.id, index]));
@@ -451,30 +442,85 @@ function localMarksForParagraph(paragraphId, text, flowParagraphs) {
   return result;
 }
 
-function renderMarkedText(container, text, marks) {
+/** Text segments with the set of mark kinds covering each one. */
+function markedSegments(text, marks) {
   const cuts = new Set([0, text.length]);
   for (const mark of marks) {
     cuts.add(Math.max(0, Math.min(text.length, mark.from)));
     cuts.add(Math.max(0, Math.min(text.length, mark.to)));
   }
   const points = [...cuts].sort((a, b) => a - b);
+  const segments = [];
   for (let index = 1; index < points.length; index += 1) {
     const start = points[index - 1];
     const end = points[index];
     if (end <= start) continue;
-    let parent = container;
+    const kinds = [];
     for (const mark of marks) {
-      if (mark.from <= start && mark.to >= end) {
-        parent = parent.appendChild(
-          document.createElement(EMPHASIS_TAGS[mark.kind] ?? "span"),
-        );
+      if (mark.from <= start && mark.to >= end && !kinds.includes(mark.kind)) kinds.push(mark.kind);
+    }
+    segments.push({ text: text.slice(start, end), kinds });
+  }
+  return segments;
+}
+
+function renderMarkedText(container, text, marks) {
+  for (const segment of markedSegments(text, marks)) {
+    let parent = container;
+    for (const kind of ["bold", "italic", "underline"]) {
+      if (segment.kinds.includes(kind)) {
+        parent = parent.appendChild(document.createElement(EMPHASIS_TAGS[kind]));
       }
     }
-    parent.appendChild(document.createTextNode(text.slice(start, end)));
+    parent.appendChild(document.createTextNode(segment.text));
   }
 }
 
-function buildParagraphElement(block, editable) {
+function proseMarks(block) {
+  const flow = doc.blocks.filter((entry) => entry.type === "paragraph");
+  return localMarksForParagraph(block.id, block.text, flow);
+}
+
+function fillParagraph(element, block) {
+  element.textContent = "";
+  renderMarkedText(element, block.text, proseMarks(block));
+  // An empty block needs a <br> so the caret can sit in it.
+  if (!block.text) element.appendChild(document.createElement("br"));
+}
+
+/** Signature of the DOM's emphasis structure, to detect drift after typing. */
+function domSignature(element) {
+  const parts = [];
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (!node.nodeValue) continue;
+    const kinds = new Set();
+    for (let parent = node.parentElement; parent && parent !== element; parent = parent.parentElement) {
+      const kind = TAG_KINDS[parent.tagName];
+      if (kind) kinds.add(kind);
+      else return null;
+    }
+    const key = ["bold", "italic", "underline"].filter((kind) => kinds.has(kind)).join("+");
+    const last = parts[parts.length - 1];
+    if (last && last.key === key) last.length += node.nodeValue.length;
+    else parts.push({ key, length: node.nodeValue.length });
+  }
+  return parts.map((part) => `${part.key}:${part.length}`).join("|");
+}
+
+function modelSignature(block) {
+  const parts = [];
+  for (const segment of markedSegments(block.text, proseMarks(block))) {
+    const key = ["bold", "italic", "underline"].filter((kind) => segment.kinds.includes(kind)).join("+");
+    const last = parts[parts.length - 1];
+    if (last && last.key === key) last.length += segment.text.length;
+    else parts.push({ key, length: segment.text.length });
+  }
+  return parts.map((part) => `${part.key}:${part.length}`).join("|");
+}
+
+function buildParagraphElement(block) {
   const element = document.createElement("div");
   element.className = `para role-${block.role}`;
   element.dataset.id = block.id;
@@ -482,133 +528,15 @@ function buildParagraphElement(block, editable) {
   element.dataset.role = block.role;
   const marker = markers.get(block.id);
   if (marker) element.dataset.marker = marker;
-  const flow = doc.blocks.filter((entry) => entry.type === "paragraph");
-  renderMarkedText(
-    element,
-    block.text,
-    localMarksForParagraph(block.id, block.text, flow),
-  );
-  if (!editable) return element;
-
-  element.contentEditable = "true";
-  element.spellcheck = false;
-  element.addEventListener("focus", () => {
-    activeParaId = block.id;
-    activeBlockId = block.id;
-    focusSnapshot = JSON.stringify(doc);
-    historyPushed = false;
-    updateActiveStyle();
-  });
-  element.addEventListener("input", () => {
-    const paragraph = findTopParagraph(block.id);
-    if (paragraph) paragraph.text = normalizeInlineText(element.innerText);
-    if (!historyPushed && focusSnapshot) {
-      undoStack.push(focusSnapshot);
-      if (undoStack.length > 100) undoStack.shift();
-      redoStack = [];
-      historyPushed = true;
-    }
-    scheduleSave();
-    updateTelemetry();
-  });
-  element.addEventListener("blur", () => commitParagraphText(block.id, element));
-  element.addEventListener("keydown", (event) => handleParagraphKey(event, block.id, element));
+  fillParagraph(element, block);
   return element;
-}
-
-function commitParagraphText(id, element) {
-  const paragraph = findTopParagraph(id);
-  if (!paragraph) return;
-  const text = normalizeInlineText(element.innerText);
-  try {
-    const json = callWasm(() => wasm.set_paragraph_text(JSON.stringify(doc), id, text));
-    doc = JSON.parse(json);
-    refreshMarkers();
-    const marker = markers.get(id);
-    for (const node of document.querySelectorAll(`.para[data-id="${cssEscape(id)}"]`)) {
-      if (marker) node.dataset.marker = marker;
-      else delete node.dataset.marker;
-    }
-    scheduleSave();
-    updateTelemetry();
-  } catch (err) {
-    showError(String(err));
-  }
-}
-
-function caretOffsetIn(element) {
-  const selection = window.getSelection();
-  if (!selection || !selection.rangeCount) return element.innerText.length;
-  const range = selection.getRangeAt(0).cloneRange();
-  const prefix = document.createRange();
-  prefix.selectNodeContents(element);
-  prefix.setEnd(range.startContainer, range.startOffset);
-  return prefix.toString().length;
-}
-
-function handleParagraphKey(event, id, element) {
-  if (event.key === "Enter") {
-    event.preventDefault();
-    const paragraph = findTopParagraph(id);
-    if (!paragraph) return;
-    const text = normalizeInlineText(element.innerText);
-    const offset = Math.min(caretOffsetIn(element), text.length);
-    const before = text.slice(0, offset);
-    const after = text.slice(offset);
-    const style = templateInfo.styles.find((entry) => entry.name === paragraph.role);
-    const nextRole = style?.next ?? paragraph.role;
-    const newId = nextId("p");
-    const previous = JSON.stringify(doc);
-    paragraph.text = before;
-    const blockIndex = doc.blocks.findIndex((block) => block.id === id);
-    doc.blocks.splice(blockIndex + 1, 0, {
-      type: "paragraph",
-      id: newId,
-      role: nextRole,
-      text: after,
-    });
-    doc.marks = doc.marks.filter((mark) => mark.from.id !== id && mark.to.id !== id);
-    try {
-      callWasm(() => wasm.validate_document(JSON.stringify(doc)));
-    } catch (err) {
-      doc = JSON.parse(previous);
-      showError(String(err));
-      return;
-    }
-    undoStack.push(previous);
-    if (undoStack.length > 100) undoStack.shift();
-    redoStack = [];
-    pendingFocus = { id: newId, atEnd: false };
-    afterChange();
-  } else if (
-    event.key === "Backspace" &&
-    normalizeInlineText(element.innerText) === "" &&
-    doc.blocks.length > 1
-  ) {
-    event.preventDefault();
-    const previous = JSON.stringify(doc);
-    const blockIndex = doc.blocks.findIndex((block) => block.id === id);
-    const previousBlock = doc.blocks[blockIndex - 1] ?? doc.blocks[blockIndex + 1];
-    doc.blocks.splice(blockIndex, 1);
-    doc.marks = doc.marks.filter((mark) => mark.from.id !== id && mark.to.id !== id);
-    try {
-      callWasm(() => wasm.validate_document(JSON.stringify(doc)));
-    } catch (err) {
-      doc = JSON.parse(previous);
-      showError(String(err));
-      return;
-    }
-    undoStack.push(previous);
-    redoStack = [];
-    if (previousBlock?.type === "paragraph") {
-      pendingFocus = { id: previousBlock.id, atEnd: true };
-    }
-    afterChange();
-  }
 }
 
 function buildTableElement(block, editable) {
   const wrapper = document.createElement("div");
+  wrapper.className = "table-block";
+  wrapper.dataset.block = block.id;
+  if (editable) wrapper.contentEditable = "false";
   const table = document.createElement("table");
   table.className = "report-table";
   table.dataset.id = block.id;
@@ -625,6 +553,9 @@ function buildTableElement(block, editable) {
       const role = cell.paragraphs[0]?.role ?? "Body";
       const editableDiv = document.createElement("div");
       editableDiv.className = `cell-edit role-${role}`;
+      editableDiv.dataset.table = block.id;
+      editableDiv.dataset.row = rowIndex;
+      editableDiv.dataset.col = columnIndex;
       cell.paragraphs.forEach((paragraph, index) => {
         if (index > 0) editableDiv.appendChild(document.createTextNode("\n"));
         renderMarkedText(
@@ -669,8 +600,12 @@ function buildTableElement(block, editable) {
 }
 
 function commitCell(tableId, row, column, element) {
+  if (!element.isConnected) return;
   try {
-    const text = element.innerText.replace(/\r/g, "");
+    const text = element.innerText.replace(/\r/g, "").replace(/\n$/, "");
+    const cell = findCell(tableId, row, column);
+    const current = cell?.paragraphs.map((paragraph) => paragraph.text).join("\n");
+    if (current === text && cell.paragraphs.length === text.split("\n").length) return;
     const json = callWasm(() => wasm.set_cell(JSON.stringify(doc), tableId, row, column, text));
     doc = JSON.parse(json);
     scheduleSave();
@@ -681,7 +616,7 @@ function commitCell(tableId, row, column, element) {
 }
 
 function buildBlockElement(block, { editable }) {
-  if (block.type === "paragraph") return buildParagraphElement(block, editable);
+  if (block.type === "paragraph") return buildParagraphElement(block);
   return buildTableElement(block, editable);
 }
 
@@ -756,12 +691,10 @@ function measureBlocks() {
   return measured;
 }
 
-function render() {
-  refreshMarkers();
+function computeFlow() {
   const measured = measureBlocks();
-  let state;
   try {
-    state = JSON.parse(
+    return JSON.parse(
       callWasm(() =>
         wasm.reflow_pages(
           JSON.stringify({
@@ -775,8 +708,26 @@ function render() {
     );
   } catch (err) {
     showError(String(err));
-    state = { pages: [{ block: 0, offset: 0, used: 0, name: null }], pending: null };
+    return { pages: [{ block: 0, offset: 0, used: 0, name: null }], pending: null };
   }
+}
+
+function pageKey(state) {
+  return (state?.pages ?? [])
+    .filter(Boolean)
+    .map((page) => `${page.block}:${page.name ?? ""}`)
+    .join(",");
+}
+
+function editorHasFocus() {
+  const active = document.activeElement;
+  return Boolean(active && sheetsRoot().contains(active));
+}
+
+function render() {
+  refreshMarkers();
+  if (!pendingSelection && editorHasFocus()) pendingSelection = selectionSnapshot();
+  const state = computeFlow();
   flowState = state;
   renderSheets(state);
   updateTelemetry();
@@ -785,7 +736,7 @@ function render() {
 function renderSheets(state) {
   const pages = (state.pages ?? []).filter(Boolean);
   if (!pages.length) pages.push({ block: 0, offset: 0, used: 0, name: null });
-  const sheetsElement = $("#sheets");
+  const sheetsElement = sheetsRoot();
   sheetsElement.innerHTML = "";
   const sheetInfo = new Map();
 
@@ -825,19 +776,16 @@ function renderSheets(state) {
   }
   $("#print-css").textContent = printCss;
   fitScale();
-  if (pendingFocus) {
-    focusParagraph(pendingFocus.id, pendingFocus.atEnd);
-    pendingFocus = null;
-  }
   if (pendingSelection) {
-    selectParagraphRange(pendingSelection.id, pendingSelection.from, pendingSelection.to);
+    const snapshot = pendingSelection;
     pendingSelection = null;
+    restoreSelection(snapshot);
   }
 }
 
 function fitScale() {
   const article = document.querySelector("article");
-  const sheets = $("#sheets");
+  const sheets = sheetsRoot();
   const styles = getComputedStyle(sheets);
   const padding = (parseFloat(styles.paddingLeft) || 0) + (parseFloat(styles.paddingRight) || 0);
   const available = Math.max(220, article.clientWidth - padding);
@@ -852,53 +800,243 @@ function fitScale() {
   }
 }
 
-function focusParagraph(id, atEnd) {
-  const element = document.querySelector(`.para[data-id="${cssEscape(id)}"]`);
-  if (!element) return;
-  element.focus();
-  const range = document.createRange();
-  range.selectNodeContents(element);
-  range.collapse(!atEnd);
-  const selection = window.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
+// ---------------------------------------------------------------------------
+// Selection model: DOM points <-> { id, offset }
+// ---------------------------------------------------------------------------
+
+function closestPara(node) {
+  if (!node) return null;
+  const element = node.nodeType === 1 ? node : node.parentElement;
+  return element?.closest(".para[data-id]") ?? null;
 }
 
-function selectParagraphRange(id, from, to) {
-  const element = document.querySelector(`.para[data-id="${cssEscape(id)}"]`);
-  if (!element) return;
-  element.focus();
+function closestCell(node) {
+  if (!node) return null;
+  const element = node.nodeType === 1 ? node : node.parentElement;
+  return element?.closest(".cell-edit") ?? null;
+}
+
+function paraElement(id) {
+  return sheetsRoot().querySelector(`.para[data-id="${cssEscape(id)}"]`);
+}
+
+function offsetAt(element, container, offset) {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  try {
+    range.setEnd(container, offset);
+  } catch {
+    return 0;
+  }
+  return range.toString().length;
+}
+
+/** DOM position for a linear text offset inside `element`. */
+function textPointIn(element, offset) {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   let position = 0;
-  let startNode = null;
-  let startOffset = 0;
-  let endNode = null;
-  let endOffset = 0;
+  let last = null;
   while (walker.nextNode()) {
     const node = walker.currentNode;
     const length = node.nodeValue.length;
-    if (!startNode && from <= position + length) {
-      startNode = node;
-      startOffset = Math.max(0, from - position);
+    if (offset <= position + length) return { node, offset: Math.max(0, offset - position) };
+    position += length;
+    last = node;
+  }
+  if (last) return { node: last, offset: last.nodeValue.length };
+  return { node: element, offset: 0 };
+}
+
+let blockOrderCache = null;
+function blockOrder() {
+  if (!blockOrderCache || blockOrderCache.doc !== doc) {
+    const order = new Map();
+    let ordinal = 0;
+    for (const block of doc.blocks) {
+      if (block.type === "paragraph") order.set(block.id, ordinal++);
+      else {
+        for (const row of block.rows) {
+          for (const cell of row) {
+            if (cell) for (const paragraph of cell.paragraphs) order.set(paragraph.id, ordinal++);
+          }
+        }
+      }
     }
-    if (to <= position + length) {
-      endNode = node;
-      endOffset = Math.max(0, to - position);
+    blockOrderCache = { doc, order };
+  }
+  return blockOrderCache.order;
+}
+
+function comparePoints(a, b) {
+  const order = blockOrder();
+  return (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) || a.offset - b.offset;
+}
+
+/**
+ * Map a DOM boundary point to a prose model point. Points outside paragraphs
+ * (sheet padding, between sheets, a selected table) snap forward to the next
+ * paragraph start or backward to the previous paragraph end.
+ */
+function pointFromDom(container, offset, forward) {
+  const root = sheetsRoot();
+  const para = closestPara(container);
+  if (para && root.contains(para)) {
+    return { id: para.dataset.id, offset: offsetAt(para, container, offset) };
+  }
+  const paras = [...root.querySelectorAll(".para[data-id]")];
+  if (!paras.length) return null;
+  const probe = document.createRange();
+  try {
+    probe.setStart(container, offset);
+  } catch {
+    return null;
+  }
+  probe.collapse(true);
+  let after = null;
+  let before = null;
+  for (const element of paras) {
+    if (probe.comparePoint(element, 0) >= 0) {
+      after = element;
       break;
     }
-    position += length;
+    before = element;
   }
-  const range = document.createRange();
-  if (!startNode || !endNode) {
-    range.selectNodeContents(element);
-    range.collapse(false);
-  } else {
-    range.setStart(startNode, Math.min(startOffset, startNode.nodeValue.length));
-    range.setEnd(endNode, Math.min(endOffset, endNode.nodeValue.length));
-  }
+  if (forward && after) return { id: after.dataset.id, offset: 0 };
+  if (!forward && before) return { id: before.dataset.id, offset: before.textContent.length };
+  const element = after ?? before;
+  return { id: element.dataset.id, offset: after ? 0 : element.textContent.length };
+}
+
+/** The prose selection as model points, or `null` when not in the prose. */
+function getModelSelection() {
   const selection = window.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
+  if (!selection || !selection.rangeCount) return null;
+  const root = sheetsRoot();
+  if (!root.contains(selection.anchorNode) || !root.contains(selection.focusNode)) return null;
+  if (closestCell(selection.anchorNode) || closestCell(selection.focusNode)) return null;
+  const range = selection.getRangeAt(0);
+  const from = pointFromDom(range.startContainer, range.startOffset, true);
+  let to = pointFromDom(range.endContainer, range.endOffset, false);
+  if (!from || !to) return null;
+  if (comparePoints(from, to) > 0) to = { ...from };
+  const tables = [];
+  if (!range.collapsed) {
+    for (const wrapper of root.querySelectorAll(".table-block")) {
+      if (range.intersectsNode(wrapper)) tables.push(wrapper.dataset.block);
+    }
+  }
+  const startIsAnchor =
+    selection.anchorNode === range.startContainer && selection.anchorOffset === range.startOffset;
+  return {
+    from,
+    to,
+    collapsed: comparePoints(from, to) === 0,
+    backward: !range.collapsed && !startIsAnchor,
+    tables,
+  };
+}
+
+function sameParagraph(selection) {
+  return selection.from.id === selection.to.id;
+}
+
+/** Cell selection as model points inside one cell. */
+function getCellSelection() {
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount) return null;
+  const cellElement = closestCell(selection.anchorNode);
+  if (!cellElement || closestCell(selection.focusNode) !== cellElement) return null;
+  const cell = findCell(
+    cellElement.dataset.table,
+    Number(cellElement.dataset.row),
+    Number(cellElement.dataset.col),
+  );
+  if (!cell) return null;
+  const range = selection.getRangeAt(0);
+  const linear = (container, offset) => offsetAt(cellElement, container, offset);
+  const toPoint = (position) => {
+    let rest = position;
+    for (const paragraph of cell.paragraphs) {
+      if (rest <= paragraph.text.length) return { id: paragraph.id, offset: rest };
+      rest -= paragraph.text.length + 1;
+    }
+    const last = cell.paragraphs[cell.paragraphs.length - 1];
+    return { id: last.id, offset: last.text.length };
+  };
+  const start = linear(range.startContainer, range.startOffset);
+  const end = linear(range.endContainer, range.endOffset);
+  return {
+    element: cellElement,
+    table: cellElement.dataset.table,
+    row: Number(cellElement.dataset.row),
+    col: Number(cellElement.dataset.col),
+    start,
+    end,
+    from: toPoint(start),
+    to: toPoint(end),
+    collapsed: start === end,
+  };
+}
+
+/** Snapshot of the current selection that survives a re-render. */
+function selectionSnapshot() {
+  const cell = getCellSelection();
+  if (cell) {
+    return { cell: { table: cell.table, row: cell.row, col: cell.col, start: cell.start, end: cell.end } };
+  }
+  const selection = getModelSelection();
+  if (!selection) return null;
+  return selection.backward
+    ? { anchor: selection.to, focus: selection.from }
+    : { anchor: selection.from, focus: selection.to };
+}
+
+function clampPoint(point) {
+  const block = findTopParagraph(point.id);
+  if (!block) return null;
+  return { id: point.id, offset: Math.max(0, Math.min(block.text.length, point.offset)) };
+}
+
+function domPointFor(point) {
+  const element = paraElement(point.id);
+  if (!element) return null;
+  return textPointIn(element, point.offset);
+}
+
+function restoreSelection(snapshot, { scroll = true } = {}) {
+  if (!snapshot) return;
+  const selection = window.getSelection();
+  if (snapshot.cell) {
+    const { table, row, col, start, end } = snapshot.cell;
+    const element = sheetsRoot().querySelector(
+      `.cell-edit[data-table="${cssEscape(table)}"][data-row="${row}"][data-col="${col}"]`,
+    );
+    if (!element) return;
+    element.focus({ preventScroll: true });
+    const a = textPointIn(element, start);
+    const b = textPointIn(element, end);
+    selection.setBaseAndExtent(a.node, a.offset, b.node, b.offset);
+    return;
+  }
+  const anchor = clampPoint(snapshot.anchor);
+  const focus = clampPoint(snapshot.focus ?? snapshot.anchor);
+  if (!anchor || !focus) return;
+  const a = domPointFor(anchor);
+  const b = domPointFor(focus);
+  if (!a || !b) return;
+  sheetsRoot().focus({ preventScroll: true });
+  selection.setBaseAndExtent(a.node, a.offset, b.node, b.offset);
+  if (scroll) {
+    const element = paraElement(focus.id);
+    const rect = element?.getBoundingClientRect();
+    if (rect && (rect.bottom < 0 || rect.top > window.innerHeight)) {
+      element.scrollIntoView({ block: "nearest" });
+    }
+  }
+}
+
+function setCaret(point) {
+  pendingSelection = { anchor: point, focus: point };
 }
 
 function updateTelemetry() {
@@ -922,18 +1060,433 @@ function updateTelemetry() {
 }
 
 // ---------------------------------------------------------------------------
+// History
+// ---------------------------------------------------------------------------
+
+let typingGroup = null;
+let selectionBeforeInput = null;
+let nativeEditId = null;
+let composing = false;
+let idleTimer = null;
+const dirtyParagraphs = new Set();
+
+function pushHistory(json = JSON.stringify(doc), selection = selectionSnapshot()) {
+  undoStack.push({ json, selection });
+  if (undoStack.length > 100) undoStack.shift();
+  redoStack = [];
+}
+
+function applyResult(json, { history = true, selection = undefined } = {}) {
+  if (history) pushHistory();
+  typingGroup = null;
+  doc = JSON.parse(json);
+  if (selection !== undefined) pendingSelection = selection;
+  afterChange();
+}
+
+function afterChange() {
+  refreshTemplate();
+  render();
+  scheduleSave();
+  if (!rulesOpen) $("#rules-input").value = doc.template;
+}
+
+function undo() {
+  if (!undoStack.length) return;
+  flushNativeEdits();
+  const entry = undoStack.pop();
+  redoStack.push({ json: JSON.stringify(doc), selection: selectionSnapshot() });
+  doc = JSON.parse(entry.json);
+  typingGroup = null;
+  pendingSelection = entry.selection;
+  afterChange();
+}
+
+function redo() {
+  if (!redoStack.length) return;
+  flushNativeEdits();
+  const entry = redoStack.pop();
+  undoStack.push({ json: JSON.stringify(doc), selection: selectionSnapshot() });
+  doc = JSON.parse(entry.json);
+  typingGroup = null;
+  pendingSelection = entry.selection;
+  afterChange();
+}
+
+// ---------------------------------------------------------------------------
+// Native typing inside one paragraph -> engine replace_range
+// ---------------------------------------------------------------------------
+
+function isHighSurrogate(code) {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+/** Sync one paragraph's text from the DOM into the model as a minimal edit. */
+function syncParagraphFromDom(id) {
+  const block = findTopParagraph(id);
+  const element = paraElement(id);
+  if (!block || !element) return false;
+  const text = normalizeInlineText(element.textContent);
+  const old = block.text;
+  if (text === old) return false;
+  let prefix = 0;
+  const limit = Math.min(text.length, old.length);
+  while (prefix < limit && text.charCodeAt(prefix) === old.charCodeAt(prefix)) prefix += 1;
+  if (prefix > 0 && isHighSurrogate(old.charCodeAt(prefix - 1))) prefix -= 1;
+  let suffix = 0;
+  while (
+    suffix < limit - prefix &&
+    text.charCodeAt(text.length - 1 - suffix) === old.charCodeAt(old.length - 1 - suffix)
+  ) {
+    suffix += 1;
+  }
+  if (suffix > 0 && isHighSurrogate(old.charCodeAt(old.length - suffix - 1))) suffix -= 1;
+  const inserted = text.slice(prefix, text.length - suffix);
+  const now = performance.now();
+  if (!typingGroup || typingGroup.id !== id || now - typingGroup.at > 1500) {
+    pushHistory(JSON.stringify(doc), selectionBeforeInput ?? selectionSnapshot());
+  }
+  typingGroup = { id, at: now };
+  try {
+    doc = JSON.parse(
+      callWasm(() =>
+        wasm.replace_range(JSON.stringify(doc), id, prefix, id, old.length - suffix, inserted),
+      ),
+    );
+  } catch {
+    try {
+      doc = JSON.parse(callWasm(() => wasm.set_paragraph_text(JSON.stringify(doc), id, text)));
+    } catch (err) {
+      showError(String(err));
+      return false;
+    }
+  }
+  dirtyParagraphs.add(id);
+  return true;
+}
+
+function flushNativeEdits() {
+  if (nativeEditId) syncParagraphFromDom(nativeEditId);
+}
+
+function scheduleIdle() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(idleSync, 320);
+}
+
+/**
+ * After a typing pause: re-render paragraphs whose emphasis DOM drifted from
+ * the model, and re-paginate if page breaks moved. Selection is preserved.
+ */
+function idleSync() {
+  if (composing) {
+    scheduleIdle();
+    return;
+  }
+  const snapshot = editorHasFocus() ? selectionSnapshot() : null;
+  let touched = false;
+  for (const id of dirtyParagraphs) {
+    const block = findTopParagraph(id);
+    const element = paraElement(id);
+    if (!block || !element) continue;
+    const structural = [...element.childNodes].some(
+      (node) => node.nodeType === 1 && !TAG_KINDS[node.tagName] && node.tagName !== "BR",
+    );
+    if (structural || domSignature(element) !== modelSignature(block) ||
+        (!block.text && !element.querySelector("br"))) {
+      fillParagraph(element, block);
+      touched = true;
+    }
+  }
+  dirtyParagraphs.clear();
+  const stray = [...sheetsRoot().querySelectorAll(".sheet")].some((sheet) =>
+    [...sheet.childNodes].some(
+      (node) => !(node.nodeType === 1 && (node.classList.contains("para") || node.classList.contains("table-block"))),
+    ),
+  );
+  const state = computeFlow();
+  if (stray || pageKey(state) !== pageKey(flowState)) {
+    flowState = state;
+    pendingSelection = snapshot;
+    renderSheets(state);
+    updateTelemetry();
+    return;
+  }
+  flowState = state;
+  if (touched && snapshot) restoreSelection(snapshot, { scroll: false });
+}
+
+// ---------------------------------------------------------------------------
+// Structural edits
+// ---------------------------------------------------------------------------
+
+function nextRoleAfter(paragraph, offset) {
+  if (offset === 0 && paragraph.text.length > 0) return paragraph.role;
+  const style = templateInfo.styles.find((entry) => entry.name === paragraph.role);
+  return style?.next ?? paragraph.role;
+}
+
+function removeBlocksJson(json, ids) {
+  const next = JSON.parse(json);
+  next.blocks = next.blocks.filter((block) => !ids.includes(block.id));
+  const remaining = new Set();
+  for (const block of next.blocks) {
+    remaining.add(block.id);
+    if (block.type === "table") {
+      for (const row of block.rows) for (const cell of row) if (cell) for (const p of cell.paragraphs) remaining.add(p.id);
+    }
+  }
+  next.marks = next.marks.filter((mark) => remaining.has(mark.from.id) && remaining.has(mark.to.id));
+  const out = JSON.stringify(next);
+  callWasm(() => wasm.validate_document(out));
+  return out;
+}
+
+/** Replace the prose selection with `text` (which may contain line breaks). */
+function replaceSelection(selection, text) {
+  flushNativeEdits();
+  const lines = text.replace(/\r/g, "").split("\n");
+  const kept = lines.length > 1 ? lines.filter((line) => line.trim() !== "") : lines;
+  if (!kept.length) kept.push("");
+  try {
+    let json = JSON.stringify(doc);
+    const { from, to } = selection;
+    if (selection.collapsed && selection.tables.length) {
+      json = removeBlocksJson(json, selection.tables);
+    } else {
+      json = callWasm(() => wasm.replace_range(json, from.id, from.offset, to.id, to.offset, ""));
+    }
+    let caret = { ...from };
+    kept.forEach((line, index) => {
+      if (index > 0) {
+        const current = JSON.parse(json).blocks.find((block) => block.id === caret.id);
+        const role = nextRoleAfter(current, caret.offset);
+        const ids = collectIds();
+        let counter = ids.size + 1;
+        while (ids.has(`p${counter}`) || JSON.parse(json).blocks.some((b) => b.id === `p${counter}`)) counter += 1;
+        const newId = `p${counter}`;
+        json = callWasm(() => wasm.split_paragraph(json, caret.id, caret.offset, newId, role));
+        caret = { id: newId, offset: 0 };
+      }
+      const clean = normalizeInlineText(line);
+      if (clean) {
+        json = callWasm(() =>
+          wasm.replace_range(json, caret.id, caret.offset, caret.id, caret.offset, clean),
+        );
+        caret = { id: caret.id, offset: caret.offset + clean.length };
+      }
+    });
+    applyResult(json, { selection: { anchor: caret, focus: caret } });
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+function splitAtSelection(selection) {
+  flushNativeEdits();
+  try {
+    let json = JSON.stringify(doc);
+    const { from, to } = selection;
+    if (!selection.collapsed) {
+      json = callWasm(() => wasm.replace_range(json, from.id, from.offset, to.id, to.offset, ""));
+    }
+    const paragraph = JSON.parse(json).blocks.find((block) => block.id === from.id);
+    const role = nextRoleAfter(paragraph, from.offset);
+    const newId = nextId("p");
+    json = callWasm(() => wasm.split_paragraph(json, from.id, from.offset, newId, role));
+    const caret = { id: newId, offset: 0 };
+    applyResult(json, { selection: { anchor: caret, focus: caret } });
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+function mergeWithNeighbour(id, backward) {
+  flushNativeEdits();
+  const index = doc.blocks.findIndex((block) => block.id === id);
+  const current = doc.blocks[index];
+  const neighbour = doc.blocks[backward ? index - 1 : index + 1];
+  if (!current || !neighbour) return;
+  try {
+    if (neighbour.type === "paragraph") {
+      const [first, second] = backward ? [neighbour, current] : [current, neighbour];
+      const caret = { id: first.id, offset: first.text.length };
+      const json = callWasm(() =>
+        wasm.replace_range(JSON.stringify(doc), first.id, first.text.length, second.id, 0, ""),
+      );
+      applyResult(json, { selection: { anchor: caret, focus: caret } });
+    } else if (!current.text && doc.blocks.length > 1) {
+      const json = removeBlocksJson(JSON.stringify(doc), [id]);
+      const target =
+        doc.blocks.slice(index + 1).find((block) => block.type === "paragraph") ??
+        [...doc.blocks.slice(0, index)].reverse().find((block) => block.type === "paragraph");
+      const caret = target ? { id: target.id, offset: backward ? 0 : 0 } : null;
+      applyResult(json, { selection: caret ? { anchor: caret, focus: caret } : null });
+    }
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+const BACKWARD_DELETES = new Set([
+  "deleteContentBackward",
+  "deleteWordBackward",
+  "deleteSoftLineBackward",
+  "deleteHardLineBackward",
+]);
+const FORWARD_DELETES = new Set([
+  "deleteContentForward",
+  "deleteWordForward",
+  "deleteSoftLineForward",
+  "deleteHardLineForward",
+]);
+
+function handleBeforeInput(event) {
+  if (closestCell(event.target)) return;
+  const type = event.inputType;
+  if (type === "historyUndo" || type === "historyRedo") {
+    event.preventDefault();
+    if (type === "historyUndo") undo();
+    else redo();
+    return;
+  }
+  if (type === "formatBold" || type === "formatItalic" || type === "formatUnderline") {
+    event.preventDefault();
+    toggleMark(type.slice(6).toLowerCase());
+    return;
+  }
+  const selection = getModelSelection();
+  if (!selection) {
+    event.preventDefault();
+    return;
+  }
+  selectionBeforeInput = selectionSnapshot();
+  const native = () => {
+    if (nativeEditId && nativeEditId !== selection.from.id) flushNativeEdits();
+    nativeEditId = selection.from.id;
+  };
+  if (type === "insertParagraph" || type === "insertLineBreak") {
+    event.preventDefault();
+    splitAtSelection(selection);
+  } else if (type === "insertText" || type === "insertReplacementText") {
+    if (sameParagraph(selection) && !selection.tables.length) return native();
+    event.preventDefault();
+    const data = event.data ?? event.dataTransfer?.getData("text/plain") ?? "";
+    replaceSelection(selection, data);
+  } else if (type === "insertCompositionText") {
+    native();
+  } else if (BACKWARD_DELETES.has(type) || FORWARD_DELETES.has(type) || type === "deleteContent") {
+    if (!selection.collapsed || selection.tables.length) {
+      if (sameParagraph(selection) && !selection.tables.length) return native();
+      event.preventDefault();
+      replaceSelection(selection, "");
+      return;
+    }
+    const block = findTopParagraph(selection.from.id);
+    const length = block?.text.length ?? 0;
+    if (BACKWARD_DELETES.has(type) && selection.from.offset === 0) {
+      event.preventDefault();
+      mergeWithNeighbour(selection.from.id, true);
+    } else if (FORWARD_DELETES.has(type) && selection.from.offset >= length) {
+      event.preventDefault();
+      mergeWithNeighbour(selection.from.id, false);
+    } else {
+      native();
+    }
+  } else {
+    // Paste, drop, cut, and rich formatting commands are handled explicitly.
+    event.preventDefault();
+  }
+}
+
+function handleNativeInput(event) {
+  if (closestCell(event.target)) return;
+  const id = nativeEditId ?? closestPara(window.getSelection()?.anchorNode)?.dataset.id;
+  if (id) syncParagraphFromDom(id);
+  scheduleSave();
+  updateTelemetry();
+  scheduleIdle();
+}
+
+function selectedPlainText(selection) {
+  const parts = [];
+  const order = doc.blocks;
+  const start = order.findIndex((block) => block.id === selection.from.id);
+  const end = order.findIndex((block) => block.id === selection.to.id);
+  for (let index = start; index <= end; index += 1) {
+    const block = order[index];
+    if (block.type !== "paragraph") {
+      parts.push(
+        block.rows
+          .map((row) => row.filter(Boolean).map((cell) => cell.paragraphs.map((p) => p.text).join(" ")).join("\t"))
+          .join("\n"),
+      );
+      continue;
+    }
+    const from = block.id === selection.from.id ? selection.from.offset : 0;
+    const to = block.id === selection.to.id ? selection.to.offset : block.text.length;
+    parts.push(block.text.slice(from, to));
+  }
+  return parts.join("\n");
+}
+
+function handleCopy(event, cut) {
+  if (closestCell(event.target)) return;
+  flushNativeEdits();
+  const selection = getModelSelection();
+  if (!selection || selection.collapsed) return;
+  event.preventDefault();
+  const range = window.getSelection().getRangeAt(0);
+  const holder = document.createElement("div");
+  holder.appendChild(range.cloneContents());
+  for (const node of holder.querySelectorAll("[contenteditable]")) node.removeAttribute("contenteditable");
+  event.clipboardData.setData("text/plain", selectedPlainText(selection));
+  event.clipboardData.setData("text/html", holder.innerHTML);
+  if (cut) replaceSelection(selection, "");
+}
+
+function handlePaste(event) {
+  if (event.target?.tagName === "TEXTAREA") return;
+  const html = event.clipboardData?.getData("text/html") || "";
+  const text = event.clipboardData?.getData("text/plain") || "";
+  const inCell = closestCell(event.target);
+  const inEditor = sheetsRoot().contains(event.target);
+  if (html.toLowerCase().includes("<table") || text.includes("\t")) {
+    event.preventDefault();
+    flushNativeEdits();
+    const afterId =
+      activeBlockId ?? activeParaId ?? doc.blocks[doc.blocks.length - 1]?.id;
+    if (!afterId) return;
+    try {
+      const json = callWasm(() =>
+        wasm.insert_table(JSON.stringify(doc), afterId, text, html),
+      );
+      applyResult(json);
+    } catch (err) {
+      showError(String(err));
+    }
+    return;
+  }
+  if (inCell) {
+    event.preventDefault();
+    document.execCommand("insertText", false, text);
+    return;
+  }
+  if (!inEditor) return;
+  event.preventDefault();
+  const selection = getModelSelection();
+  if (selection) replaceSelection(selection, text);
+}
+
+// ---------------------------------------------------------------------------
 // Operations
 // ---------------------------------------------------------------------------
 
 function selectedTopParagraphIds() {
-  const selection = window.getSelection();
-  if (!selection || !selection.rangeCount || selection.isCollapsed) return [];
-  const range = selection.getRangeAt(0);
-  const startElement = closestPara(range.startContainer);
-  const endElement = closestPara(range.endContainer);
-  if (!startElement || !endElement) return [];
-  const startIndex = doc.blocks.findIndex((block) => block.id === startElement.dataset.id);
-  const endIndex = doc.blocks.findIndex((block) => block.id === endElement.dataset.id);
+  const selection = getModelSelection();
+  if (!selection || selection.collapsed) return [];
+  const startIndex = doc.blocks.findIndex((block) => block.id === selection.from.id);
+  const endIndex = doc.blocks.findIndex((block) => block.id === selection.to.id);
   if (startIndex < 0 || endIndex < startIndex) return [];
   const ids = [];
   for (let index = startIndex; index <= endIndex; index += 1) {
@@ -955,21 +1508,12 @@ function clearStylePreview() {
 function scheduleStylePreview(role) {
   clearTimeout(stylePreviewTimer);
   stylePreviewTimer = setTimeout(() => {
-    const selection = window.getSelection();
-    if (!selection || selection.isCollapsed) return;
-    const range = selection.getRangeAt(0);
-    const startElement = closestPara(range.startContainer);
-    const endElement = closestPara(range.endContainer);
-    if (!startElement || !endElement) return;
-    const startIndex = doc.blocks.findIndex((block) => block.id === startElement.dataset.id);
-    const endIndex = doc.blocks.findIndex((block) => block.id === endElement.dataset.id);
-    if (startIndex < 0 || endIndex < startIndex) return;
+    const ids = selectedTopParagraphIds();
+    if (!ids.length) return;
     clearStylePreview();
     previewedStyle = [];
-    for (let index = startIndex; index <= endIndex; index += 1) {
-      const block = doc.blocks[index];
-      if (block.type !== "paragraph") continue;
-      const element = document.querySelector(`.para[data-id="${cssEscape(block.id)}"]`);
+    for (const id of ids) {
+      const element = paraElement(id);
       if (!element) continue;
       previewedStyle.push({
         element,
@@ -984,6 +1528,7 @@ function scheduleStylePreview(role) {
 
 function applyStyle(role) {
   clearStylePreview();
+  flushNativeEdits();
   let ids = selectedTopParagraphIds();
   if (!ids.length) {
     const id = activeParaId ?? doc.blocks.find((block) => block.type === "paragraph")?.id;
@@ -996,19 +1541,20 @@ function applyStyle(role) {
       json = callWasm(() => wasm.style_block(json, id, role));
     }
     activeParaId = ids[0];
-    applyResult(json);
+    applyResult(json, { selection: selectionSnapshot() });
   } catch (err) {
     showError(String(err));
   }
 }
 
 function cyclePage() {
-  const selected = selectedTopParagraphIds();
+  flushNativeEdits();
+  const selection = getModelSelection();
   let firstId;
   let lastId;
-  if (selected.length) {
-    firstId = selected[0];
-    lastId = selected[selected.length - 1];
+  if (selection && !selection.collapsed) {
+    firstId = selection.from.id;
+    lastId = selection.to.id;
   } else {
     const id = activeBlockId ?? activeParaId ?? doc.blocks[0]?.id;
     if (!id) return;
@@ -1029,7 +1575,7 @@ function cyclePage() {
         next === null ? undefined : next,
       ),
     );
-    applyResult(json);
+    applyResult(json, { selection: selectionSnapshot() });
   } catch (err) {
     showError(String(err));
   }
@@ -1037,6 +1583,7 @@ function cyclePage() {
 
 async function swapTemplate(name) {
   if (!name) return;
+  flushNativeEdits();
   let source;
   try {
     source = name === "default" ? wasm.default_template() : await fetchTemplate(name);
@@ -1052,66 +1599,151 @@ async function swapTemplate(name) {
   }
 }
 
-function closestPara(node) {
-  if (!node) return null;
-  const element = node.nodeType === 1 ? node : node.parentElement;
-  return element?.closest(".para[data-id]") ?? null;
+/** The current selection range for marks: prose or inside one cell. */
+function markRange() {
+  const cell = getCellSelection();
+  if (cell) return cell.collapsed ? null : { from: cell.from, to: cell.to, cell };
+  const selection = getModelSelection();
+  if (!selection || selection.collapsed) return null;
+  return { from: selection.from, to: selection.to };
 }
 
-function offsetAt(element, container, offset) {
-  const range = document.createRange();
-  range.selectNodeContents(element);
-  range.setEnd(container, offset);
-  return range.toString().length;
+function isMarkActive(kind, range) {
+  if (!range) return false;
+  return doc.marks.some(
+    (mark) =>
+      mark.kind === kind &&
+      comparePoints(mark.from, range.from) <= 0 &&
+      comparePoints(mark.to, range.to) >= 0,
+  );
 }
 
 function toggleMark(kind) {
-  const selection = window.getSelection();
-  if (!selection || !selection.rangeCount || selection.isCollapsed) return;
-  const range = selection.getRangeAt(0);
-  const startElement = closestPara(range.startContainer);
-  const endElement = closestPara(range.endContainer);
-  if (!startElement || !endElement) return;
-  const startId = startElement.dataset.id;
-  const endId = endElement.dataset.id;
-  const from = offsetAt(startElement, range.startContainer, range.startOffset);
-  const to =
-    startElement === endElement
-      ? offsetAt(startElement, range.endContainer, range.endOffset)
-      : offsetAt(endElement, range.endContainer, range.endOffset);
-  if (startElement === endElement && to <= from) return;
-  if (startElement !== endElement) {
-    const startIndex = doc.blocks.findIndex((block) => block.id === startId);
-    const endIndex = doc.blocks.findIndex((block) => block.id === endId);
-    if (startIndex < 0 || endIndex <= startIndex) return;
-  }
+  flushNativeEdits();
+  const cell = getCellSelection();
+  if (cell) commitCell(cell.table, cell.row, cell.col, cell.element);
+  const range = markRange();
+  if (!range) return;
+  const snapshot = selectionSnapshot();
   try {
     const json = callWasm(() =>
-      wasm.toggle_mark(JSON.stringify(doc), startId, from, endId, to, kind),
+      wasm.toggle_mark(
+        JSON.stringify(doc),
+        range.from.id,
+        range.from.offset,
+        range.to.id,
+        range.to.offset,
+        kind,
+      ),
     );
-    pendingSelection = { id: startId, from, to: startElement === endElement ? to : from };
-    applyResult(json);
+    applyResult(json, { selection: snapshot });
   } catch (err) {
     showError(String(err));
   }
 }
 
-function undo() {
-  if (!undoStack.length) return;
-  redoStack.push(JSON.stringify(doc));
-  doc = JSON.parse(undoStack.pop());
-  afterChange();
+// ---------------------------------------------------------------------------
+// Floating selection toolbar: shown near a non-empty selection, hidden on
+// collapse, scroll, Escape, and while a mouse drag is still selecting.
+// ---------------------------------------------------------------------------
+
+let barFrame = null;
+let pointerSelecting = false;
+let barSuppressedFor = null;
+let barScrollTimer = null;
+
+function selectionKey() {
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount) return "";
+  return `${selection.anchorOffset}:${selection.focusOffset}:${selection.toString().length}`;
 }
 
-function redo() {
-  if (!redoStack.length) return;
-  undoStack.push(JSON.stringify(doc));
-  doc = JSON.parse(redoStack.pop());
-  afterChange();
+function hideSelectionBar() {
+  const bar = $("#selection-bar");
+  if (bar) bar.hidden = true;
+}
+
+function scheduleSelectionBar() {
+  if (barFrame !== null) return;
+  barFrame = requestAnimationFrame(() => {
+    barFrame = null;
+    updateSelectionBar();
+  });
+}
+
+function updateSelectionBar() {
+  const bar = $("#selection-bar");
+  if (rulesOpen || pointerSelecting) return hideSelectionBar();
+  const range = markRange();
+  if (!range) {
+    barSuppressedFor = null;
+    return hideSelectionBar();
+  }
+  if (barSuppressedFor && barSuppressedFor === selectionKey()) return hideSelectionBar();
+  barSuppressedFor = null;
+  const domRange = window.getSelection().getRangeAt(0);
+  const rects = [...domRange.getClientRects()].filter(
+    (rect) => rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight,
+  );
+  if (!rects.length) return hideSelectionBar();
+  const left = Math.min(...rects.map((rect) => rect.left));
+  const right = Math.max(...rects.map((rect) => rect.right));
+  const top = Math.min(...rects.map((rect) => rect.top));
+  const bottom = Math.max(...rects.map((rect) => rect.bottom));
+  for (const button of bar.querySelectorAll("[data-mark]")) {
+    button.setAttribute("aria-pressed", String(isMarkActive(button.dataset.mark, range)));
+  }
+  bar.querySelector("[data-action=page]").hidden = Boolean(range.cell);
+  bar.hidden = false;
+  const width = bar.offsetWidth;
+  const height = bar.offsetHeight;
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  let y = coarse ? bottom + 12 : top - height - 8;
+  if (y < 8) y = Math.min(bottom + 8, window.innerHeight - height - 8);
+  if (y + height > window.innerHeight - 8) y = Math.max(8, top - height - 8);
+  const x = Math.max(8, Math.min(window.innerWidth - width - 8, (left + right) / 2 - width / 2));
+  bar.style.left = `${Math.round(x)}px`;
+  bar.style.top = `${Math.round(y)}px`;
+}
+
+function bindSelectionBar() {
+  const bar = $("#selection-bar");
+  bar.addEventListener("pointerdown", (event) => event.preventDefault());
+  bar.addEventListener("mousedown", (event) => event.preventDefault());
+  bar.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    event.preventDefault();
+    if (button.dataset.mark) toggleMark(button.dataset.mark);
+    else if (button.dataset.action === "page") cyclePage();
+    scheduleSelectionBar();
+  });
+  const root = sheetsRoot();
+  root.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button === 0) {
+      pointerSelecting = true;
+      hideSelectionBar();
+    }
+  });
+  window.addEventListener("pointerup", () => {
+    if (!pointerSelecting) return;
+    pointerSelecting = false;
+    scheduleSelectionBar();
+  });
+  window.addEventListener("pointercancel", () => {
+    pointerSelecting = false;
+  });
+  const onScroll = () => {
+    hideSelectionBar();
+    clearTimeout(barScrollTimer);
+    barScrollTimer = setTimeout(scheduleSelectionBar, 220);
+  };
+  window.addEventListener("scroll", onScroll, { passive: true, capture: true });
+  window.addEventListener("resize", scheduleSelectionBar);
 }
 
 // ---------------------------------------------------------------------------
-// Rules panel
+// Rules panel: live preview, diagnostics, and typesetting assist
 // ---------------------------------------------------------------------------
 
 function utf16ToByte(text, index) {
@@ -1122,11 +1754,9 @@ function byteToUtf16(text, byteIndex) {
   let bytes = 0;
   let index = 0;
   for (const ch of text) {
-    const length = encoder.encode(ch).length;
-    if (bytes + length > byteIndex) break;
-    bytes += length;
+    if (bytes >= byteIndex) break;
+    bytes += encoder.encode(ch).length;
     index += ch.length;
-    if (bytes === byteIndex) break;
   }
   return index;
 }
@@ -1138,33 +1768,214 @@ function ruleOffset(source, role) {
   return match.index + match[0].indexOf(role);
 }
 
+let currentAssist = null;
+const ASSIST_LABELS = {
+  declaration: "declaration",
+  property: "property",
+  value: "value",
+  fix: "fix",
+  block: "new rule",
+  page: "page rule",
+};
+
+function compactSuggestion(text) {
+  return text.replace(/\n\s*\n/g, " … ").replace(/\n\s*/g, " ").trim();
+}
+
+/** Ask the engine for a completion at the textarea caret. */
+function computeAssist() {
+  const input = $("#rules-input");
+  if (input.selectionStart !== input.selectionEnd) return null;
+  const value = input.value;
+  const cursor = input.selectionStart;
+  let result = null;
+  try {
+    result = JSON.parse(callWasm(() => wasm.assist_complete_at(value, utf16ToByte(value, cursor))));
+  } catch {
+    return null;
+  }
+  if (!result?.replacement) return null;
+  return {
+    kind: result.kind,
+    from: byteToUtf16(value, result.replacement.from),
+    to: byteToUtf16(value, result.replacement.to),
+    text: result.replacement.text,
+    alternatives: result.alternatives ?? [],
+    value,
+    cursor,
+  };
+}
+
+function ghostSuffix(assist) {
+  const typed = assist.value.slice(assist.from, assist.cursor);
+  const text = assist.text;
+  if (text.toLowerCase().startsWith(typed.toLowerCase())) return text.slice(typed.length);
+  const typedTrim = typed.trimStart();
+  const textTrim = text.trimStart();
+  if (typedTrim && textTrim.toLowerCase().startsWith(typedTrim.toLowerCase())) {
+    return textTrim.slice(typedTrim.length);
+  }
+  return `  → ${compactSuggestion(text)}`;
+}
+
+function updateGhost() {
+  const input = $("#rules-input");
+  const ghost = $("#rules-ghost");
+  const assist = currentAssist;
+  const value = input.value;
+  const lineEnd = value.indexOf("\n", input.selectionStart);
+  const rest = value.slice(input.selectionStart, lineEnd < 0 ? value.length : lineEnd);
+  if (!rulesOpen || !assist || rest.trim() !== "" || document.activeElement !== input) {
+    ghost.hidden = true;
+    return;
+  }
+  let suffix = ghostSuffix(assist);
+  const newline = suffix.indexOf("\n");
+  if (newline >= 0) suffix = `${suffix.slice(0, newline)} …`;
+  if (!suffix) {
+    ghost.hidden = true;
+    return;
+  }
+  ghost.innerHTML = `${escapeHtml(value.slice(0, input.selectionStart))}<span class="ghost-text">${escapeHtml(suffix)}</span>`;
+  ghost.style.width = `${input.clientWidth}px`;
+  ghost.style.height = `${input.clientHeight}px`;
+  ghost.hidden = false;
+  ghost.scrollTop = input.scrollTop;
+}
+
 function updateRulesSuggestion() {
   const box = $("#rules-suggestion");
   if (!rulesOpen) {
     box.hidden = true;
+    $("#rules-ghost").hidden = true;
+    currentAssist = null;
     return;
   }
-  const input = $("#rules-input");
-  const value = input.value;
-  const cursor = utf16ToByte(value, input.selectionStart);
-  let result = null;
-  try {
-    result = JSON.parse(callWasm(() => wasm.assist_complete_at(value, cursor)));
-  } catch {}
-  if (!result?.replacement) {
+  currentAssist = computeAssist();
+  updateGhost();
+  if (!currentAssist) {
     box.hidden = true;
     return;
   }
-  const text = result.replacement.text.replace(/\n/g, "⏎ ");
-  let html = `<kbd>Tab</kbd> <span class="ghost">${escapeHtml(text)}</span>`;
-  if (result.alternatives?.length) {
-    const alternatives = result.alternatives
-      .map((alternative) => alternative.replace(/\n/g, "⏎ "))
-      .join(" | ");
-    html += `<span class="alts">  ·  also ${escapeHtml(alternatives)}</span>`;
+  const label = ASSIST_LABELS[currentAssist.kind] ?? currentAssist.kind;
+  let html = `<button type="button" class="suggest primary-suggest" data-index="-1"><kbd>Tab</kbd> <span class="ghost">${escapeHtml(compactSuggestion(currentAssist.text))}</span></button><span class="kind">${escapeHtml(label)}</span>`;
+  if (currentAssist.alternatives.length) {
+    html += `<div class="alts">${currentAssist.alternatives
+      .map(
+        (alternative, index) =>
+          `<button type="button" class="suggest" data-index="${index}">${escapeHtml(compactSuggestion(alternative))}</button>`,
+      )
+      .join("")}</div>`;
   }
   box.innerHTML = html;
   box.hidden = false;
+}
+
+/** Replace `from..to` in the textarea, keeping native undo where possible. */
+function replaceInRules(from, to, text, caret = from + text.length) {
+  const input = $("#rules-input");
+  input.focus({ preventScroll: true });
+  input.setSelectionRange(from, to);
+  let done = false;
+  try {
+    done = document.execCommand("insertText", false, text);
+  } catch {}
+  if (!done || input.value.slice(from, from + text.length) !== text) {
+    input.setRangeText(text, from, to, "end");
+    input.dispatchEvent(new Event("input"));
+  }
+  input.setSelectionRange(caret, caret);
+}
+
+function acceptAssist(assist, alternativeIndex = -1) {
+  const text = alternativeIndex >= 0 ? assist.alternatives[alternativeIndex] : assist.text;
+  let caret = assist.from + text.length;
+  if (assist.kind === "block" || assist.kind === "page") {
+    const blank = text.indexOf("{\n  \n}");
+    const firstLine = text.indexOf("\n");
+    if (blank >= 0) caret = assist.from + blank + 4;
+    else if (firstLine >= 0) caret = assist.from + text.length - 1;
+  }
+  replaceInRules(assist.from, assist.to, text, caret);
+  rulesPreview();
+}
+
+const AUTO_PAIRS = { "{": "}", "(": ")", "[": "]", '"': '"', "'": "'" };
+const CLOSERS = new Set(["}", ")", "]"]);
+const PAIR_BEFORE = /^[\s)\]};:,]?$/;
+
+/** Auto-close brackets and quotes; returns true when the key was handled. */
+function handleAutoClose(event, input) {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return false;
+  const { selectionStart: start, selectionEnd: end, value } = input;
+  const key = event.key;
+  const next = value[end] ?? "";
+  const prev = value[start - 1] ?? "";
+  if (key === "Backspace") {
+    if (start === end && AUTO_PAIRS[prev] && AUTO_PAIRS[prev] === next) {
+      replaceInRules(start - 1, start + 1, "", start - 1);
+      return true;
+    }
+    return false;
+  }
+  if (AUTO_PAIRS[key] && start !== end) {
+    const inner = value.slice(start, end);
+    replaceInRules(start, end, key + inner + AUTO_PAIRS[key], start + 1);
+    input.setSelectionRange(start + 1, start + 1 + inner.length);
+    return true;
+  }
+  if (start !== end) return false;
+  if ((CLOSERS.has(key) || key === '"' || key === "'") && next === key) {
+    input.setSelectionRange(start + 1, start + 1);
+    return true;
+  }
+  if (key === "}") {
+    const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+    const prefix = value.slice(lineStart, start);
+    if (prefix.length >= 2 && prefix.trim() === "") {
+      replaceInRules(start - 2, start, "}", start - 1);
+      return true;
+    }
+    return false;
+  }
+  if (!AUTO_PAIRS[key]) return false;
+  if ((key === '"' || key === "'") && /[\w]/.test(prev)) return false;
+  if (!PAIR_BEFORE.test(next)) return false;
+  replaceInRules(start, end, key + AUTO_PAIRS[key], start + 1);
+  return true;
+}
+
+function handleRulesEnter(input) {
+  const value = input.value;
+  const position = input.selectionStart;
+  let replacement = null;
+  try {
+    replacement = JSON.parse(callWasm(() => wasm.assist_enter_at(value, utf16ToByte(value, position))));
+  } catch {}
+  let from = position;
+  let head = "";
+  if (replacement) {
+    from = byteToUtf16(value, replacement.from);
+    head = replacement.text;
+  }
+  const end = input.selectionEnd;
+  const formatted = value.slice(0, from) + head;
+  const lineStart = formatted.lastIndexOf("\n") + 1;
+  const linePrefix = formatted.slice(lineStart);
+  const indent = linePrefix.match(/^\s*/)?.[0] ?? "";
+  const opens = linePrefix.trimEnd().endsWith("{");
+  const closing = value.slice(end).match(/^[ \t]*\}/);
+  let insert;
+  let caretOffset;
+  if (opens && closing) {
+    insert = `${head}\n${indent}  \n${indent}`;
+    caretOffset = head.length + indent.length + 3;
+    replaceInRules(from, end + closing[0].length - 1, insert, from + caretOffset);
+  } else {
+    insert = `${head}\n${indent}${opens ? "  " : ""}`;
+    replaceInRules(from, end, insert, from + insert.length);
+  }
+  rulesPreview();
 }
 
 function rulesPreview() {
@@ -1187,7 +1998,7 @@ function rulesPreview() {
     } catch {}
     box.textContent = diagnostics.length
       ? diagnostics.map((entry) => entry.message).join("\n")
-      : String(err);
+      : `Keep typing — ${String(err)}`;
     applyButton.disabled = true;
     updateRulesSuggestion();
     return false;
@@ -1197,11 +2008,13 @@ function rulesPreview() {
 function toggleRules(force) {
   const open = force ?? !rulesOpen;
   if (open === rulesOpen) return;
+  flushNativeEdits();
   rulesOpen = open;
   $("#rules-panel").hidden = !rulesOpen;
   $("#app").classList.toggle("editing", rulesOpen);
   $("#rules-btn").setAttribute("aria-expanded", String(rulesOpen));
   const article = document.querySelector("article");
+  hideSelectionBar();
   if (rulesOpen) {
     article.inert = true;
     clearStylePreview();
@@ -1221,98 +2034,71 @@ function toggleRules(force) {
     article.inert = false;
     previewTemplate = null;
     $("#rules-suggestion").hidden = true;
+    $("#rules-ghost").hidden = true;
     $("#rules-apply").disabled = false;
     refreshTemplate();
+    if (activeParaId) {
+      const block = findTopParagraph(activeParaId);
+      if (block) setCaret({ id: activeParaId, offset: block.text.length });
+    }
     render();
-    if (activeParaId) focusParagraph(activeParaId, true);
   }
   requestAnimationFrame(fitScale);
 }
 
-function bindControls() {
-  $("#bold-btn").addEventListener("click", () => toggleMark("bold"));
-  $("#italic-btn").addEventListener("click", () => toggleMark("italic"));
-  $("#underline-btn").addEventListener("click", () => toggleMark("underline"));
-  $("#page-btn").addEventListener("click", cyclePage);
-  $("#rules-btn").addEventListener("click", () => toggleRules());
-  $("#undo-btn").addEventListener("click", undo);
-  $("#redo-btn").addEventListener("click", redo);
-  $("#print-btn").addEventListener("click", () => {
-    saveNow();
-    window.print();
-  });
-  $("#template-select").addEventListener("change", async (event) => {
-    const value = event.target.value;
-    event.target.value = "";
-    await swapTemplate(value);
-  });
-
+function bindRules() {
   const rulesInput = $("#rules-input");
-  rulesInput.addEventListener("input", () => {
-    rulesPreview();
-  });
+  rulesInput.addEventListener("input", () => rulesPreview());
   for (const eventName of ["keyup", "click", "select", "focus"]) {
-    rulesInput.addEventListener(eventName, () => updateRulesSuggestion());
+    rulesInput.addEventListener(eventName, (event) => {
+      if (eventName === "keyup" && ["Shift", "Control", "Meta", "Alt"].includes(event.key)) return;
+      updateRulesSuggestion();
+    });
   }
+  rulesInput.addEventListener("blur", () => {
+    $("#rules-ghost").hidden = true;
+  });
+  rulesInput.addEventListener("scroll", () => {
+    $("#rules-ghost").scrollTop = rulesInput.scrollTop;
+  });
   rulesInput.addEventListener("keydown", (event) => {
-    if (event.key === "Tab") {
-      event.preventDefault();
-      const value = rulesInput.value;
-      const cursor = utf16ToByte(value, rulesInput.selectionStart);
-      let result;
-      try {
-        result = JSON.parse(callWasm(() => wasm.assist_complete_at(value, cursor)));
-      } catch (err) {
-        showError(String(err));
-        return;
-      }
-      if (result.replacement) {
-        const from = byteToUtf16(value, result.replacement.from);
-        const to = byteToUtf16(value, result.replacement.to);
-        rulesInput.value =
-          value.slice(0, from) + result.replacement.text + value.slice(to);
-        let position = from + result.replacement.text.length;
-        if (result.kind === "block" || result.kind === "page") {
-          const inside = result.replacement.text.indexOf("\n");
-          if (inside >= 0) position = from + inside + 3;
-        }
-        rulesInput.selectionStart = rulesInput.selectionEnd = position;
-      } else {
-        const from = rulesInput.selectionStart;
-        const to = rulesInput.selectionEnd;
-        rulesInput.value = value.slice(0, from) + "  " + value.slice(to);
-        rulesInput.selectionStart = rulesInput.selectionEnd = from + 2;
-      }
-      rulesPreview();
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      const value = rulesInput.value;
-      const cursor = utf16ToByte(value, rulesInput.selectionStart);
-      let replacement = null;
-      try {
-        replacement = JSON.parse(callWasm(() => wasm.assist_enter_at(value, cursor)));
-      } catch {}
-      let nextValue = value;
-      let position = rulesInput.selectionStart;
-      if (replacement) {
-        const from = byteToUtf16(value, replacement.from);
-        const to = byteToUtf16(value, replacement.to);
-        nextValue = value.slice(0, from) + replacement.text + value.slice(to);
-        position = from + replacement.text.length;
-      }
-      const lineStart = nextValue.lastIndexOf("\n", position - 1) + 1;
-      const linePrefix = nextValue.slice(lineStart, position);
-      const indent = linePrefix.match(/^\s*/)?.[0] ?? "";
-      const extra = linePrefix.trimEnd().endsWith("{") ? "  " : "";
-      const insert = `\n${indent}${extra}`;
-      rulesInput.value =
-        nextValue.slice(0, position) + insert + nextValue.slice(position);
-      rulesInput.selectionStart = rulesInput.selectionEnd = position + insert.length;
-      rulesPreview();
-    } else if (event.key === "Escape") {
+    if (event.isComposing) return;
+    if (event.key === "Escape") {
       event.preventDefault();
       toggleRules(false);
+      return;
     }
+    if (handleAutoClose(event, rulesInput)) {
+      event.preventDefault();
+      return;
+    }
+    if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      const assist = event.shiftKey ? null : computeAssist();
+      if (assist) {
+        acceptAssist(assist);
+      } else if (event.shiftKey) {
+        const { selectionStart: start, value } = rulesInput;
+        const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+        if (value.startsWith("  ", lineStart)) replaceInRules(lineStart, lineStart + 2, "", Math.max(lineStart, start - 2));
+      } else {
+        const { selectionStart: start, selectionEnd: end } = rulesInput;
+        replaceInRules(start, end, "  ");
+      }
+      return;
+    }
+    if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      handleRulesEnter(rulesInput);
+    }
+  });
+  const box = $("#rules-suggestion");
+  box.addEventListener("mousedown", (event) => event.preventDefault());
+  box.addEventListener("click", (event) => {
+    const button = event.target.closest("button.suggest");
+    if (!button || !currentAssist) return;
+    const assist = computeAssist() ?? currentAssist;
+    acceptAssist(assist, Number(button.dataset.index));
   });
   $("#rules-apply").addEventListener("click", () => {
     if (!rulesPreview()) return;
@@ -1328,37 +2114,67 @@ function bindControls() {
   });
   $("#rules-cancel").addEventListener("click", () => toggleRules(false));
   $("#rules-defaults").addEventListener("click", () => {
-    rulesInput.value = wasm.default_template();
+    replaceInRules(0, rulesInput.value.length, wasm.default_template(), 0);
     rulesPreview();
-    updateRulesSuggestion();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Bindings
+// ---------------------------------------------------------------------------
+
+function bindControls() {
+  $("#page-btn").addEventListener("click", cyclePage);
+  $("#rules-btn").addEventListener("click", () => toggleRules());
+  $("#print-btn").addEventListener("click", () => {
+    flushNativeEdits();
+    saveNow();
+    window.print();
+  });
+  $("#template-select").addEventListener("change", async (event) => {
+    const value = event.target.value;
+    event.target.value = "";
+    await swapTemplate(value);
   });
   for (const button of document.querySelectorAll("aside button")) {
     button.addEventListener("mousedown", (event) => event.preventDefault());
   }
+  bindRules();
+  bindSelectionBar();
 
-  document.addEventListener("paste", (event) => {
-    const html = event.clipboardData?.getData("text/html") || "";
-    const text = event.clipboardData?.getData("text/plain") || "";
-    if (!html.toLowerCase().includes("<table") && !text.includes("\t")) return;
-    event.preventDefault();
-    const afterId =
-      activeBlockId ?? activeParaId ?? doc.blocks[doc.blocks.length - 1]?.id;
-    if (!afterId) return;
-    try {
-      const json = callWasm(() =>
-        wasm.insert_table(JSON.stringify(doc), afterId, text, html),
-      );
-      applyResult(json);
-    } catch (err) {
-      showError(String(err));
-    }
+  const root = sheetsRoot();
+  root.addEventListener("beforeinput", handleBeforeInput);
+  root.addEventListener("input", handleNativeInput);
+  root.addEventListener("compositionstart", (event) => {
+    if (closestCell(event.target)) return;
+    const selection = getModelSelection();
+    if (selection && !sameParagraph(selection)) replaceSelection(selection, "");
+    composing = true;
   });
+  root.addEventListener("compositionend", () => {
+    composing = false;
+    scheduleIdle();
+  });
+  root.addEventListener("copy", (event) => handleCopy(event, false));
+  root.addEventListener("cut", (event) => handleCopy(event, true));
+  root.addEventListener("dragstart", (event) => event.preventDefault());
+  root.addEventListener("drop", (event) => event.preventDefault());
+  root.addEventListener("focusout", (event) => {
+    if (!closestCell(event.target)) flushNativeEdits();
+  });
+  document.addEventListener("paste", handlePaste);
 
   document.addEventListener("selectionchange", () => {
+    scheduleSelectionBar();
     const selection = window.getSelection();
     if (!selection || !selection.rangeCount) return;
-    const element = closestPara(selection.anchorNode);
-    if (element && element.dataset.id !== activeParaId) {
+    if (closestCell(selection.anchorNode)) return;
+    const element = closestPara(selection.focusNode);
+    if (element && sheetsRoot().contains(element) && element.dataset.id !== activeParaId) {
+      if (nativeEditId && nativeEditId !== element.dataset.id) {
+        flushNativeEdits();
+        nativeEditId = null;
+      }
       activeParaId = element.dataset.id;
       activeBlockId = element.dataset.block ?? element.dataset.id;
       updateActiveStyle();
@@ -1374,6 +2190,10 @@ function bindControls() {
         toggleRules(false);
         return;
       }
+      if (!$("#selection-bar").hidden) {
+        barSuppressedFor = selectionKey();
+        hideSelectionBar();
+      }
       clearStylePreview();
       return;
     }
@@ -1384,12 +2204,13 @@ function bindControls() {
     } else if (event.altKey && event.key.toLowerCase() === "p" && !inTextarea) {
       event.preventDefault();
       cyclePage();
-    } else if (mod && !inTextarea && ["b", "i", "u"].includes(event.key.toLowerCase())) {
+    } else if (mod && !event.altKey && !inTextarea && ["b", "i", "u"].includes(event.key.toLowerCase())) {
       event.preventDefault();
-      const kind = event.key.toLowerCase() === "b" ? "bold" : event.key.toLowerCase() === "i" ? "italic" : "underline";
-      toggleMark(kind);
+      const key = event.key.toLowerCase();
+      toggleMark(key === "b" ? "bold" : key === "i" ? "italic" : "underline");
     } else if (mod && event.key.toLowerCase() === "s") {
       event.preventDefault();
+      flushNativeEdits();
       saveNow();
     } else if (mod && event.key.toLowerCase() === "z" && !inTextarea) {
       event.preventDefault();
@@ -1403,6 +2224,8 @@ function bindControls() {
 
   window.addEventListener("resize", fitScale);
   window.addEventListener("beforeprint", () => {
+    flushNativeEdits();
+    hideSelectionBar();
     for (const frame of document.querySelectorAll(".sheet-frame")) {
       frame.style.width = `${frame.dataset.width}px`;
       frame.style.height = `${frame.dataset.height}px`;

@@ -17,13 +17,6 @@
             <button id="page-btn" title="Cycle named page (Alt+P)">Page <kbd>Alt P</kbd></button>
             <button id="print-btn" title="Print / Save PDF (Ctrl+P)">Print</button>
           </div>
-          <div class="tool-row format-row" aria-label="Inline emphasis">
-            <button id="bold-btn" class="icon" title="Bold (Ctrl+B)"><b>B</b></button>
-            <button id="italic-btn" class="icon" title="Italic (Ctrl+I)"><i>I</i></button>
-            <button id="underline-btn" class="icon" title="Underline (Ctrl+U)"><u>U</u></button>
-            <button id="undo-btn" title="Undo (Ctrl+Z)">Undo</button>
-            <button id="redo-btn" title="Redo (Ctrl+Y)">Redo</button>
-          </div>
           <select id="template-select" title="Swap template" aria-label="Swap template">
             <option value="">Template…</option>
             <option value="default">Default</option>
@@ -35,12 +28,16 @@
         </div>
         <section id="rules-panel" class="rules-panel" hidden>
           <p class="rules-help">
-            One rule per paragraph style. <b>Body</b> supplies the defaults. Use
-            <b>next</b> for Enter. <b>Page</b> sets the paper. Press <b>Alt P</b> in
-            the report to turn a passage or table landscape. <b>Tab</b> completes
-            declarations and rule names; <b>Enter</b> formats the current line.
+            One rule per paragraph style. <b>Body</b> supplies the defaults, <b>next</b>
+            picks the style after Enter, and <b>Page</b> sets the paper. Type a few
+            letters (<b>col</b>, <b>fs13</b>, <b>center</b>, <b>Heading2</b>) and press
+            <b>Tab</b> to complete; <b>Enter</b> tidies the line. Brackets and quotes
+            close themselves.
           </p>
-          <textarea id="rules-input" spellcheck="false" aria-label="Typesetting rules"></textarea>
+          <div class="rules-editor">
+            <div id="rules-ghost" class="rules-ghost" aria-hidden="true" hidden></div>
+            <textarea id="rules-input" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Typesetting rules"></textarea>
+          </div>
           <div id="rules-suggestion" class="rules-suggestion" aria-live="polite" hidden></div>
           <div id="rules-diagnostics" class="diagnostics" role="alert"></div>
           <div class="rules-actions">
@@ -55,9 +52,24 @@
         </footer>
       </aside>
       <article aria-label="Report">
-        <div id="sheets" class="sheets"></div>
+        <div
+          id="sheets"
+          class="sheets"
+          contenteditable="true"
+          spellcheck="false"
+          role="textbox"
+          aria-multiline="true"
+          aria-label="Report text"
+        ></div>
       </article>
     </main>
+    <div id="selection-bar" class="selection-bar" role="toolbar" aria-label="Text formatting" hidden>
+      <button type="button" data-mark="bold" title="Bold (Ctrl+B)" aria-label="Bold"><b>B</b></button>
+      <button type="button" data-mark="italic" title="Italic (Ctrl+I)" aria-label="Italic"><i>I</i></button>
+      <button type="button" data-mark="underline" title="Underline (Ctrl+U)" aria-label="Underline"><u>U</u></button>
+      <span class="divider" aria-hidden="true"></span>
+      <button type="button" data-action="page" class="text" title="Cycle named page (Alt+P)">Page</button>
+    </div>
     <div id="error-bar" class="error-bar" hidden></div>
     <script type="module" src="/app.js"></script>
   </body>

@@ -107,7 +107,13 @@ pub fn check(source: &str) -> Vec<Diagnostic> {
         Ok(_) => Vec::new(),
         Err(EngineError::Template { message, span }) => {
             if message.starts_with("expected '}' to close") {
-                return Vec::new();
+                // Tolerate the open rule being typed, but still report what is
+                // wrong inside it.
+                let closed = format!("{source}\n}}");
+                return check(&closed)
+                    .into_iter()
+                    .filter(|diagnostic| diagnostic.span.end <= source.len())
+                    .collect();
             }
             if message.starts_with("expected a named block near") {
                 let tail = source.get(span.start..).unwrap_or("").trim();
@@ -121,6 +127,16 @@ pub fn check(source: &str) -> Vec<Diagnostic> {
             }
             let entry = source.get(span.start..span.end).unwrap_or("");
             if message.contains("check “") {
+                if let Some(key) = entry.trim().strip_suffix(':').map(str::trim) {
+                    if known_property(key) {
+                        let start = span.start + entry.find(key).unwrap_or(0);
+                        return vec![Diagnostic {
+                            message: format!("“{key}” needs a value — press Tab for suggestions."),
+                            span: Span::new(start, start + key.len()),
+                            suggestion: None,
+                        }];
+                    }
+                }
                 if let Some(colon) = entry.find(':') {
                     let key = entry[..colon].trim();
                     if !key.is_empty() && !known_property(key) {
@@ -241,6 +257,23 @@ mod tests {
         let diagnostic = &diagnostics[0];
         assert!(diagnostic.message.contains("font-weight"), "{diagnostic:?}");
         assert!(diagnostic.span.end > diagnostic.span.start);
+    }
+
+    #[test]
+    fn missing_values_point_to_tab_completion() {
+        let source = "Body {}\nShout { font-family: }";
+        let diagnostics = check(source);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(
+            diagnostics[0].message,
+            "“font-family” needs a value — press Tab for suggestions."
+        );
+        let span = diagnostics[0].span;
+        assert_eq!(&source[span.start..span.end], "font-family");
+        assert_eq!(
+            check("Body {}\nShout { font-family:")[0].message,
+            "“font-family” needs a value — press Tab for suggestions."
+        );
     }
 
     #[test]
