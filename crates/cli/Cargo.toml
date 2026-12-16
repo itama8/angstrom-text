@@ -1,0 +1,15 @@
+[package]
+name = "angstrom-cli"
+description = "Angstrom Text single native binary: headless commands + LAN serve"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "angstrom"
+path = "src/main.rs"
+
+[dependencies]
+angstrom-engine = { workspace = true }
