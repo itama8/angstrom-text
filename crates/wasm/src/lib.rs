@@ -2,12 +2,492 @@
 //!
 //! Thin `wasm-bindgen` surface over `angstrom-engine`. Every operation is the
 //! exact same engine function the CLI calls; this crate only marshals types
-//! across the JS boundary. Budget: < 200 KiB gzipped.
+//! across the JS boundary as JSON strings. Budget: < 200 KiB gzipped.
 
+use std::collections::BTreeMap;
+
+use angstrom_engine::{
+    apply_grid, apply_template as engine_apply_template, insert_table as engine_insert_table,
+    number_blocks, parse_grid_op_json, read_table_clipboard, reflow, resume,
+    set_cell as engine_set_cell, set_page as engine_set_page,
+    set_paragraph_text as engine_set_paragraph_text, style_block as engine_style_block,
+    toggle_mark as engine_toggle_mark, write_table_clipboard, Block, Document, EngineError,
+    FlowSource, FlowState, MarkKind, MarkPoint, MeasuredBlock, PageRule, PageSetup, Template,
+    DEFAULT_TEMPLATE, DOCUMENT_VERSION,
+};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
 use wasm_bindgen::prelude::*;
+
+fn to_js(err: EngineError) -> JsValue {
+    JsValue::from_str(&err.to_string())
+}
+
+fn js_error(message: impl AsRef<str>) -> JsValue {
+    JsValue::from_str(message.as_ref())
+}
+
+fn load(doc_json: &str) -> Result<(Document, Template), EngineError> {
+    let doc = Document::from_json(doc_json)?;
+    let template = Template::parse(&doc.template)?;
+    Ok((doc, template))
+}
 
 /// Engine schema version, surfaced for the web shell's telemetry pill.
 #[wasm_bindgen]
 pub fn document_version() -> u32 {
-    angstrom_engine::DOCUMENT_VERSION
+    DOCUMENT_VERSION
+}
+
+/// Engine crate version.
+#[wasm_bindgen]
+pub fn engine_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+/// The default starter template source.
+#[wasm_bindgen]
+pub fn default_template() -> String {
+    DEFAULT_TEMPLATE.to_string()
+}
+
+/// Validate a document JSON string against its embedded template.
+#[wasm_bindgen]
+pub fn validate_document(doc_json: &str) -> Result<String, JsValue> {
+    let (doc, template) = load(doc_json).map_err(to_js)?;
+    doc.validate(&template).map_err(to_js)?;
+    Ok(doc_json.to_string())
+}
+
+fn page_rule_json(rule: PageRule) -> Value {
+    json!({
+        "size": rule.size.map(|size| size.name()),
+        "orientation": rule.orientation.map(|orientation| orientation.name()),
+    })
+}
+
+/// Parse a template source into JSON: styles (own + resolved props), page
+/// setup, and template-order style names.
+#[wasm_bindgen]
+pub fn parse_template(source: &str) -> Result<String, JsValue> {
+    let template = Template::parse(source).map_err(to_js)?;
+    let styles: Vec<Value> = template
+        .styles
+        .iter()
+        .map(|style| {
+            json!({
+                "name": style.name,
+                "props": style.props,
+                "resolved": style.resolved,
+                "next": style.next,
+                "marker": style.marker,
+                "within": style.within,
+            })
+        })
+        .collect();
+    let numbered: Map<String, Value> = template
+        .page
+        .numbered
+        .iter()
+        .map(|(number, rule)| (number.to_string(), page_rule_json(*rule)))
+        .collect();
+    let named: Vec<Value> = template
+        .page
+        .named
+        .iter()
+        .map(|(name, rule)| {
+            let mut value = page_rule_json(*rule);
+            value["name"] = Value::String(name.clone());
+            value
+        })
+        .collect();
+    let value = json!({
+        "styles": styles,
+        "page": {
+            "all": page_rule_json(template.page.all),
+            "numbered": numbered,
+            "named": named,
+        },
+        "styleOrder": template.style_names().collect::<Vec<_>>(),
+    });
+    Ok(value.to_string())
+}
+
+/// Derived markers for top-level paragraphs, as JSON entries
+/// `{ block, id, marker, text }` (tables are skipped).
+#[wasm_bindgen]
+pub fn numbers(doc_json: &str) -> Result<String, JsValue> {
+    let (doc, template) = load(doc_json).map_err(to_js)?;
+    doc.validate(&template).map_err(to_js)?;
+    let roles: Vec<&str> = doc
+        .blocks
+        .iter()
+        .filter_map(|block| match block {
+            Block::Paragraph(paragraph) => Some(paragraph.role.as_str()),
+            Block::Table(_) => None,
+        })
+        .collect();
+    let markers = number_blocks(&roles, &template);
+    let mut entries = Vec::new();
+    let mut marker_index = 0usize;
+    for (block_index, block) in doc.blocks.iter().enumerate() {
+        let Block::Paragraph(paragraph) = block else {
+            continue;
+        };
+        let marker = markers.get(marker_index).cloned().flatten();
+        marker_index += 1;
+        if let Some(marker) = marker {
+            entries.push(json!({
+                "block": block_index,
+                "id": paragraph.id,
+                "marker": marker,
+                "text": paragraph.text,
+            }));
+        }
+    }
+    Ok(Value::Array(entries).to_string())
+}
+
+#[wasm_bindgen]
+pub fn style_block(doc_json: &str, id: &str, role: &str) -> Result<String, JsValue> {
+    let (doc, template) = load(doc_json).map_err(to_js)?;
+    let next = engine_style_block(&doc, &template, id, role).map_err(to_js)?;
+    next.to_json().map_err(to_js)
+}
+
+#[wasm_bindgen]
+pub fn set_paragraph_text(doc_json: &str, id: &str, text: &str) -> Result<String, JsValue> {
+    let (doc, template) = load(doc_json).map_err(to_js)?;
+    let next = engine_set_paragraph_text(&doc, &template, id, text).map_err(to_js)?;
+    next.to_json().map_err(to_js)
+}
+
+#[wasm_bindgen]
+pub fn set_page(
+    doc_json: &str,
+    first_id: &str,
+    last_id: &str,
+    page: Option<String>,
+) -> Result<String, JsValue> {
+    let (doc, template) = load(doc_json).map_err(to_js)?;
+    let next =
+        engine_set_page(&doc, &template, first_id, last_id, page.as_deref()).map_err(to_js)?;
+    next.to_json().map_err(to_js)
+}
+
+#[wasm_bindgen]
+pub fn apply_template(doc_json: &str, template_source: &str) -> Result<String, JsValue> {
+    let doc = Document::from_json(doc_json).map_err(to_js)?;
+    let next = engine_apply_template(&doc, template_source).map_err(to_js)?;
+    next.to_json().map_err(to_js)
+}
+
+fn parse_mark_kind(kind: &str) -> Result<MarkKind, EngineError> {
+    match kind {
+        "bold" => Ok(MarkKind::Bold),
+        "italic" => Ok(MarkKind::Italic),
+        "underline" => Ok(MarkKind::Underline),
+        _ => Err(EngineError::NotFound {
+            message: format!("unknown mark kind '{kind}'"),
+        }),
+    }
+}
+
+#[wasm_bindgen]
+pub fn toggle_mark(
+    doc_json: &str,
+    from_id: &str,
+    from_offset: usize,
+    to_id: &str,
+    to_offset: usize,
+    kind: &str,
+) -> Result<String, JsValue> {
+    let (doc, template) = load(doc_json).map_err(to_js)?;
+    let kind = parse_mark_kind(kind).map_err(to_js)?;
+    let from = MarkPoint {
+        id: from_id.to_string(),
+        offset: from_offset,
+    };
+    let to = MarkPoint {
+        id: to_id.to_string(),
+        offset: to_offset,
+    };
+    let next = engine_toggle_mark(&doc, &template, from, to, kind).map_err(to_js)?;
+    next.to_json().map_err(to_js)
+}
+
+#[wasm_bindgen]
+pub fn read_clipboard(text: &str, html: &str) -> Result<String, JsValue> {
+    let grid = read_table_clipboard(text, html).map_err(to_js)?;
+    serde_json::to_string(&grid).map_err(|err| js_error(err.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn insert_table(
+    doc_json: &str,
+    after_id: &str,
+    text: &str,
+    html: &str,
+) -> Result<String, JsValue> {
+    let (doc, template) = load(doc_json).map_err(to_js)?;
+    let grid = read_table_clipboard(text, html).map_err(to_js)?;
+    let next = engine_insert_table(&doc, &template, after_id, &grid).map_err(to_js)?;
+    next.to_json().map_err(to_js)
+}
+
+#[wasm_bindgen]
+pub fn set_cell(
+    doc_json: &str,
+    table_id: &str,
+    row: usize,
+    column: usize,
+    text: &str,
+) -> Result<String, JsValue> {
+    let (doc, template) = load(doc_json).map_err(to_js)?;
+    let next = engine_set_cell(&doc, &template, table_id, row, column, text).map_err(to_js)?;
+    next.to_json().map_err(to_js)
+}
+
+#[wasm_bindgen]
+pub fn write_clipboard(doc_json: &str, table_id: &str) -> Result<String, JsValue> {
+    let (doc, template) = load(doc_json).map_err(to_js)?;
+    doc.validate(&template).map_err(to_js)?;
+    let table = doc.blocks.iter().find_map(|block| match block {
+        Block::Table(table) if table.id == table_id => Some(table),
+        _ => None,
+    });
+    let Some(table) = table else {
+        return Err(to_js(EngineError::NotFound {
+            message: format!("unknown table id '{table_id}'"),
+        }));
+    };
+    let data = write_table_clipboard(&table.rows);
+    Ok(json!({ "text": data.text, "html": data.html }).to_string())
+}
+
+#[wasm_bindgen]
+pub fn grid_op(doc_json: &str, table_id: &str, op_json: &str) -> Result<String, JsValue> {
+    let (doc, template) = load(doc_json).map_err(to_js)?;
+    let op = parse_grid_op_json(op_json).map_err(to_js)?;
+    let next = apply_grid(&doc, &template, table_id, &op).map_err(to_js)?;
+    next.to_json().map_err(to_js)
+}
+
+/// Resolved sheet geometry for page `page_number` (0-indexed) and optional
+/// named page.
+#[wasm_bindgen]
+pub fn sheet_metrics(
+    template_source: &str,
+    page_number: usize,
+    name: Option<String>,
+) -> Result<String, JsValue> {
+    let template = Template::parse(template_source).map_err(to_js)?;
+    let sheet = template.page.sheet(page_number, name.as_deref());
+    Ok(json!({
+        "name": sheet.name,
+        "paper": sheet.paper,
+        "marginMM": sheet.margin_mm,
+        "margin": sheet.margin,
+        "gap": sheet.gap,
+        "width": sheet.width,
+        "height": sheet.height,
+        "measure": sheet.measure,
+        "room": sheet.room,
+    })
+    .to_string())
+}
+
+#[derive(Deserialize)]
+struct ReflowBlock {
+    #[serde(default)]
+    page: Option<String>,
+    #[serde(default)]
+    keep: bool,
+    measure: MeasuredBlock,
+}
+
+#[derive(Deserialize)]
+struct ReflowRequest {
+    template: String,
+    blocks: Vec<ReflowBlock>,
+    #[serde(default)]
+    before: Option<FlowState>,
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
+    first: Option<usize>,
+    #[serde(default)]
+    end: Option<usize>,
+    #[serde(default)]
+    budget: Option<usize>,
+}
+
+struct RequestSource {
+    setup: PageSetup,
+    blocks: Vec<ReflowBlock>,
+}
+
+fn suffix(measure: &MeasuredBlock, from: usize) -> MeasuredBlock {
+    let total = measure.ends.len().saturating_sub(1);
+    if from == 0 || total == 0 {
+        return measure.clone();
+    }
+    if from >= total {
+        return MeasuredBlock {
+            before: 0.0,
+            space: 0.0,
+            after: measure.after,
+            tail: measure.tail,
+            ends: vec![0.0],
+            starts: vec![measure.start(from)],
+            least: measure.least,
+            rest: measure.rest,
+            breaks: measure.breaks.as_ref().map(|_| vec![]),
+        };
+    }
+    let base = measure.ends[from];
+    let ends: Vec<f64> = measure.ends[from..].iter().map(|end| end - base).collect();
+    let starts: Vec<usize> = if measure.starts.len() > from {
+        measure.starts[from..].to_vec()
+    } else {
+        (0..ends.len()).map(|index| from + index).collect()
+    };
+    let breaks = measure
+        .breaks
+        .as_ref()
+        .map(|breaks| breaks.iter().skip(from).copied().collect());
+    MeasuredBlock {
+        before: 0.0,
+        space: 0.0,
+        after: measure.after,
+        tail: measure.tail,
+        ends,
+        starts,
+        least: measure.least,
+        rest: measure.rest,
+        breaks,
+    }
+}
+
+impl FlowSource for RequestSource {
+    fn count(&self) -> usize {
+        self.blocks.len()
+    }
+
+    fn setup(&self) -> &PageSetup {
+        &self.setup
+    }
+
+    fn page(&self, block: usize) -> Option<&str> {
+        self.blocks
+            .get(block)
+            .and_then(|entry| entry.page.as_deref())
+    }
+
+    fn keep(&self, block: usize) -> bool {
+        self.blocks.get(block).is_some_and(|entry| entry.keep)
+    }
+
+    fn measure(&self, block: usize, _width: f64, from: usize) -> MeasuredBlock {
+        suffix(&self.blocks[block].measure, from)
+    }
+}
+
+/// Paginate measured blocks. Request JSON:
+/// `{ template, blocks: [{ page?, keep?, measure }], before?, mode?, first?, end?, budget? }`.
+/// Returns a serialized `FlowState`.
+#[wasm_bindgen]
+pub fn reflow_pages(request_json: &str) -> Result<String, JsValue> {
+    let request: ReflowRequest =
+        serde_json::from_str(request_json).map_err(|err| js_error(err.to_string()))?;
+    let template = Template::parse(&request.template).map_err(to_js)?;
+    let source = RequestSource {
+        setup: template.page,
+        blocks: request.blocks,
+    };
+    let state = if request.mode.as_deref() == Some("resume") {
+        let Some(before) = request.before.as_ref() else {
+            return Err(js_error("resume requires a previous FlowState in 'before'"));
+        };
+        resume(&source, before, request.budget)
+    } else {
+        let first = request.first.unwrap_or(0);
+        let end = request.end.unwrap_or_else(|| source.count());
+        reflow(&source, request.before.as_ref(), first, end, request.budget)
+    };
+    serde_json::to_string(&state).map_err(|err| js_error(err.to_string()))
+}
+
+/// Map of resolved style properties for each role, for CSS generation in the
+/// web shell.
+#[wasm_bindgen]
+pub fn resolved_styles(source: &str) -> Result<String, JsValue> {
+    let template = Template::parse(source).map_err(to_js)?;
+    let mut styles: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    for style in &template.styles {
+        styles.insert(style.name.clone(), style.resolved.clone());
+    }
+    serde_json::to_string(&styles).map_err(|err| js_error(err.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DOC: &str = r#"{
+        "version": 2,
+        "template": "Body {} Title { marker: \"1.\"; next: Body; }",
+        "blocks": [
+            { "type": "paragraph", "id": "p1", "role": "Title", "text": "Hello" }
+        ],
+        "marks": []
+    }"#;
+
+    #[test]
+    fn json_exports_work_on_success_paths() {
+        assert_eq!(document_version(), 2);
+        assert!(!engine_version().is_empty());
+        assert!(default_template().contains("Body {"));
+
+        let template = parse_template(DEFAULT_TEMPLATE).unwrap();
+        let template: Value = serde_json::from_str(&template).unwrap();
+        assert!(template["styleOrder"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("Body")));
+        assert_eq!(template["page"]["named"][0]["name"], "Landscape");
+
+        let metrics = sheet_metrics(DEFAULT_TEMPLATE, 0, None).unwrap();
+        let metrics: Value = serde_json::from_str(&metrics).unwrap();
+        assert_eq!(metrics["name"], "A4portrait");
+        assert!(metrics["room"].as_f64().unwrap() > 900.0);
+
+        assert_eq!(validate_document(DOC).unwrap(), DOC);
+        let numbers: Value = serde_json::from_str(&numbers(DOC).unwrap()).unwrap();
+        assert_eq!(numbers[0]["marker"], "1.");
+        assert_eq!(numbers[0]["text"], "Hello");
+    }
+
+    #[test]
+    fn clipboard_and_reflow_json_exports() {
+        let grid = read_clipboard("a\tb\nc\td", "").unwrap();
+        let grid: Value = serde_json::from_str(&grid).unwrap();
+        assert_eq!(grid[1][1]["text"], "d");
+
+        let request = r#"{
+            "template": "Body {}",
+            "blocks": [
+                { "measure": {
+                    "before": 0, "space": 0, "after": 0, "tail": 0,
+                    "ends": [0, 100, 200], "starts": [0, 1, 2],
+                    "least": 2, "rest": 2, "breaks": null
+                } }
+            ],
+            "first": 0,
+            "end": 1
+        }"#;
+        let state: Value = serde_json::from_str(&reflow_pages(request).unwrap()).unwrap();
+        assert_eq!(state["pages"].as_array().unwrap().len(), 1);
+        assert!(state["pending"].is_null());
+    }
 }

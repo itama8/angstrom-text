@@ -12,4 +12,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 angstrom-engine = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 wasm-bindgen = { workspace = true }
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

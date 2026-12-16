@@ -13,9 +13,10 @@ runs identically in any browser on any device.
 > **Status:** in active development for the Fireworks Ultra-fast Buildathon
 > (Dec 14–20, 2026), **Indie Track**, built with **Claude Code** connected to
 > **Fireworks Nexus** (model option **Nexus Auto**, model `auto`). The pure
-> Rust engine core and starter templates are implemented; the CLI, WASM
-> bridge, and web editor are next. See [Current status](#current-status).
-> Performance and size figures below are targets until measured.
+> Rust engine core, starter templates, headless CLI, and WASM bridge are
+> implemented; the web editor and `serve` mode are next. See
+> [Current status](#current-status). Performance and size figures below are
+> targets where not yet measured.
 
 See [RULES.md](RULES.md) for the event rules and compliance checklist that
 govern this repo.
@@ -74,18 +75,32 @@ Prerequisites:
 - If a system `cargo` shadows rustup's, use `~/.cargo/bin/cargo`.
 
 ```bash
-cargo test --workspace                    # engine tests
+cargo test --workspace                    # engine, WASM JSON, CLI, and template tests
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 cargo build --release                     # native binary: target/release/angstrom
-wasm-pack build --release crates/wasm     # WASM module for the web editor (planned)
-angstrom serve                            # LAN editor, URL + QR (planned)
+wasm-pack build crates/wasm --target web --release --out-dir ../../web/pkg
+                                          # WASM module for the web editor (generated output)
+./target/release/angstrom bench 1000      # edit + markers + reflow benchmark
+./target/release/angstrom --help          # (use `angstrom`) headless CLI usage
 ```
 
-CLI commands currently implemented: `angstrom version`, `angstrom --help`.
-All other subcommands (`new`, `read`, `numbers`, `edit`, `style`,
-`style-block`, `page`, `insert-table`, `set-cell`, `template`, `bench`,
-`serve`) are planned.
+CLI commands currently implemented: `version`, `new`, `read`, `numbers`,
+`edit`, `style`, `style-block`, `page`, `insert-table`, `set-cell`, `grid`,
+`template`, `bench`, plus `--help`. `serve` is planned with the web editor.
+Example headless flow:
+
+```bash
+angstrom new doc.omakase
+angstrom edit doc.omakase a.omakase p1 "Water Supply Proposal"
+angstrom insert-table a.omakase b.omakase p1 table.tsv
+angstrom page b.omakase c.omakase t1 t1 Landscape
+angstrom set-cell c.omakase d.omakase t1 2 2 "2.75"
+angstrom numbers d.omakase
+```
+
+If a system `rustc` shadows rustup's, prefix the `wasm-pack` command with
+`PATH="$HOME/.cargo/bin:$PATH"`.
 
 ### Model settings
 
@@ -104,22 +119,22 @@ All other subcommands (`new`, `read`, `numbers`, `edit`, `style`,
 | `crates/engine` `flow` | Implemented: deterministic pagination arithmetic (`reflow`, `resume`, `shift`, `at_top`) over host-supplied measurements |
 | `crates/engine` `tables`, `clipboard` | Implemented: rectangular table grid ops (insert/delete/move rows/cols, merge/split, clear, widths/freeze, set cell), zero-DOM HTML/TSV clipboard reader and writer with limits |
 | `crates/engine` `draft`, `assist` | Planned |
-| `crates/wasm` | Scaffold (`document_version`) |
-| `crates/cli` | Scaffold (`version`, `--help`) |
+| `crates/wasm` | Implemented: JSON bridge over engine operations (`validate_document`, `parse_template`, `numbers`, edits, clipboard/table grid, `sheet_metrics`, `reflow_pages`) |
+| `crates/cli` | Implemented: `version`, `new`, `read`, `numbers`, `edit`, `style`, `style-block`, `page`, `insert-table`, `set-cell`, `grid`, `template`, `bench`; `serve` planned |
 | `web/` editor | Planned; fonts and OFL licenses present |
 | `templates/` starter templates | Implemented: proposal, engineering-report, essay, notes (shared 15-role core contract; rationale in [docs/report-formatting.md](docs/report-formatting.md)) |
-| `angstrom bench` | Planned |
+| `angstrom bench` | Implemented |
 
 ## Performance & size budgets
 
 | Metric | Target | Measured |
 | --- | --- | --- |
-| Engine edit + marker recount + reflow (1,000 paragraphs) | < 1 ms | Not yet measured |
-| WASM module, gzipped | < 200 KiB | Not yet measured |
-| Initial web payload (JS + CSS + WASM, excl. fonts), gzipped | < 250 KiB | Not yet measured |
-| Release native binary (with embedded web app) | < 5 MiB | Not yet measured |
-| Browser warm load to first keystroke | < 100 ms | Not yet measured |
-| Print fidelity | Screen breaks == `@media print` PDF breaks | Not yet measured |
+| Engine edit + marker recount + reflow (1,000 paragraphs) | < 1 ms | **0.639 ms avg / 0.598 ms min** (release, `angstrom bench 1000`, 25 runs, Dec 16 2026) |
+| WASM module, gzipped | < 200 KiB | **137,735 bytes (~134.5 KiB)** (`wasm-pack --release`, `wasm-opt` disabled) |
+| Initial web payload (JS + CSS + WASM, excl. fonts), gzipped | < 250 KiB | Not yet measured (web editor pending) |
+| Release native binary (with embedded web app) | < 5 MiB | 560 KiB without embedded web app; embedded size not yet measured |
+| Browser warm load to first keystroke | < 100 ms | Not yet measured (web editor pending) |
+| Print fidelity | Screen breaks == `@media print` PDF breaks | Not yet measured (web editor pending) |
 
 ## License
 

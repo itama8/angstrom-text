@@ -5,6 +5,8 @@
 //! browser or headless renderer supplies [`MeasuredBlock`] values through
 //! [`FlowSource`].
 
+use serde::{Deserialize, Serialize};
+
 use crate::pages::PageSetup;
 
 /// A block's measurements supplied by the host.
@@ -15,7 +17,7 @@ use crate::pages::PageSetup;
 /// is dropped at the top of a page. `least` and `rest` are the fewest units
 /// to leave on either side of a page break. `breaks`, when present, marks
 /// which units may start a page.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MeasuredBlock {
     pub before: f64,
     pub space: f64,
@@ -53,14 +55,14 @@ pub trait FlowSource {
 }
 
 /// Where a page starts in the document.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Position {
     pub block: usize,
     pub offset: usize,
 }
 
 /// One laid-out page.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Page {
     /// Block where the page starts.
     pub block: usize,
@@ -77,7 +79,7 @@ pub struct Page {
 /// `pages` mirrors the incremental algorithm: slots may be `None` after
 /// [`shift`] invalidates pages inside an edit, and are recomputed by
 /// [`reflow`] / [`resume`]. Fully settled results contain only `Some` pages.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct FlowState {
     pub pages: Vec<Option<Page>>,
     /// Index of the first unsettled page when a reflow hit its page budget.

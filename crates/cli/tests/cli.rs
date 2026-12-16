@@ -1,0 +1,266 @@
+//! End-to-end headless CLI workflow tests.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use angstrom_engine::Document;
+
+fn temp_dir(name: &str) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!(
+        "angstrom-cli-{name}-{}-{nanos}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn run(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_angstrom"))
+        .args(args)
+        .output()
+        .expect("run angstrom")
+}
+
+fn ok(args: &[&str]) -> String {
+    let output = run(args);
+    assert!(
+        output.status.success(),
+        "command failed: {args:?}\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn path_str(path: &Path) -> &str {
+    path.to_str().unwrap()
+}
+
+fn read_doc(path: &Path) -> Document {
+    Document::from_json(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn version_and_help_work() {
+    let version = ok(&["version"]);
+    assert!(version.contains("angstrom "));
+    assert!(version.contains(".omakase v2"));
+    let help = ok(&["--help"]);
+    assert!(help.contains("insert-table"));
+    assert!(help.contains("bench"));
+}
+
+#[test]
+fn end_to_end_headless_workflow() {
+    let dir = temp_dir("workflow");
+    let p = |name: &str| dir.join(name);
+    let doc1 = p("1.omakase");
+    let doc2 = p("2.omakase");
+    let doc3 = p("3.omakase");
+    let doc4 = p("4.omakase");
+    let doc5 = p("5.omakase");
+    let doc6 = p("6.omakase");
+    let doc7 = p("7.omakase");
+    let doc8 = p("8.omakase");
+    let tsv = p("table.tsv");
+    let template_file = p("custom.template");
+
+    ok(&["new", path_str(&doc1)]);
+    let created = read_doc(&doc1);
+    assert_eq!(created.blocks.len(), 1);
+    assert_eq!(created.version, 2);
+
+    ok(&[
+        "edit",
+        path_str(&doc1),
+        path_str(&doc2),
+        "p1",
+        "Water Supply Proposal",
+    ]);
+    let edited_text = read_doc(&doc2).to_json().unwrap();
+    assert!(edited_text.contains("Water Supply Proposal"));
+
+    ok(&[
+        "style-block",
+        path_str(&doc2),
+        path_str(&doc3),
+        "p1",
+        "Title",
+    ]);
+    // Restyling the same role still validates and produces an equal document.
+    assert_eq!(read_doc(&doc3).blocks, read_doc(&doc2).blocks);
+
+    fs::write(&tsv, "Stage\tFlow (MLD)\nIntake\t2.50\nFiltration\t5.00\n").unwrap();
+    ok(&[
+        "insert-table",
+        path_str(&doc3),
+        path_str(&doc4),
+        "p1",
+        path_str(&tsv),
+    ]);
+    let inserted = read_doc(&doc4);
+    assert_eq!(inserted.blocks.len(), 2);
+    let table_id = match &inserted.blocks[1] {
+        angstrom_engine::Block::Table(table) => table.id.clone(),
+        _ => panic!("expected table block"),
+    };
+    assert_eq!(table_id, "t1");
+
+    ok(&[
+        "page",
+        path_str(&doc4),
+        path_str(&doc5),
+        "t1",
+        "t1",
+        "Landscape",
+    ]);
+    let paged = read_doc(&doc5);
+    let angstrom_engine::Block::Table(table) = &paged.blocks[1] else {
+        panic!("expected table");
+    };
+    assert_eq!(table.page.as_deref(), Some("Landscape"));
+
+    ok(&[
+        "set-cell",
+        path_str(&doc5),
+        path_str(&doc6),
+        "t1",
+        "2",
+        "2",
+        "2.75",
+    ]);
+    let edited = read_doc(&doc6);
+    let angstrom_engine::Block::Table(table) = &edited.blocks[1] else {
+        panic!("expected table");
+    };
+    let cell = table.rows[1][1].as_ref().unwrap();
+    assert_eq!(cell.paragraphs[0].text, "2.75");
+    assert_eq!(cell.value, None);
+
+    ok(&[
+        "grid",
+        path_str(&doc6),
+        path_str(&doc7),
+        "t1",
+        r#"{"type":"insert","axis":"row","index":2,"count":1}"#,
+    ]);
+    let gridded = read_doc(&doc7);
+    let angstrom_engine::Block::Table(table) = &gridded.blocks[1] else {
+        panic!("expected table");
+    };
+    assert_eq!(table.rows.len(), 4);
+
+    fs::write(
+        &template_file,
+        "Body { font-size: 12pt; }\nTitle { marker: \"1.\"; next: Body; }\nPage Landscape { orientation: landscape; }\n",
+    )
+    .unwrap();
+    let before_template = read_doc(&doc7);
+    ok(&[
+        "template",
+        path_str(&doc7),
+        path_str(&doc8),
+        path_str(&template_file),
+    ]);
+    let retemplated = read_doc(&doc8);
+    assert!(retemplated.template.contains("marker: \"1.\""));
+    assert_eq!(retemplated.blocks, before_template.blocks);
+    let numbers = ok(&["numbers", path_str(&doc8)]);
+    assert_eq!(numbers.trim(), "p1\t1.\tWater Supply Proposal");
+
+    let rendered = ok(&["read", path_str(&doc8)]);
+    assert!(rendered.contains("\"version\": 2"));
+    assert!(rendered.contains("\"type\": \"table\""));
+
+    // Existing outputs are never overwritten.
+    let failed = run(&["new", path_str(&doc1)]);
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("already exists"));
+    assert_eq!(read_doc(&doc1), created);
+}
+
+#[test]
+fn commands_reject_invalid_requests_without_creating_outputs() {
+    let dir = temp_dir("errors");
+    let p = |name: &str| dir.join(name);
+    let doc1 = p("1.omakase");
+    let out = p("out.omakase");
+    ok(&["new", path_str(&doc1)]);
+
+    for args in [
+        vec!["read", path_str(&p("missing.omakase"))],
+        vec![
+            "style-block",
+            path_str(&doc1),
+            path_str(&out),
+            "p1",
+            "Missing",
+        ],
+        vec![
+            "page",
+            path_str(&doc1),
+            path_str(&out),
+            "p1",
+            "p1",
+            "Missing",
+        ],
+        vec![
+            "set-cell",
+            path_str(&doc1),
+            path_str(&out),
+            "t1",
+            "1",
+            "1",
+            "x",
+        ],
+        vec!["edit", path_str(&doc1), path_str(&out), "missing", "x"],
+        vec!["edit", path_str(&doc1), path_str(&out), "p1", "a\nb"],
+        vec!["style", path_str(&doc1), path_str(&out), "9", "Body"],
+    ] {
+        let output = run(&args);
+        assert!(!output.status.success(), "{args:?} should fail");
+        assert!(!out.exists(), "{args:?} must not create output");
+    }
+
+    // Invalid template file leaves output absent.
+    let bad_template = p("bad.template");
+    fs::write(&bad_template, "Title {}").unwrap();
+    let output = run(&[
+        "template",
+        path_str(&doc1),
+        path_str(&out),
+        path_str(&bad_template),
+    ]);
+    assert!(!output.status.success());
+    assert!(!out.exists());
+
+    // Style by 1-based paragraph number.
+    let styled = p("styled.omakase");
+    ok(&["style", path_str(&doc1), path_str(&styled), "1", "Body"]);
+    assert_eq!(
+        match &read_doc(&styled).blocks[0] {
+            angstrom_engine::Block::Paragraph(paragraph) => paragraph.role.clone(),
+            _ => panic!("expected paragraph"),
+        },
+        "Body"
+    );
+}
+
+#[test]
+fn bench_command_reports_timings() {
+    let output = ok(&["bench", "100"]);
+    assert!(
+        output.contains("angstrom bench: 100 paragraphs"),
+        "{output}"
+    );
+    assert!(
+        output.contains("edit + marker recount + reflow"),
+        "{output}"
+    );
+}

@@ -21,8 +21,8 @@ pub use clipboard::{
     TableClipboard, MAX_CELLS, MAX_INPUT_CHARS,
 };
 pub use document::{
-    apply_template, set_page, style_block, toggle_mark, validate, Block, Cell, CellValue, Document,
-    Freeze, Mark, MarkKind, MarkPoint, Paragraph, Table, TemplateContext,
+    apply_template, set_page, set_paragraph_text, style_block, toggle_mark, validate, Block, Cell,
+    CellValue, Document, Freeze, Mark, MarkKind, MarkPoint, Paragraph, Table, TemplateContext,
 };
 pub use error::{EngineError, Span, ValidationCode, ValidationError};
 pub use flow::{
@@ -30,7 +30,7 @@ pub use flow::{
 };
 pub use markers::{digit_path, number_blocks, outer_path, parse_marker};
 pub use pages::{px, snap, Orientation, PageRule, PageSetup, PaperSize, Sheet, GAP_MM, MARGIN_MM};
-pub use tables::{apply_grid, insert_table, set_cell, Axis, GridOp};
+pub use tables::{apply_grid, insert_table, parse_grid_op_json, set_cell, Axis, GridOp};
 pub use template::{
     parse as parse_template, StyleRule, Template, DEFAULT_TEMPLATE, STYLE_PROPERTIES,
     TEMPLATE_PROPERTIES,

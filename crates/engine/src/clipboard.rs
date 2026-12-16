@@ -5,6 +5,8 @@
 //! slot, covered slots are `None`), and stripped of source styling. Plain
 //! tab-separated text is the fallback. Clipboard content is never executed.
 
+use serde::{Deserialize, Serialize};
+
 use crate::document::{Cell, CellValue};
 use crate::error::EngineError;
 use crate::tables::normalize_newlines;
@@ -15,7 +17,7 @@ pub const MAX_CELLS: usize = 10_000;
 pub const MAX_INPUT_CHARS: usize = 1_000_000;
 
 /// One imported clipboard cell.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClipCell {
     pub text: String,
     pub value: Option<CellValue>,

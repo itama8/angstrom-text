@@ -7,6 +7,8 @@
 
 use std::collections::HashSet;
 
+use serde_json::Value;
+
 use crate::clipboard::ClipboardGrid;
 use crate::document::{Block, Cell, Document, Freeze, Paragraph, Table};
 use crate::error::EngineError;
@@ -672,6 +674,137 @@ pub fn apply_grid(
         .retain(|mark| !removed.contains(&mark.from.id) && !removed.contains(&mark.to.id));
     next.validate(template)?;
     Ok(next)
+}
+
+fn value_usize(value: &Value, key: &str) -> Result<usize, String> {
+    value
+        .get(key)
+        .and_then(Value::as_u64)
+        .and_then(|number| usize::try_from(number).ok())
+        .ok_or_else(|| format!("missing or invalid '{key}'"))
+}
+
+fn value_usize_or(value: &Value, keys: &[&str]) -> Result<usize, String> {
+    for key in keys {
+        if let Some(number) = value
+            .get(*key)
+            .and_then(Value::as_u64)
+            .and_then(|number| usize::try_from(number).ok())
+        {
+            return Ok(number);
+        }
+    }
+    Err(format!("missing or invalid '{}'", keys[0]))
+}
+
+fn parse_axis(value: &Value) -> Result<Axis, String> {
+    match value.get("axis").and_then(Value::as_str) {
+        Some("row") => Ok(Axis::Row),
+        Some("column") => Ok(Axis::Column),
+        _ => Err("axis must be \"row\" or \"column\"".to_string()),
+    }
+}
+
+fn parse_grid_op_value(value: &Value) -> Result<GridOp, String> {
+    let kind = value
+        .get("type")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing grid op 'type'".to_string())?;
+    match kind {
+        "insert" => Ok(GridOp::Insert {
+            axis: parse_axis(value)?,
+            index: value_usize(value, "index")?,
+            count: value.get("count").and_then(Value::as_u64).unwrap_or(1) as usize,
+        }),
+        "delete" => Ok(GridOp::Delete {
+            axis: parse_axis(value)?,
+            index: value_usize(value, "index")?,
+            count: value.get("count").and_then(Value::as_u64).unwrap_or(1) as usize,
+        }),
+        "move" => Ok(GridOp::Move {
+            axis: parse_axis(value)?,
+            index: value_usize(value, "index")?,
+            delta: value
+                .get("delta")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| "missing or invalid 'delta'".to_string())?
+                as isize,
+        }),
+        "merge" => Ok(GridOp::Merge {
+            row: value_usize_or(value, &["row", "r"])?,
+            column: value_usize_or(value, &["column", "c"])?,
+            bottom: value_usize(value, "bottom")?,
+            right: value_usize(value, "right")?,
+        }),
+        "split" => Ok(GridOp::Split {
+            row: value_usize_or(value, &["row", "r"])?,
+            column: value_usize_or(value, &["column", "c"])?,
+        }),
+        "clear" => {
+            let cells = value
+                .get("cells")
+                .and_then(Value::as_array)
+                .ok_or_else(|| "missing 'cells'".to_string())?
+                .iter()
+                .map(|pair| {
+                    let pair = pair
+                        .as_array()
+                        .ok_or_else(|| "cells must be [row, column] pairs".to_string())?;
+                    if pair.len() != 2 {
+                        return Err("cells must be [row, column] pairs".to_string());
+                    }
+                    let row = pair[0]
+                        .as_u64()
+                        .ok_or_else(|| "invalid cell row".to_string())?
+                        as usize;
+                    let column = pair[1]
+                        .as_u64()
+                        .ok_or_else(|| "invalid cell column".to_string())?
+                        as usize;
+                    Ok((row, column))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            Ok(GridOp::Clear { cells })
+        }
+        "widths" => {
+            let widths = match value.get("widths") {
+                None | Some(Value::Null) => None,
+                Some(Value::Array(items)) => Some(
+                    items
+                        .iter()
+                        .map(|item| {
+                            item.as_f64()
+                                .ok_or_else(|| "widths must be numbers".to_string())
+                        })
+                        .collect::<Result<Vec<_>, String>>()?,
+                ),
+                Some(_) => return Err("widths must be an array or null".to_string()),
+            };
+            Ok(GridOp::SetWidths(widths))
+        }
+        "freeze" => {
+            let freeze = match value.get("freeze") {
+                None | Some(Value::Null) => None,
+                Some(object) => Some(Freeze {
+                    rows: value_usize(object, "rows")?,
+                    columns: value_usize(object, "columns")?,
+                }),
+            };
+            Ok(GridOp::SetFreeze(freeze))
+        }
+        other => Err(format!("unknown grid op '{other}'")),
+    }
+}
+
+/// Parse a grid operation from JSON.
+///
+/// Accepted `type` values: `insert`, `delete`, `move`, `merge`, `split`,
+/// `clear`, `widths`, `freeze`.
+pub fn parse_grid_op_json(source: &str) -> Result<GridOp, EngineError> {
+    let value: Value = serde_json::from_str(source).map_err(|err| EngineError::Table {
+        message: err.to_string(),
+    })?;
+    parse_grid_op_value(&value).map_err(|message| EngineError::Table { message })
 }
 
 #[cfg(test)]

@@ -181,6 +181,35 @@ struct ParagraphInfo {
     utf16_len: usize,
 }
 
+#[derive(Clone, Copy)]
+enum Location {
+    Block(usize),
+    CellParagraph {
+        block: usize,
+        row: usize,
+        column: usize,
+        paragraph: usize,
+    },
+}
+
+impl Location {
+    fn path(self, suffix: &str) -> String {
+        match self {
+            Self::Block(index) => format!("blocks[{index}]{suffix}"),
+            Self::CellParagraph {
+                block,
+                row,
+                column,
+                paragraph,
+            } => format!("blocks[{block}].rows[{row}][{column}].paragraphs[{paragraph}]{suffix}"),
+        }
+    }
+}
+
+fn cell_path(block: usize, row: usize, column: usize, suffix: &str) -> String {
+    format!("blocks[{block}].rows[{row}][{column}]{suffix}")
+}
+
 struct Validator<'a, T: TemplateContext> {
     template: &'a T,
     ids: HashSet<&'a str>,
@@ -218,13 +247,12 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
         }
 
         for (index, block) in doc.blocks.iter().enumerate() {
-            let path = format!("blocks[{index}]");
             match block {
                 Block::Paragraph(paragraph) => {
-                    self.validate_paragraph(paragraph, Flow::Prose, &path)?;
+                    self.validate_paragraph(paragraph, Flow::Prose, Location::Block(index))?;
                 }
                 Block::Table(table) => {
-                    self.validate_table(table, index, &path)?;
+                    self.validate_table(table, index)?;
                 }
             }
         }
@@ -236,19 +264,19 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
         Ok(())
     }
 
-    fn register_id(&mut self, id: &'a str, path: &str) -> Result<(), EngineError> {
+    fn register_id(&mut self, id: &'a str, location: Location) -> Result<(), EngineError> {
         if id.trim().is_empty() {
             return Err(EngineError::validation(
                 ValidationCode::InvalidId,
                 "block id must not be empty",
-                path,
+                location.path(".id"),
             ));
         }
         if !self.ids.insert(id) {
             return Err(EngineError::validation(
                 ValidationCode::DuplicateId,
                 format!("duplicate block id '{id}'"),
-                path,
+                location.path(".id"),
             ));
         }
         Ok(())
@@ -258,21 +286,21 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
         &mut self,
         paragraph: &'a Paragraph,
         flow: Flow,
-        path: &str,
+        location: Location,
     ) -> Result<(), EngineError> {
-        self.register_id(&paragraph.id, &format!("{path}.id"))?;
+        self.register_id(&paragraph.id, location)?;
         if !self.template.has_role(&paragraph.role) {
             return Err(EngineError::validation(
                 ValidationCode::UnknownRole,
                 format!("unknown role '{}'", paragraph.role),
-                format!("{path}.role"),
+                location.path(".role"),
             ));
         }
         if paragraph.text.contains(['\n', '\r']) {
             return Err(EngineError::validation(
                 ValidationCode::ParagraphContainsNewline,
                 "paragraph text must not contain '\\n' or '\\r'",
-                format!("{path}.text"),
+                location.path(".text"),
             ));
         }
         if let Some(page) = &paragraph.page {
@@ -280,37 +308,37 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
                 return Err(EngineError::validation(
                     ValidationCode::UnknownPage,
                     format!("unknown named page '{page}'"),
-                    format!("{path}.page"),
+                    location.path(".page"),
                 ));
             }
         }
 
         let order = self.next_order;
         self.next_order += 1;
+        let utf16_len = if paragraph.text.is_ascii() {
+            paragraph.text.len()
+        } else {
+            paragraph.text.encode_utf16().count()
+        };
         self.paragraphs.insert(
             &paragraph.id,
             ParagraphInfo {
                 flow,
                 order,
-                utf16_len: paragraph.text.encode_utf16().count(),
+                utf16_len,
             },
         );
         Ok(())
     }
 
-    fn validate_table(
-        &mut self,
-        table: &'a Table,
-        block_index: usize,
-        path: &str,
-    ) -> Result<(), EngineError> {
-        self.register_id(&table.id, &format!("{path}.id"))?;
+    fn validate_table(&mut self, table: &'a Table, block_index: usize) -> Result<(), EngineError> {
+        self.register_id(&table.id, Location::Block(block_index))?;
         if let Some(page) = &table.page {
             if !self.template.has_named_page(page) {
                 return Err(EngineError::validation(
                     ValidationCode::UnknownPage,
                     format!("unknown named page '{page}'"),
-                    format!("{path}.page"),
+                    Location::Block(block_index).path(".page"),
                 ));
             }
         }
@@ -320,7 +348,7 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
             return Err(EngineError::validation(
                 ValidationCode::NonRectangularTable,
                 "table must have at least one row",
-                format!("{path}.rows"),
+                format!("blocks[{block_index}].rows"),
             ));
         }
         let width = rows[0].len();
@@ -328,7 +356,7 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
             return Err(EngineError::validation(
                 ValidationCode::NonRectangularTable,
                 "table must have at least one column",
-                format!("{path}.rows[0]"),
+                format!("blocks[{block_index}].rows[0]"),
             ));
         }
         for (r, row) in rows.iter().enumerate() {
@@ -336,7 +364,7 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
                 return Err(EngineError::validation(
                     ValidationCode::NonRectangularTable,
                     format!("row {r} has {} cells, expected {width}", row.len()),
-                    format!("{path}.rows[{r}]"),
+                    format!("blocks[{block_index}].rows[{r}]"),
                 ));
             }
         }
@@ -346,13 +374,12 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
         let mut covered_until = vec![0usize; width];
         for (r, row) in rows.iter().enumerate() {
             for (c, slot) in row.iter().enumerate() {
-                let cell_path = format!("{path}.rows[{r}][{c}]");
                 if covered_until[c] > r {
                     if slot.is_some() {
                         return Err(EngineError::validation(
                             ValidationCode::OverlappingCells,
                             "slot covered by a merged cell must be null",
-                            &cell_path,
+                            cell_path(block_index, r, c, ""),
                         ));
                     }
                     continue;
@@ -361,7 +388,7 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
                     return Err(EngineError::validation(
                         ValidationCode::MissingCell,
                         "null slot is not covered by a merged cell",
-                        &cell_path,
+                        cell_path(block_index, r, c, ""),
                     ));
                 };
 
@@ -377,7 +404,7 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
                             "cell span {}x{} at ({r}, {c}) is invalid or out of bounds",
                             cell.row_span, cell.col_span
                         ),
-                        &cell_path,
+                        cell_path(block_index, r, c, ""),
                     ));
                 }
                 for covered in covered_until.iter_mut().skip(c).take(cell.col_span) {
@@ -385,7 +412,7 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
                         return Err(EngineError::validation(
                             ValidationCode::OverlappingCells,
                             "merged cell overlaps another merged cell",
-                            &cell_path,
+                            cell_path(block_index, r, c, ""),
                         ));
                     }
                     *covered = r + cell.row_span;
@@ -396,7 +423,7 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
                         return Err(EngineError::validation(
                             ValidationCode::InvalidCellValue,
                             "cell value must be a finite number",
-                            format!("{cell_path}.value"),
+                            cell_path(block_index, r, c, ".value"),
                         ));
                     }
                 }
@@ -405,7 +432,7 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
                     return Err(EngineError::validation(
                         ValidationCode::EmptyCellParagraphs,
                         "table cell must contain at least one paragraph",
-                        format!("{cell_path}.paragraphs"),
+                        cell_path(block_index, r, c, ".paragraphs"),
                     ));
                 }
                 let flow = Flow::Cell {
@@ -417,7 +444,12 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
                     self.validate_paragraph(
                         paragraph,
                         flow,
-                        &format!("{cell_path}.paragraphs[{p}]"),
+                        Location::CellParagraph {
+                            block: block_index,
+                            row: r,
+                            column: c,
+                            paragraph: p,
+                        },
                     )?;
                 }
             }
@@ -428,7 +460,7 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
                 return Err(EngineError::validation(
                     ValidationCode::InvalidWidths,
                     format!("widths has {} entries, expected {width}", widths.len()),
-                    format!("{path}.widths"),
+                    format!("blocks[{block_index}].widths"),
                 ));
             }
             for (column, width_value) in widths.iter().enumerate() {
@@ -436,7 +468,7 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
                     return Err(EngineError::validation(
                         ValidationCode::InvalidWidths,
                         format!("column width {width_value} is outside [64, 4000]"),
-                        format!("{path}.widths[{column}]"),
+                        format!("blocks[{block_index}].widths[{column}]"),
                     ));
                 }
             }
@@ -451,7 +483,7 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
                         freeze.rows,
                         rows.len()
                     ),
-                    format!("{path}.freeze.rows"),
+                    format!("blocks[{block_index}].freeze.rows"),
                 ));
             }
             if freeze.columns > width {
@@ -461,7 +493,7 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
                         "frozen columns {} exceed column count {width}",
                         freeze.columns
                     ),
-                    format!("{path}.freeze.columns"),
+                    format!("blocks[{block_index}].freeze.columns"),
                 ));
             }
         }
@@ -562,7 +594,7 @@ pub fn style_block(
         message: format!("unknown paragraph id '{id}'"),
     })?;
     paragraph.role = role.to_string();
-    next.validate(template)?;
+    // Changing to another existing role preserves every validation invariant.
     Ok(next)
 }
 
@@ -904,6 +936,45 @@ pub fn toggle_mark(
 
     let mut next = doc.clone();
     next.marks = marks;
+    next.validate(template)?;
+    Ok(next)
+}
+
+/// Replace a paragraph's text, clamping mark endpoints anchored in it.
+///
+/// Marks that collapse to an empty range inside this paragraph are dropped.
+/// Paragraph text must not contain line breaks.
+pub fn set_paragraph_text(
+    doc: &Document,
+    template: &Template,
+    id: &str,
+    text: &str,
+) -> Result<Document, EngineError> {
+    doc.validate(template)?;
+    if text.contains(['\n', '\r']) {
+        return Err(EngineError::validation(
+            ValidationCode::ParagraphContainsNewline,
+            "paragraph text must not contain '\\n' or '\\r'",
+            format!("paragraph '{id}'.text"),
+        ));
+    }
+    let mut next = doc.clone();
+    let Some(paragraph) = find_paragraph_mut(&mut next, id) else {
+        return Err(EngineError::NotFound {
+            message: format!("unknown paragraph id '{id}'"),
+        });
+    };
+    paragraph.text = text.to_string();
+    let new_len = text.encode_utf16().count();
+    next.marks.retain_mut(|mark| {
+        if mark.from.id == id {
+            mark.from.offset = mark.from.offset.min(new_len);
+        }
+        if mark.to.id == id {
+            mark.to.offset = mark.to.offset.min(new_len);
+        }
+        !(mark.from.id == id && mark.to.id == id && mark.from.offset >= mark.to.offset)
+    });
     next.validate(template)?;
     Ok(next)
 }
@@ -2171,5 +2242,49 @@ mod tests {
             .validation_code(),
             Some(ValidationCode::InvalidMarkEndpoint)
         );
+    }
+
+    #[test]
+    fn set_paragraph_text_clamps_and_drops_marks() {
+        let template = edit_template();
+        let doc = mark_doc();
+        let marked = toggle_mark(
+            &doc,
+            &template,
+            point("p1", 2),
+            point("p1", 8),
+            MarkKind::Bold,
+        )
+        .unwrap();
+
+        // Shorter text clamps the end offset.
+        let shorter = set_paragraph_text(&marked, &template, "p1", "Hello").unwrap();
+        assert_eq!(shorter.marks.len(), 1);
+        assert_eq!(shorter.marks[0].from, point("p1", 2));
+        assert_eq!(shorter.marks[0].to, point("p1", 5));
+
+        // A collapse to an empty range drops the mark.
+        let collapsed = set_paragraph_text(&marked, &template, "p1", "Hi").unwrap();
+        assert!(collapsed.marks.is_empty());
+
+        // Cross-paragraph marks clamp only the edited endpoint.
+        let spanning = toggle_mark(
+            &doc,
+            &template,
+            point("p1", 3),
+            point("p2", 2),
+            MarkKind::Italic,
+        )
+        .unwrap();
+        let edited = set_paragraph_text(&spanning, &template, "p1", "x").unwrap();
+        assert_eq!(edited.marks.len(), 1);
+        assert_eq!(edited.marks[0].from, point("p1", 1));
+        assert_eq!(edited.marks[0].to, point("p2", 2));
+
+        assert!(set_paragraph_text(&doc, &template, "p1", "a\nb").is_err());
+        assert!(matches!(
+            set_paragraph_text(&doc, &template, "missing", "x"),
+            Err(EngineError::NotFound { .. })
+        ));
     }
 }

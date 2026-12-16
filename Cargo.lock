@@ -23,6 +23,8 @@ name = "angstrom-wasm"
 version = "0.1.0"
 dependencies = [
  "angstrom-engine",
+ "serde",
+ "serde_json",
  "wasm-bindgen",
 ]
 
