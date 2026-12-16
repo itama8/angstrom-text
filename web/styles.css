@@ -904,9 +904,6 @@ main.building article {
   .aside-tools > #rules-btn {
     flex: none;
   }
-  .aside-tools .tool-row {
-    flex-wrap: nowrap;
-  }
   .aside-tools select {
     width: auto;
     max-width: 150px;

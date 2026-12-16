@@ -16,6 +16,7 @@
           <div class="tool-row">
             <button id="page-btn" title="Change the kind of page from this page on (Alt+P)">Page <span id="page-kind" class="page-kind">Standard</span> <kbd>Alt P</kbd></button>
             <button id="print-btn" title="Print / Save PDF (Ctrl+P)">Print</button>
+            <button id="docx-btn" type="button">Download DOCX</button>
           </div>
         </div>
         <section id="rules-panel" class="rules-panel" hidden>
@@ -44,6 +45,11 @@
         <footer>
           <span id="telemetry"></span>
           <span id="save-status" role="status"></span>
+          <div id="docx-status" role="status"></div>
+          <details id="docx-notes" hidden>
+            <summary>DOCX layout notes</summary>
+            <ul></ul>
+          </details>
         </footer>
       </aside>
       <article aria-label="Report">

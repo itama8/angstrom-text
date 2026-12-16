@@ -61,6 +61,47 @@ pub fn validate_document(doc_json: &str) -> Result<String, JsValue> {
     Ok(doc_json.to_string())
 }
 
+/// Binary export plus separately readable layout warnings. Fonts are supplied
+/// by the editor on demand, keeping them out of the startup WASM payload.
+#[wasm_bindgen]
+pub struct WordDownload(angstrom_engine::DocxExport);
+
+#[wasm_bindgen]
+impl WordDownload {
+    pub fn warnings_json(&self) -> String {
+        json!(self.0.warnings).to_string()
+    }
+
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.0.bytes
+    }
+}
+
+#[wasm_bindgen]
+pub fn export_docx(
+    doc_json: &str,
+    serif: &[u8],
+    serif_italic: &[u8],
+    serif_semibold: &[u8],
+    serif_semibold_italic: &[u8],
+    sans: &[u8],
+    sans_semibold: &[u8],
+) -> Result<WordDownload, JsValue> {
+    use angstrom_engine::FontFace;
+    let doc = Document::from_json(doc_json).map_err(to_js)?;
+    let faces = [
+        FontFace::regular("Source Serif 4", serif),
+        FontFace::italic_face("Source Serif 4", serif_italic),
+        FontFace::regular("Source Serif 4 Semibold", serif_semibold),
+        FontFace::italic_face("Source Serif 4 Semibold", serif_semibold_italic),
+        FontFace::regular("Source Sans 3", sans),
+        FontFace::regular("Source Sans 3 Semibold", sans_semibold),
+    ];
+    angstrom_engine::export_docx(&doc, &faces)
+        .map(WordDownload)
+        .map_err(to_js)
+}
+
 fn page_rule_json(rule: PageRule) -> Value {
     json!({
         "size": rule.size.map(|size| size.name()),

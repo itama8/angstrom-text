@@ -3490,6 +3490,53 @@ function bindShare() {
     .catch(() => {});
 }
 
+async function downloadDocx() {
+  const button = $("#docx-btn");
+  const status = $("#docx-status");
+  const notes = $("#docx-notes");
+  button.disabled = true;
+  status.textContent = "Preparing DOCX…";
+  notes.hidden = true;
+  notes.open = false;
+  try {
+    flushNativeEdits();
+    const snapshot = JSON.stringify(doc);
+    const fonts = await Promise.all([
+      "SourceSerif4-Regular.ttf", "SourceSerif4-It.ttf",
+      "SourceSerif4-Semibold.ttf", "SourceSerif4-SemiboldIt.ttf",
+      "SourceSans3-Regular.ttf", "SourceSans3-Semibold.ttf",
+    ].map(async (file) => {
+      const response = await fetch(`/fonts/${file}`);
+      if (!response.ok) throw new Error(`Could not load ${file}`);
+      return new Uint8Array(await response.arrayBuffer());
+    }));
+    const result = wasm.export_docx(snapshot, ...fonts);
+    const warnings = JSON.parse(result.warnings_json());
+    const blob = new Blob([result.into_bytes()], {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "report.docx";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notes.querySelector("ul").replaceChildren(...warnings.map((warning) => {
+      const item = document.createElement("li");
+      item.textContent = warning;
+      return item;
+    }));
+    notes.hidden = warnings.length === 0;
+    status.textContent = warnings.length ? "DOCX ready with layout notes." : "DOCX ready.";
+  } catch (err) {
+    status.textContent = `DOCX export failed: ${err.message ?? String(err)}`;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function bindControls() {
   $("#page-btn").addEventListener("click", cyclePage);
   $("#rules-btn").addEventListener("click", () => toggleRules());
@@ -3498,6 +3545,7 @@ function bindControls() {
     saveNow();
     window.print();
   });
+  $("#docx-btn").addEventListener("click", downloadDocx);
   for (const button of document.querySelectorAll("aside button")) {
     button.addEventListener("mousedown", (event) => event.preventDefault());
   }
