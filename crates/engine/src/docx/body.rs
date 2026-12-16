@@ -5,12 +5,12 @@
 //! in the export experiments):
 //! - Every paragraph references its role's named style; inline marks become
 //!   direct run formatting; derived markers are prepended as runs.
-//! - `keepNext` comes from the template's `keep:`/`next` rules and is
+//! - `keepNext` comes from the template’s `keep` rule and is
 //!   cancelled where the next block changes page kind; a block with
 //!   `keep: previous` is held by putting `keepNext` on the block above.
 //! - A table's CSS margins are folded into the neighbouring paragraphs'
 //!   spacing; rows cannot split, header rows repeat on continuation pages,
-//!   and cell paragraphs keep with the next row so the table holds together.
+//!   and `keepNext` links only rows that the editor would not separate.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -18,6 +18,7 @@ use super::props;
 use super::styles::{run_rpr, style_ppr, Ctx, Numerals, RoleStyle};
 use super::xml::escape;
 use crate::document::{Block, Document, MarkKind, Table as DocTable};
+use crate::flow::WIDOW_LINES;
 use crate::markers::number_blocks;
 use crate::pages::{FolioPosition, Sheet};
 
@@ -290,6 +291,28 @@ fn rule_border(setting: &str, kind: &str, table: &BTreeMap<String, String>) -> S
     format!("<w:{kind} w:val=\"single\" w:sz=\"{eighths}\" w:space=\"0\" w:color=\"{color}\"/>")
 }
 
+/// Boundaries where table rows must stay together in the exported file.
+fn table_row_links(block: &DocTable, header_rows: usize, bind_next: bool) -> Vec<bool> {
+    let rows = block.rows.len();
+    let mut links = vec![false; rows];
+    for (index, link) in links.iter_mut().enumerate() {
+        let boundary = index + 1;
+        *link = if boundary == rows {
+            bind_next
+        } else {
+            // No break within the frozen header or before its first data row.
+            boundary <= header_rows || boundary < WIDOW_LINES || rows - boundary < WIDOW_LINES
+        };
+    }
+    for (index, row) in block.rows.iter().enumerate() {
+        for cell in row.iter().flatten() {
+            let last = index + cell.row_span - 1;
+            links[index..last].fill(true);
+        }
+    }
+    links
+}
+
 /// `w:tbl` for one table block.
 fn table_xml(
     ctx: &Ctx,
@@ -309,6 +332,7 @@ fn table_xml(
         .freeze
         .map(|freeze| freeze.rows.min(rows))
         .unwrap_or(1.min(rows));
+    let links = table_row_links(block, header_rows, bind_next);
     let width_full = table.get("width").map(String::as_str) != Some("auto");
 
     // Equal columns under fixed layout, like the editor's CSS.
@@ -414,7 +438,11 @@ fn table_xml(
 
     for (row_index, row) in block.rows.iter().enumerate() {
         let header = row_index < header_rows;
-        let last_row = row_index + 1 == rows;
+        let keep_next = if links[row_index] {
+            "<w:keepNext/>"
+        } else {
+            "<w:keepNext w:val=\"0\"/>"
+        };
         let mut trpr = String::from("<w:cantSplit/>");
         if header {
             trpr.push_str("<w:tblHeader/>");
@@ -440,7 +468,7 @@ fn table_xml(
                             String::new()
                         };
                         out.push_str(&format!(
-                            "<w:tc><w:tcPr><w:tcW w:w=\"{spanned}\" w:type=\"dxa\"/>{span}<w:vMerge/></w:tcPr><w:p/></w:tc>"
+                            "<w:tc><w:tcPr><w:tcW w:w=\"{spanned}\" w:type=\"dxa\"/>{span}<w:vMerge/></w:tcPr><w:p><w:pPr>{keep_next}</w:pPr></w:p></w:tc>"
                         ));
                         column += anchor.col_span;
                         continue;
@@ -494,11 +522,7 @@ fn table_xml(
             // One paragraph per cell; the cell's own paragraphs are lines of
             // it, separated by breaks — how the editor renders them.
             let mut ppr = format!("<w:pStyle w:val=\"{}\"/>", escape(&style.role));
-            if !last_row || bind_next {
-                ppr.push_str("<w:keepNext/>");
-            } else {
-                ppr.push_str("<w:keepNext w:val=\"0\"/>");
-            }
+            ppr.push_str(keep_next);
             ppr.push_str(&match style.line {
                 Some(line) => {
                     format!("<w:spacing w:before=\"0\" w:after=\"0\" w:line=\"{line}\" w:lineRule=\"exact\"/>")
@@ -762,12 +786,6 @@ pub(crate) fn build(
             Block::Table(_) => None,
         })
         .collect();
-    let page_of = |index: usize| -> Option<String> {
-        doc.blocks.get(index).and_then(|block| match block {
-            Block::Paragraph(paragraph) => paragraph.page.clone(),
-            Block::Table(table) => table.page.clone(),
-        })
-    };
     let style_of = |index: usize| -> Option<RoleStyle> {
         match doc.blocks.get(index) {
             Some(Block::Paragraph(paragraph)) => {
@@ -826,16 +844,15 @@ pub(crate) fn build(
                     // Cancel the style's keepNext at a page-kind change (or
                     // the end of the document): the editor leaves the block
                     // on the earlier page there.
-                    let page_changes =
-                        index + 1 >= doc.blocks.len() || page_of(index + 1) != page_of(index);
-                    if style.keep_next && page_changes {
+                    let page_changes = index + 1 == section.end;
+                    if style.keep.next && page_changes {
                         ppr.push_str("<w:keepNext w:val=\"0\"/>");
                     }
 
                     // The next block's `keep: previous` binds this one to it.
                     let next_keeps_previous =
                         style_of(index + 1).is_some_and(|next| next.keep.previous) && !page_changes;
-                    if next_keeps_previous && !style.keep_next {
+                    if next_keeps_previous && !style.keep.next {
                         ppr.push_str("<w:keepNext/>");
                     }
 
@@ -909,5 +926,40 @@ pub(crate) fn build(
         document_xml,
         parts,
         rels,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::Cell;
+
+    #[test]
+    fn table_keeps_headers_and_row_spans_without_chaining_the_whole_table() {
+        let cell = Cell {
+            row_span: 1,
+            col_span: 1,
+            value: None,
+            paragraphs: Vec::new(),
+        };
+        let mut rows = vec![vec![Some(cell.clone())]; 7];
+        rows[3] = vec![Some(Cell {
+            row_span: 3,
+            ..cell
+        })];
+        rows[4] = vec![None];
+        rows[5] = vec![None];
+        let table = DocTable {
+            id: "t1".into(),
+            page: None,
+            widths: None,
+            freeze: None,
+            rows,
+        };
+        assert_eq!(
+            table_row_links(&table, 1, false),
+            [true, false, false, true, true, true, false]
+        );
+        assert!(table_row_links(&table, 1, true)[6]);
     }
 }

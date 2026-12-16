@@ -29,8 +29,10 @@ def validate_package(path):
             for node in xml.iter():
                 assert node.tag not in {W + tag for tag in (
                     'ins', 'del', 'trackRevisions', 'commentRangeStart', 'commentReference',
-                    'instrText', 'fldChar',
+                    'instrText', 'fldChar', 'pageBreakBefore', 'lastRenderedPageBreak',
                 )}, (name, node.tag)
+                if node.tag == W + 'br':
+                    assert node.get(W + 'type') != 'page', name
                 if node.tag == W + 'fldSimple':
                     assert node.get(W + 'instr').strip() in ('PAGE', 'NUMPAGES')
 

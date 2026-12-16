@@ -93,9 +93,6 @@ pub(crate) struct RoleStyle {
     pub indent: i64,
     pub jc: Option<&'static str>,
     pub keep: Keep,
-    /// `keepNext` in Word: the template's `keep: next`, or a `next` that
-    /// moves on to another role (the editor's transition rule).
-    pub keep_next: bool,
 }
 
 impl RoleStyle {
@@ -233,7 +230,6 @@ pub(crate) fn role_style(ctx: &mut Ctx, rule: &StyleRule) -> RoleStyle {
             _ => None,
         },
         keep: rule.keep,
-        keep_next: rule.keep.next || rule.next != rule.name,
     }
 }
 
@@ -306,8 +302,10 @@ pub(crate) fn run_rpr(style: &RoleStyle, bold: bool, italic: bool, underline: bo
 /// into neighbouring paragraphs, as the editor's CSS margins do).
 pub(crate) fn style_ppr(style: &RoleStyle, before_extra: i64, after_extra: i64) -> String {
     let mut out = String::new();
-    out.push_str("<w:keepLines/>");
-    out.push_str("<w:widowControl w:val=\"0\"/>");
+    if style.keep.together {
+        out.push_str("<w:keepLines/>");
+    }
+    out.push_str("<w:widowControl/>");
     if style.indent < 0 {
         out.push_str(&format!(
             "<w:tabs><w:tab w:val=\"left\" w:pos=\"{}\"/></w:tabs>",
@@ -353,8 +351,9 @@ pub(crate) fn styles_xml(styles: &[RoleStyle]) -> String {
         .iter()
         .find(|style| style.role == "Body")
         .unwrap_or(&styles[0]);
-    let mut out = String::from(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    let mut out = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:styles xmlns:w=\"{}\" {}>",
+        super::W_NS, super::NUMERAL_NAMESPACES
     );
     let size = (body.size_pt * 2.0).round() as i64;
     out.push_str(&format!(
@@ -370,7 +369,7 @@ pub(crate) fn styles_xml(styles: &[RoleStyle]) -> String {
             escape(&style.role),
             escape(&style.role),
             escape(&style.next),
-            if style.keep_next { "<w:keepNext/>" } else { "" },
+            if style.keep.next { "<w:keepNext/>" } else { "" },
             style_ppr(style, 0, 0),
             run_rpr(style, style.weight_600, style.italic, false)
         ));
@@ -439,19 +438,22 @@ mod tests {
         assert_eq!(body.line, Some(308)); // 11 × 1.4 pt in twips
         assert_eq!(body.after, 120);
         assert_eq!(body.before, 0);
-        assert!(!body.keep_next, "Body follows itself");
+        assert!(!body.keep.next, "Body does not bind to the next paragraph");
 
         let point = find(&styles, "Point");
         assert_eq!(point.left, 360);
         assert_eq!(point.indent, -220);
-        assert!(!point.keep_next, "Point keeps with Point, its own next");
+        assert!(
+            !point.keep.next,
+            "Enter transitions do not affect pagination"
+        );
 
         let heading = find(&styles, "Heading");
         assert_eq!(heading.family, "Source Sans 3");
         assert_eq!(heading.before, 360);
         assert_eq!(heading.after, 120);
         assert_eq!(heading.line, Some(375)); // 15 × 1.25 pt
-        assert!(heading.keep_next);
+        assert!(heading.keep.next);
         assert!(
             warnings.iter().any(|w| w.contains("weight 600")),
             "semibold faces were not provided: {warnings:?}"
@@ -468,8 +470,29 @@ mod tests {
         assert!(xml.contains("<w:basedOn w:val=\"Normal\"/>"));
         assert!(xml.contains("w:line=\"308\" w:lineRule=\"exact\""));
         assert!(xml.contains("<w:sz w:val=\"22\"/>"));
-        assert!(xml.contains("<w:keepLines/>"));
+        assert!(!xml.contains("<w:keepLines/>"));
+        assert!(xml.contains("<w:widowControl/>"));
         assert!(xml.contains("<w:contextualSpacing w:val=\"0\"/>"));
+    }
+
+    #[test]
+    fn enter_transition_and_pagination_keeps_are_independent() {
+        let (_, styles, _) = resolve(
+            "Body { font-variant-numeric: oldstyle-nums; } Note { next: Body; keep: none; } Heading { next: Body; keep: next together; }",
+        );
+        let xml = styles_xml(&styles);
+        let role = |id| {
+            xml.split("<w:style ")
+                .find(|part| part.contains(&format!("w:styleId=\"{id}\"")))
+                .unwrap()
+        };
+        let note = role("Note");
+        assert!(note.contains("<w:next w:val=\"Body\"/>"));
+        assert!(!note.contains("<w:keepNext/>") && !note.contains("<w:keepLines/>"));
+        let heading = role("Heading");
+        assert!(heading.contains("<w:keepNext/>") && heading.contains("<w:keepLines/>"));
+        assert!(xml.contains("xmlns:w14="));
+        assert!(role("Body").contains("<w14:numForm w14:val=\"oldStyle\"/>"));
     }
 
     #[test]

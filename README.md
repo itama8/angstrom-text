@@ -151,12 +151,14 @@ browser button as well and compare the download to the CLI output byte for
 byte. The script prints a temporary directory with both PDFs and the DOCX.
 
 On the five-document corpus, Chromium print and LibreOffice 26.8.1.1 matched
-**21 of 38 page boundaries** (report 5/7, proposal 4/7, airy 3/7, trim 4/6,
-long 5/11). Boundary matches require the same source word on the same page;
-extra or unidentified page starts count as misses. Four documents had the
-same page count; the long document was 11 pages in Chromium and 12 in the
-DOCX render. The older 37/38 prototype used a different app pagination
-baseline and is not a result for this exporter.
+**29 of 37 page boundaries** (report 6/7, proposal 7/7, airy 4/7, trim 5/6,
+long 7/10), up from 21/38. All five page counts match; the long report no
+longer has an extra DOCX page. The check requires the same source word on the
+same page and counts unidentified or extra page starts as misses. The older
+prototype measured 37/38 against a browser that did not split paragraphs or
+tables; its saved output also scores 21/38 against the current print PDFs.
+The export uses native paragraph and row keep rules, not fixed content page
+breaks. Named page-kind changes still use sections for geometry.
 
 ### Model settings
 
@@ -199,9 +201,10 @@ baseline and is not a result for this exporter.
 
 - Microsoft Word was not available for verification. LibreOffice Writer is
   the compatibility proxy, not a guarantee of Word rendering or editing
-  behavior. Word may wrap and repaginate differently from the editor, which
-  can split paragraphs that the export keeps together. Use Print / PDF for
-  the editor’s exact layout.
+  behavior. Word may wrap lines differently and can carry an entire paragraph
+  with a caption where the editor carries only its last lines. Tables can
+  also split at different rows. Use Print / PDF to preserve the editor’s
+  layout.
 - DOCX requests tabular/proportional and lining/old-style figures via Word's
   OpenType properties. The result depends on the font and the reader's
   support. Tables use an equal-width grid or reader auto-fit rather than
