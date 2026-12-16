@@ -281,6 +281,36 @@ aside {
 #rules-input:focus-visible {
   outline: 1px solid #80938b;
 }
+.rules-suggestion {
+  margin-top: 8px;
+  font:
+    12px/1.5 ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.rules-suggestion[hidden] {
+  display: none;
+}
+.rules-suggestion kbd {
+  display: inline-block;
+  opacity: 1;
+  padding: 1px 5px;
+  border: 1px solid #c7cfca;
+  border-radius: 4px;
+  background: #f4f6f4;
+  font-size: 11px;
+}
+.rules-suggestion .ghost {
+  color: var(--ink);
+}
+.rules-suggestion .alts {
+  color: var(--muted);
+}
 .diagnostics {
   margin-top: 10px;
   font-size: 13px;
@@ -400,11 +430,23 @@ article {
   outline: none;
   min-height: 1em;
   margin: 0;
+  caret-color: var(--focus);
   text-rendering: geometricPrecision;
 }
 .para:focus {
-  outline: 1px dashed rgba(67, 108, 102, 0.4);
-  outline-offset: 3px;
+  outline: none;
+}
+.para strong,
+.cell-edit strong {
+  font-weight: 600;
+}
+.para em,
+.cell-edit em {
+  font-style: italic;
+}
+.para u,
+.cell-edit u {
+  text-decoration: underline;
 }
 .para:not([data-marker]):empty::before {
   content: "\200b";
@@ -460,10 +502,10 @@ article {
   min-height: 1.2em;
   padding: 0 !important;
   text-indent: 0 !important;
+  caret-color: var(--focus);
 }
 .cell-edit:focus {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline: none;
 }
 .cell-edit:empty::before {
   content: "\200b";
@@ -574,9 +616,13 @@ article {
   }
   main.editing .brand,
   main.editing #styles,
-  main.editing .aside-tools,
+  main.editing .aside-tools .tool-row,
+  main.editing .aside-tools select,
   main.editing footer {
     display: none;
+  }
+  main.editing .aside-tools {
+    display: block;
   }
   main.editing #rules-btn {
     display: flex;

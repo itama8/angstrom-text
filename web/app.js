@@ -17,7 +17,10 @@ let focusSnapshot = null;
 let historyPushed = false;
 let pendingFocus = null;
 let rulesOpen = false;
-let rulesTimer = null;
+let previewTemplate = null;
+let previewedStyle = null;
+let stylePreviewTimer = null;
+let pendingSelection = null;
 let showErrorTimer = null;
 
 function callWasm(fn) {
@@ -91,28 +94,111 @@ function cssEscape(id) {
   return window.CSS?.escape ? CSS.escape(id) : String(id).replace(/"/g, '\\"');
 }
 
-function refreshTemplate() {
-  templateInfo = JSON.parse(callWasm(() => wasm.parse_template(doc.template)));
-  const baseSheet = JSON.parse(callWasm(() => wasm.sheet_metrics(doc.template, 0, null)));
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function styleMoves(oldInfo, newInfo) {
+  const oldNames = oldInfo.styles.map((style) => style.name);
+  const newNames = newInfo.styles.map((style) => style.name);
+  const gone = oldNames.filter((name) => !newNames.includes(name));
+  const added = newNames.filter((name) => !oldNames.includes(name));
+  const renamed =
+    gone.length === 1 &&
+    added.length === 1 &&
+    oldNames.indexOf(gone[0]) === newNames.indexOf(added[0]);
+  const fallback = newNames.includes("Body") ? "Body" : newNames[0];
+  const moves = new Map();
+  for (const name of gone) moves.set(name, renamed ? added[0] : fallback);
+  return moves;
+}
+
+function activeTemplateSource() {
+  return previewTemplate ? previewTemplate.source : doc.template;
+}
+
+function activeTemplateInfo() {
+  return previewTemplate ? previewTemplate.info : templateInfo;
+}
+
+function styleRuleCss(className, style) {
+  const indent = style.resolved["text-indent"];
+  const hang = indent ? `calc(-1 * ${indent})` : "0px";
+  let css = `.${className} {`;
+  for (const [key, value] of Object.entries(style.resolved)) {
+    if (key === "next" || key === "marker") continue;
+    css += `${key}: ${value};`;
+  }
+  css += `--hang: ${hang};}\n`;
+  return css;
+}
+
+function generateTemplateCss(info, aliases = null) {
+  let css = "";
+  const names = new Set(info.styles.map((style) => style.name));
+  for (const style of info.styles) {
+    css += styleRuleCss(`role-${style.name}`, style);
+  }
+  if (aliases) {
+    for (const [oldName, targetName] of aliases) {
+      if (names.has(oldName)) continue;
+      const target = info.styles.find((style) => style.name === targetName);
+      if (target) css += styleRuleCss(`role-${oldName}`, target);
+    }
+  }
+  return css;
+}
+
+function applyTemplateVars(source) {
+  const baseSheet = JSON.parse(callWasm(() => wasm.sheet_metrics(source, 0, null)));
   const root = document.documentElement.style;
   root.setProperty("--paper-width", `${baseSheet.width}px`);
   root.setProperty("--measure", `${baseSheet.measure}px`);
   root.setProperty("--margin", `${baseSheet.margin}px`);
   root.setProperty("--gap", `${baseSheet.gap}px`);
-  let css = "";
-  for (const style of templateInfo.styles) {
-    const cls = `.role-${style.name}`;
-    const indent = style.resolved["text-indent"];
-    const hang = indent ? `calc(-1 * ${indent})` : "0px";
-    css += `${cls} {`;
-    for (const [key, value] of Object.entries(style.resolved)) {
-      if (key === "next" || key === "marker") continue;
-      css += `${key}: ${value};`;
-    }
-    css += `--hang: ${hang};}\n`;
-  }
-  $("#template-css").textContent = css;
+}
+
+function refreshTemplate() {
+  templateInfo = JSON.parse(callWasm(() => wasm.parse_template(doc.template)));
+  applyTemplateVars(doc.template);
+  $("#template-css").textContent = generateTemplateCss(templateInfo);
   renderStyleButtons();
+}
+
+function applyPreviewCss(source, info) {
+  const aliases = styleMoves(templateInfo, info);
+  $("#template-css").textContent = generateTemplateCss(info, aliases);
+  applyTemplateVars(source);
+}
+
+function derivedDocJson() {
+  if (!previewTemplate) return JSON.stringify(doc);
+  const clone = JSON.parse(JSON.stringify(doc));
+  clone.template = previewTemplate.source;
+  const info = previewTemplate.info;
+  const names = new Set(info.styles.map((style) => style.name));
+  const moves = styleMoves(templateInfo, info);
+  const fallback = names.has("Body") ? "Body" : info.styles[0]?.name ?? "Body";
+  const mapRole = (role) =>
+    names.has(role) ? role : (moves.get(role) ?? fallback);
+  for (const block of clone.blocks) {
+    if (block.type === "paragraph") block.role = mapRole(block.role);
+    else {
+      for (const row of block.rows) {
+        for (const cell of row) {
+          if (!cell) continue;
+          for (const paragraph of cell.paragraphs) {
+            paragraph.role = mapRole(paragraph.role);
+          }
+        }
+      }
+    }
+  }
+  return JSON.stringify(clone);
 }
 
 function activeParaRole() {
@@ -144,14 +230,23 @@ function renderStyleButtons() {
     button.dataset.role = style.name;
     button.setAttribute("aria-pressed", String(activeParaRole() === style.name));
     button.addEventListener("mousedown", (event) => event.preventDefault());
-    button.addEventListener("click", () => applyStyle(style.name));
+    button.addEventListener("pointerenter", (event) => {
+      if (event.pointerType === "mouse") scheduleStylePreview(style.name);
+    });
+    button.addEventListener("pointerleave", clearStylePreview);
+    button.addEventListener("focus", () => scheduleStylePreview(style.name));
+    button.addEventListener("blur", clearStylePreview);
+    button.addEventListener("click", () => {
+      clearStylePreview();
+      applyStyle(style.name);
+    });
     container.appendChild(button);
   });
 }
 
 function refreshMarkers() {
   try {
-    const entries = JSON.parse(callWasm(() => wasm.numbers(JSON.stringify(doc))));
+    const entries = JSON.parse(callWasm(() => wasm.numbers(derivedDocJson())));
     markers = new Map(entries.map((entry) => [entry.id, entry.marker]));
   } catch (err) {
     showError(String(err));
@@ -335,6 +430,50 @@ async function sampleDocument() {
 // Pagination & rendering
 // ---------------------------------------------------------------------------
 
+const EMPHASIS_TAGS = { bold: "strong", italic: "em", underline: "u" };
+
+function localMarksForParagraph(paragraphId, text, flowParagraphs) {
+  const order = new Map(flowParagraphs.map((paragraph, index) => [paragraph.id, index]));
+  const index = order.get(paragraphId);
+  if (index === undefined) return [];
+  const result = [];
+  for (const mark of doc.marks) {
+    const fromIndex = order.get(mark.from.id);
+    const toIndex = order.get(mark.to.id);
+    if (fromIndex === undefined || toIndex === undefined) continue;
+    if (index < fromIndex || index > toIndex) continue;
+    const from = mark.from.id === paragraphId ? mark.from.offset : 0;
+    const to = mark.to.id === paragraphId ? mark.to.offset : text.length;
+    const start = Math.max(0, Math.min(text.length, from));
+    const end = Math.max(0, Math.min(text.length, to));
+    if (end > start) result.push({ kind: mark.kind, from: start, to: end });
+  }
+  return result;
+}
+
+function renderMarkedText(container, text, marks) {
+  const cuts = new Set([0, text.length]);
+  for (const mark of marks) {
+    cuts.add(Math.max(0, Math.min(text.length, mark.from)));
+    cuts.add(Math.max(0, Math.min(text.length, mark.to)));
+  }
+  const points = [...cuts].sort((a, b) => a - b);
+  for (let index = 1; index < points.length; index += 1) {
+    const start = points[index - 1];
+    const end = points[index];
+    if (end <= start) continue;
+    let parent = container;
+    for (const mark of marks) {
+      if (mark.from <= start && mark.to >= end) {
+        parent = parent.appendChild(
+          document.createElement(EMPHASIS_TAGS[mark.kind] ?? "span"),
+        );
+      }
+    }
+    parent.appendChild(document.createTextNode(text.slice(start, end)));
+  }
+}
+
 function buildParagraphElement(block, editable) {
   const element = document.createElement("div");
   element.className = `para role-${block.role}`;
@@ -343,7 +482,12 @@ function buildParagraphElement(block, editable) {
   element.dataset.role = block.role;
   const marker = markers.get(block.id);
   if (marker) element.dataset.marker = marker;
-  element.textContent = block.text;
+  const flow = doc.blocks.filter((entry) => entry.type === "paragraph");
+  renderMarkedText(
+    element,
+    block.text,
+    localMarksForParagraph(block.id, block.text, flow),
+  );
   if (!editable) return element;
 
   element.contentEditable = "true";
@@ -481,7 +625,14 @@ function buildTableElement(block, editable) {
       const role = cell.paragraphs[0]?.role ?? "Body";
       const editableDiv = document.createElement("div");
       editableDiv.className = `cell-edit role-${role}`;
-      editableDiv.textContent = text;
+      cell.paragraphs.forEach((paragraph, index) => {
+        if (index > 0) editableDiv.appendChild(document.createTextNode("\n"));
+        renderMarkedText(
+          editableDiv,
+          paragraph.text,
+          localMarksForParagraph(paragraph.id, paragraph.text, cell.paragraphs),
+        );
+      });
       if (text.trim() !== "" && /^[\s\-+−]?[\d.,%\s]+$/.test(text.trim())) {
         td.classList.add("numeric");
       }
@@ -536,7 +687,7 @@ function buildBlockElement(block, { editable }) {
 
 function measureBlock(block, bench) {
   const sheet = JSON.parse(
-    callWasm(() => wasm.sheet_metrics(doc.template, 0, block.page ?? null)),
+    callWasm(() => wasm.sheet_metrics(activeTemplateSource(), 0, block.page ?? null)),
   );
   const width = sheet.measure;
   const element = buildBlockElement(block, { editable: false });
@@ -583,7 +734,14 @@ function measureBlock(block, bench) {
     };
   }
   bench.removeChild(element);
-  const style = templateInfo.styles.find((entry) => entry.name === block.role);
+  const info = activeTemplateInfo();
+  const names = new Set(info.styles.map((entry) => entry.name));
+  let role = block.role;
+  if (!names.has(role) && previewTemplate) {
+    const moves = styleMoves(templateInfo, info);
+    role = moves.get(role) ?? (names.has("Body") ? "Body" : info.styles[0]?.name);
+  }
+  const style = info.styles.find((entry) => entry.name === role);
   const keep = block.type === "paragraph" && style && style.next !== style.name;
   return { page: block.page ?? null, keep, measure };
 }
@@ -607,7 +765,7 @@ function render() {
       callWasm(() =>
         wasm.reflow_pages(
           JSON.stringify({
-            template: doc.template,
+            template: activeTemplateSource(),
             blocks: measured,
             first: 0,
             end: measured.length,
@@ -637,7 +795,9 @@ function renderSheets(state) {
     let nextStart = index + 1 < pages.length ? pages[index + 1].block : doc.blocks.length;
     if (nextStart <= startBlock) nextStart = startBlock + 1;
     const sheet = JSON.parse(
-      callWasm(() => wasm.sheet_metrics(doc.template, index, page.name ?? null)),
+      callWasm(() =>
+        wasm.sheet_metrics(activeTemplateSource(), index, page.name ?? null),
+      ),
     );
     sheetInfo.set(sheet.name, sheet);
 
@@ -668,6 +828,10 @@ function renderSheets(state) {
   if (pendingFocus) {
     focusParagraph(pendingFocus.id, pendingFocus.atEnd);
     pendingFocus = null;
+  }
+  if (pendingSelection) {
+    selectParagraphRange(pendingSelection.id, pendingSelection.from, pendingSelection.to);
+    pendingSelection = null;
   }
 }
 
@@ -700,6 +864,43 @@ function focusParagraph(id, atEnd) {
   selection.addRange(range);
 }
 
+function selectParagraphRange(id, from, to) {
+  const element = document.querySelector(`.para[data-id="${cssEscape(id)}"]`);
+  if (!element) return;
+  element.focus();
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let position = 0;
+  let startNode = null;
+  let startOffset = 0;
+  let endNode = null;
+  let endOffset = 0;
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const length = node.nodeValue.length;
+    if (!startNode && from <= position + length) {
+      startNode = node;
+      startOffset = Math.max(0, from - position);
+    }
+    if (to <= position + length) {
+      endNode = node;
+      endOffset = Math.max(0, to - position);
+      break;
+    }
+    position += length;
+  }
+  const range = document.createRange();
+  if (!startNode || !endNode) {
+    range.selectNodeContents(element);
+    range.collapse(false);
+  } else {
+    range.setStart(startNode, Math.min(startOffset, startNode.nodeValue.length));
+    range.setEnd(endNode, Math.min(endOffset, endNode.nodeValue.length));
+  }
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
 function updateTelemetry() {
   let words = 0;
   for (const block of doc.blocks) {
@@ -724,15 +925,77 @@ function updateTelemetry() {
 // Operations
 // ---------------------------------------------------------------------------
 
-function applyStyle(role) {
-  let id = activeParaId;
-  if (!id) {
-    id = doc.blocks.find((block) => block.type === "paragraph")?.id ?? null;
+function selectedTopParagraphIds() {
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount || selection.isCollapsed) return [];
+  const range = selection.getRangeAt(0);
+  const startElement = closestPara(range.startContainer);
+  const endElement = closestPara(range.endContainer);
+  if (!startElement || !endElement) return [];
+  const startIndex = doc.blocks.findIndex((block) => block.id === startElement.dataset.id);
+  const endIndex = doc.blocks.findIndex((block) => block.id === endElement.dataset.id);
+  if (startIndex < 0 || endIndex < startIndex) return [];
+  const ids = [];
+  for (let index = startIndex; index <= endIndex; index += 1) {
+    if (doc.blocks[index].type === "paragraph") ids.push(doc.blocks[index].id);
   }
-  if (!id) return;
+  return ids;
+}
+
+function clearStylePreview() {
+  clearTimeout(stylePreviewTimer);
+  if (!previewedStyle) return;
+  for (const item of previewedStyle) {
+    item.element.className = item.className;
+    item.element.dataset.role = item.role;
+  }
+  previewedStyle = null;
+}
+
+function scheduleStylePreview(role) {
+  clearTimeout(stylePreviewTimer);
+  stylePreviewTimer = setTimeout(() => {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed) return;
+    const range = selection.getRangeAt(0);
+    const startElement = closestPara(range.startContainer);
+    const endElement = closestPara(range.endContainer);
+    if (!startElement || !endElement) return;
+    const startIndex = doc.blocks.findIndex((block) => block.id === startElement.dataset.id);
+    const endIndex = doc.blocks.findIndex((block) => block.id === endElement.dataset.id);
+    if (startIndex < 0 || endIndex < startIndex) return;
+    clearStylePreview();
+    previewedStyle = [];
+    for (let index = startIndex; index <= endIndex; index += 1) {
+      const block = doc.blocks[index];
+      if (block.type !== "paragraph") continue;
+      const element = document.querySelector(`.para[data-id="${cssEscape(block.id)}"]`);
+      if (!element) continue;
+      previewedStyle.push({
+        element,
+        className: element.className,
+        role: element.dataset.role,
+      });
+      element.className = `para role-${role}`;
+      element.dataset.role = role;
+    }
+  }, 230);
+}
+
+function applyStyle(role) {
+  clearStylePreview();
+  let ids = selectedTopParagraphIds();
+  if (!ids.length) {
+    const id = activeParaId ?? doc.blocks.find((block) => block.type === "paragraph")?.id;
+    if (!id) return;
+    ids = [id];
+  }
   try {
-    const json = callWasm(() => wasm.style_block(JSON.stringify(doc), id, role));
-    activeParaId = id;
+    let json = JSON.stringify(doc);
+    for (const id of ids) {
+      json = callWasm(() => wasm.style_block(json, id, role));
+    }
+    activeParaId = ids[0];
     applyResult(json);
   } catch (err) {
     showError(String(err));
@@ -740,15 +1003,31 @@ function applyStyle(role) {
 }
 
 function cyclePage() {
-  const id = activeBlockId ?? activeParaId ?? doc.blocks[0]?.id;
-  const block = id ? findBlock(id) : null;
+  const selected = selectedTopParagraphIds();
+  let firstId;
+  let lastId;
+  if (selected.length) {
+    firstId = selected[0];
+    lastId = selected[selected.length - 1];
+  } else {
+    const id = activeBlockId ?? activeParaId ?? doc.blocks[0]?.id;
+    if (!id) return;
+    firstId = id;
+    lastId = id;
+  }
+  const block = findBlock(firstId);
   if (!block) return;
   const names = [null, ...templateInfo.page.named.map((entry) => entry.name)];
   const current = block.page ?? null;
   const next = names[(names.indexOf(current) + 1) % names.length];
   try {
     const json = callWasm(() =>
-      wasm.set_page(JSON.stringify(doc), block.id, block.id, next === null ? undefined : next),
+      wasm.set_page(
+        JSON.stringify(doc),
+        firstId,
+        lastId,
+        next === null ? undefined : next,
+      ),
     );
     applyResult(json);
   } catch (err) {
@@ -779,27 +1058,38 @@ function closestPara(node) {
   return element?.closest(".para[data-id]") ?? null;
 }
 
+function offsetAt(element, container, offset) {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  range.setEnd(container, offset);
+  return range.toString().length;
+}
+
 function toggleMark(kind) {
   const selection = window.getSelection();
   if (!selection || !selection.rangeCount || selection.isCollapsed) return;
   const range = selection.getRangeAt(0);
   const startElement = closestPara(range.startContainer);
   const endElement = closestPara(range.endContainer);
-  if (!startElement || startElement !== endElement) return;
-  const id = startElement.dataset.id;
-  const prefixStart = document.createRange();
-  prefixStart.selectNodeContents(startElement);
-  prefixStart.setEnd(range.startContainer, range.startOffset);
-  const prefixEnd = document.createRange();
-  prefixEnd.selectNodeContents(startElement);
-  prefixEnd.setEnd(range.endContainer, range.endOffset);
-  const from = prefixStart.toString().length;
-  const to = prefixEnd.toString().length;
-  if (to <= from) return;
+  if (!startElement || !endElement) return;
+  const startId = startElement.dataset.id;
+  const endId = endElement.dataset.id;
+  const from = offsetAt(startElement, range.startContainer, range.startOffset);
+  const to =
+    startElement === endElement
+      ? offsetAt(startElement, range.endContainer, range.endOffset)
+      : offsetAt(endElement, range.endContainer, range.endOffset);
+  if (startElement === endElement && to <= from) return;
+  if (startElement !== endElement) {
+    const startIndex = doc.blocks.findIndex((block) => block.id === startId);
+    const endIndex = doc.blocks.findIndex((block) => block.id === endId);
+    if (startIndex < 0 || endIndex <= startIndex) return;
+  }
   try {
     const json = callWasm(() =>
-      wasm.toggle_mark(JSON.stringify(doc), id, from, id, to, kind),
+      wasm.toggle_mark(JSON.stringify(doc), startId, from, endId, to, kind),
     );
+    pendingSelection = { id: startId, from, to: startElement === endElement ? to : from };
     applyResult(json);
   } catch (err) {
     showError(String(err));
@@ -841,30 +1131,100 @@ function byteToUtf16(text, byteIndex) {
   return index;
 }
 
-function runRulesDiagnostics() {
-  const source = $("#rules-input").value;
-  let diagnostics = [];
-  try {
-    diagnostics = JSON.parse(callWasm(() => wasm.check_draft(source)));
-  } catch (err) {
-    showError(String(err));
+function ruleOffset(source, role) {
+  const escaped = role.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{`).exec(source);
+  if (!match) return 0;
+  return match.index + match[0].indexOf(role);
+}
+
+function updateRulesSuggestion() {
+  const box = $("#rules-suggestion");
+  if (!rulesOpen) {
+    box.hidden = true;
+    return;
   }
+  const input = $("#rules-input");
+  const value = input.value;
+  const cursor = utf16ToByte(value, input.selectionStart);
+  let result = null;
+  try {
+    result = JSON.parse(callWasm(() => wasm.assist_complete_at(value, cursor)));
+  } catch {}
+  if (!result?.replacement) {
+    box.hidden = true;
+    return;
+  }
+  const text = result.replacement.text.replace(/\n/g, "⏎ ");
+  let html = `<kbd>Tab</kbd> <span class="ghost">${escapeHtml(text)}</span>`;
+  if (result.alternatives?.length) {
+    const alternatives = result.alternatives
+      .map((alternative) => alternative.replace(/\n/g, "⏎ "))
+      .join(" | ");
+    html += `<span class="alts">  ·  also ${escapeHtml(alternatives)}</span>`;
+  }
+  box.innerHTML = html;
+  box.hidden = false;
+}
+
+function rulesPreview() {
+  const source = $("#rules-input").value;
+  const applyButton = $("#rules-apply");
   const box = $("#rules-diagnostics");
-  if (!diagnostics.length) {
+  try {
+    const info = JSON.parse(callWasm(() => wasm.parse_template(source)));
+    previewTemplate = { source, info };
+    applyPreviewCss(source, info);
+    render();
     box.innerHTML = '<span class="ok">✓ Template is valid.</span>';
-  } else {
-    box.textContent = diagnostics.map((entry) => entry.message).join("\n");
+    applyButton.disabled = false;
+    updateRulesSuggestion();
+    return true;
+  } catch (err) {
+    let diagnostics = [];
+    try {
+      diagnostics = JSON.parse(callWasm(() => wasm.check_draft(source)));
+    } catch {}
+    box.textContent = diagnostics.length
+      ? diagnostics.map((entry) => entry.message).join("\n")
+      : String(err);
+    applyButton.disabled = true;
+    updateRulesSuggestion();
+    return false;
   }
 }
 
 function toggleRules(force) {
-  rulesOpen = force ?? !rulesOpen;
+  const open = force ?? !rulesOpen;
+  if (open === rulesOpen) return;
+  rulesOpen = open;
   $("#rules-panel").hidden = !rulesOpen;
   $("#app").classList.toggle("editing", rulesOpen);
   $("#rules-btn").setAttribute("aria-expanded", String(rulesOpen));
+  const article = document.querySelector("article");
   if (rulesOpen) {
-    $("#rules-input").value = doc.template;
-    runRulesDiagnostics();
+    article.inert = true;
+    clearStylePreview();
+    const input = $("#rules-input");
+    input.value = doc.template;
+    previewTemplate = null;
+    rulesPreview();
+    input.focus({ preventScroll: true });
+    const role = activeParaRole() ?? "Body";
+    const offset = ruleOffset(input.value, role);
+    input.setSelectionRange(offset, offset);
+    const lines = input.value.slice(0, offset).split("\n").length - 1;
+    const lineHeight = parseFloat(getComputedStyle(input).lineHeight) || 19;
+    input.scrollTop = Math.max(0, lines * lineHeight - 60);
+    updateRulesSuggestion();
+  } else {
+    article.inert = false;
+    previewTemplate = null;
+    $("#rules-suggestion").hidden = true;
+    $("#rules-apply").disabled = false;
+    refreshTemplate();
+    render();
+    if (activeParaId) focusParagraph(activeParaId, true);
   }
   requestAnimationFrame(fitScale);
 }
@@ -889,9 +1249,11 @@ function bindControls() {
 
   const rulesInput = $("#rules-input");
   rulesInput.addEventListener("input", () => {
-    clearTimeout(rulesTimer);
-    rulesTimer = setTimeout(runRulesDiagnostics, 200);
+    rulesPreview();
   });
+  for (const eventName of ["keyup", "click", "select", "focus"]) {
+    rulesInput.addEventListener(eventName, () => updateRulesSuggestion());
+  }
   rulesInput.addEventListener("keydown", (event) => {
     if (event.key === "Tab") {
       event.preventDefault();
@@ -909,7 +1271,11 @@ function bindControls() {
         const to = byteToUtf16(value, result.replacement.to);
         rulesInput.value =
           value.slice(0, from) + result.replacement.text + value.slice(to);
-        const position = from + result.replacement.text.length;
+        let position = from + result.replacement.text.length;
+        if (result.kind === "block" || result.kind === "page") {
+          const inside = result.replacement.text.indexOf("\n");
+          if (inside >= 0) position = from + inside + 3;
+        }
         rulesInput.selectionStart = rulesInput.selectionEnd = position;
       } else {
         const from = rulesInput.selectionStart;
@@ -917,7 +1283,7 @@ function bindControls() {
         rulesInput.value = value.slice(0, from) + "  " + value.slice(to);
         rulesInput.selectionStart = rulesInput.selectionEnd = from + 2;
       }
-      runRulesDiagnostics();
+      rulesPreview();
     } else if (event.key === "Enter") {
       event.preventDefault();
       const value = rulesInput.value;
@@ -942,30 +1308,33 @@ function bindControls() {
       rulesInput.value =
         nextValue.slice(0, position) + insert + nextValue.slice(position);
       rulesInput.selectionStart = rulesInput.selectionEnd = position + insert.length;
-      runRulesDiagnostics();
+      rulesPreview();
     } else if (event.key === "Escape") {
       event.preventDefault();
       toggleRules(false);
     }
   });
   $("#rules-apply").addEventListener("click", () => {
+    if (!rulesPreview()) return;
     const source = rulesInput.value;
     try {
       const json = callWasm(() => wasm.apply_template(JSON.stringify(doc), source));
+      previewTemplate = null;
       applyResult(json);
-      runRulesDiagnostics();
+      toggleRules(false);
     } catch (err) {
       showError(String(err));
     }
   });
-  $("#rules-cancel").addEventListener("click", () => {
-    rulesInput.value = doc.template;
-    runRulesDiagnostics();
-  });
+  $("#rules-cancel").addEventListener("click", () => toggleRules(false));
   $("#rules-defaults").addEventListener("click", () => {
     rulesInput.value = wasm.default_template();
-    runRulesDiagnostics();
+    rulesPreview();
+    updateRulesSuggestion();
   });
+  for (const button of document.querySelectorAll("aside button")) {
+    button.addEventListener("mousedown", (event) => event.preventDefault());
+  }
 
   document.addEventListener("paste", (event) => {
     const html = event.clipboardData?.getData("text/html") || "";
@@ -985,9 +1354,29 @@ function bindControls() {
     }
   });
 
+  document.addEventListener("selectionchange", () => {
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount) return;
+    const element = closestPara(selection.anchorNode);
+    if (element && element.dataset.id !== activeParaId) {
+      activeParaId = element.dataset.id;
+      activeBlockId = element.dataset.block ?? element.dataset.id;
+      updateActiveStyle();
+    }
+  });
+
   document.addEventListener("keydown", (event) => {
     const inTextarea = event.target?.tagName === "TEXTAREA";
     const mod = event.ctrlKey || event.metaKey;
+    if (event.key === "Escape") {
+      if (rulesOpen) {
+        event.preventDefault();
+        toggleRules(false);
+        return;
+      }
+      clearStylePreview();
+      return;
+    }
     if (event.altKey && /^[1-9]$/.test(event.key) && !inTextarea) {
       event.preventDefault();
       const style = templateInfo.styles[Number(event.key) - 1];
