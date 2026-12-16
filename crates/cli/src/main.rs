@@ -13,7 +13,7 @@ mod serve;
 use angstrom_engine::{
     apply_grid, apply_template, insert_table, number_blocks, parse_grid_op_json,
     read_table_clipboard, reflow, set_cell, set_page, set_paragraph_text, style_block, Block,
-    Document, FlowSource, FlowState, MeasuredBlock, PageSetup, Paragraph, Template,
+    Document, FlowSource, FlowState, Keep, MeasuredBlock, PageSetup, Paragraph, Template,
     DEFAULT_TEMPLATE, DOCUMENT_VERSION,
 };
 
@@ -331,7 +331,7 @@ fn cmd_template(args: &[String]) -> CliResult {
 
 struct BenchBlock {
     page: Option<String>,
-    keep: bool,
+    keep: Keep,
     measure: MeasuredBlock,
 }
 
@@ -355,8 +355,10 @@ impl FlowSource for BenchSource {
             .and_then(|entry| entry.page.as_deref())
     }
 
-    fn keep(&self, block: usize) -> bool {
-        self.blocks.get(block).is_some_and(|entry| entry.keep)
+    fn keep(&self, block: usize) -> Keep {
+        self.blocks
+            .get(block)
+            .map_or(Keep::NONE, |entry| entry.keep)
     }
 
     fn measure(&self, block: usize, _width: f64, _from: usize) -> MeasuredBlock {
@@ -416,7 +418,9 @@ fn cmd_bench(args: &[String]) -> CliResult {
                 let lines = 1 + paragraph.text.len() / 80;
                 BenchBlock {
                     page: None,
-                    keep: paragraph.role == "Heading",
+                    keep: template
+                        .style(&paragraph.role)
+                        .map_or(Keep::NONE, |style| style.keep),
                     measure: MeasuredBlock {
                         before: 0.0,
                         space: 0.0,

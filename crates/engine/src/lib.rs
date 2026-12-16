@@ -36,7 +36,8 @@ pub use draft::{check as check_draft, check_all as check_draft_all, Diagnostic};
 pub use editing::{replace_range, split_paragraph};
 pub use error::{EngineError, Span, ValidationCode, ValidationError};
 pub use flow::{
-    at_top, reflow, resume, shift, FlowSource, FlowState, MeasuredBlock, Page, Position,
+    at_top, reflow, resume, shift, FlowSource, FlowState, Keep, MeasuredBlock, Page, Position,
+    WIDOW_LINES,
 };
 pub use markers::{
     counter_parent, digit_path, marker_prefix, number_blocks, outer_path, parse_marker,

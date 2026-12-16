@@ -14,7 +14,7 @@ use angstrom_engine::{
     set_page as engine_set_page, set_paragraph_text as engine_set_paragraph_text,
     split_paragraph as engine_split_paragraph, style_block as engine_style_block, tidy_rules,
     toggle_mark as engine_toggle_mark, write_table_clipboard, Block, Document, EngineError,
-    FlowSource, FlowState, MarkKind, MarkPoint, MeasuredBlock, PageRule, PageSetup, Template,
+    FlowSource, FlowState, Keep, MarkKind, MarkPoint, MeasuredBlock, PageRule, PageSetup, Template,
     DEFAULT_TEMPLATE, DOCUMENT_VERSION,
 };
 use serde::Deserialize;
@@ -84,6 +84,7 @@ pub fn parse_template(source: &str) -> Result<String, JsValue> {
                 "next": style.next,
                 "marker": style.marker,
                 "within": style.within,
+                "keep": style.keep.text(),
             })
         })
         .collect();
@@ -345,8 +346,12 @@ pub fn sheet_metrics(
 struct ReflowBlock {
     #[serde(default)]
     page: Option<String>,
+    /// Paragraph role; its template rule decides how the block keeps.
     #[serde(default)]
-    keep: bool,
+    role: Option<String>,
+    /// Explicit keep, overriding the role's (tables, tests).
+    #[serde(default)]
+    keep: Option<Keep>,
     measure: MeasuredBlock,
 }
 
@@ -369,11 +374,23 @@ struct ReflowRequest {
 struct RequestSource {
     setup: PageSetup,
     blocks: Vec<ReflowBlock>,
+    keeps: Vec<Keep>,
 }
 
-fn suffix(measure: &MeasuredBlock, from: usize) -> MeasuredBlock {
+/// The rest of a block from text offset `offset` (a value of `starts`), as
+/// the flow sees it when a page starts there.
+fn suffix(measure: &MeasuredBlock, offset: usize) -> MeasuredBlock {
     let total = measure.ends.len().saturating_sub(1);
-    if from == 0 || total == 0 {
+    if offset == 0 || total == 0 {
+        return measure.clone();
+    }
+    // The line that starts at `offset` (the last one that starts before it,
+    // should the host's offsets have moved).
+    let from = (1..=total)
+        .take_while(|&k| measure.start(k) <= offset)
+        .last()
+        .unwrap_or(0);
+    if from == 0 {
         return measure.clone();
     }
     if from >= total {
@@ -428,8 +445,8 @@ impl FlowSource for RequestSource {
             .and_then(|entry| entry.page.as_deref())
     }
 
-    fn keep(&self, block: usize) -> bool {
-        self.blocks.get(block).is_some_and(|entry| entry.keep)
+    fn keep(&self, block: usize) -> Keep {
+        self.keeps.get(block).copied().unwrap_or(Keep::NONE)
     }
 
     fn measure(&self, block: usize, _width: f64, from: usize) -> MeasuredBlock {
@@ -438,16 +455,32 @@ impl FlowSource for RequestSource {
 }
 
 /// Paginate measured blocks. Request JSON:
-/// `{ template, blocks: [{ page?, keep?, measure }], before?, mode?, first?, end?, budget? }`.
+/// `{ template, blocks: [{ page?, role?, keep?, measure }], before?, mode?, first?, end?, budget? }`.
+/// A block keeps as its role's template rule says unless `keep`
+/// (`{ next, previous, together }`) is given.
 /// Returns a serialized `FlowState`.
 #[wasm_bindgen]
 pub fn reflow_pages(request_json: &str) -> Result<String, JsValue> {
     let request: ReflowRequest =
         serde_json::from_str(request_json).map_err(|err| js_error(err.to_string()))?;
     let template = Template::parse(&request.template).map_err(to_js)?;
+    let keeps = request
+        .blocks
+        .iter()
+        .map(|block| {
+            block.keep.unwrap_or_else(|| {
+                block
+                    .role
+                    .as_deref()
+                    .and_then(|role| template.style(role))
+                    .map_or(Keep::NONE, |style| style.keep)
+            })
+        })
+        .collect();
     let source = RequestSource {
         setup: template.page,
         blocks: request.blocks,
+        keeps,
     };
     let state = if request.mode.as_deref() == Some("resume") {
         let Some(before) = request.before.as_ref() else {
@@ -655,5 +688,66 @@ mod tests {
         let state: Value = serde_json::from_str(&reflow_pages(request).unwrap()).unwrap();
         assert_eq!(state["pages"].as_array().unwrap().len(), 1);
         assert!(state["pending"].is_null());
+    }
+
+    fn lines(count: usize, chars: usize) -> Value {
+        json!({
+            "before": 0, "space": 0, "after": 0, "tail": 0,
+            "ends": (0..=count).map(|k| k as f64 * 100.0).collect::<Vec<_>>(),
+            "starts": (0..=count).map(|k| k * chars).collect::<Vec<_>>(),
+            "least": 2, "rest": 2, "breaks": null
+        })
+    }
+
+    fn page_starts(request: Value) -> Vec<(u64, u64)> {
+        let state: Value =
+            serde_json::from_str(&reflow_pages(&request.to_string()).unwrap()).unwrap();
+        state["pages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|page| {
+                (
+                    page["block"].as_u64().unwrap(),
+                    page["offset"].as_u64().unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn reflow_splits_at_text_offsets_and_keeps_by_role() {
+        // Twenty lines of 37 characters: pages start at the text offset of
+        // lines 9 and 18, and the continuation is measured from there.
+        let long = json!({
+            "template": "Body {}",
+            "blocks": [ { "role": "Body", "measure": lines(20, 37) } ],
+        });
+        assert_eq!(page_starts(long), vec![(0, 0), (0, 9 * 37), (0, 18 * 37)]);
+
+        // A Heading keeps with the next paragraph by default; Body does not.
+        let request = |role: &str| {
+            json!({
+                "template": "Body {} Heading {} Lead {}",
+                "blocks": [
+                    { "role": "Body", "measure": lines(8, 40) },
+                    { "role": role, "measure": lines(1, 40) },
+                    { "role": "Body", "measure": lines(4, 40) },
+                ],
+            })
+        };
+        assert_eq!(page_starts(request("Heading")), vec![(0, 0), (1, 0)]);
+        assert_eq!(page_starts(request("Lead")), vec![(0, 0), (2, 0)]);
+        // An explicit keep overrides the role.
+        let mut explicit = request("Lead");
+        explicit["blocks"][1]["keep"] = json!({ "next": true });
+        assert_eq!(page_starts(explicit), vec![(0, 0), (1, 0)]);
+        assert_eq!(
+            serde_json::from_str::<Keep>(r#"{ "previous": true }"#).unwrap(),
+            Keep {
+                previous: true,
+                ..Keep::NONE
+            }
+        );
     }
 }

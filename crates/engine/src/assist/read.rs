@@ -77,7 +77,7 @@ const fn setting(
 }
 
 /// Every setting a style rule accepts, in the order of `TEMPLATE_PROPERTIES`.
-pub const STYLE_SETTINGS: [Setting; 18] = [
+pub const STYLE_SETTINGS: [Setting; 19] = [
     setting("font-family", None, &[], false),
     setting("font-size", Some("pt"), &[], false),
     setting("font-weight", None, &["400", "600"], true),
@@ -111,6 +111,12 @@ pub const STYLE_SETTINGS: [Setting; 18] = [
     setting("padding-right", Some("pt"), &["18pt"], false),
     setting("next", None, &[], false),
     setting("marker", None, &[], false),
+    setting(
+        "keep",
+        None,
+        &["next", "previous", "together", "none", "next together"],
+        true,
+    ),
 ];
 
 /// Every setting a `Page` rule accepts.

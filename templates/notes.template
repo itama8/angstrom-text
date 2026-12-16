@@ -13,12 +13,14 @@ Title {
   color: #111827;
   padding-bottom: 2pt;
   next: Subtitle;
+  keep: next together;
 }
 Subtitle {
   font-size: 12pt;
   color: #3d4650;
   padding-bottom: 4pt;
   next: Meta;
+  keep: next together;
 }
 Meta {
   font-size: 9.5pt;
@@ -35,6 +37,7 @@ Heading {
   padding-bottom: 4pt;
   marker: "1.";
   next: Point;
+  keep: next together;
 }
 Heading2 {
   font-size: 11pt;
@@ -44,6 +47,7 @@ Heading2 {
   padding-bottom: 2pt;
   marker: "1.1.";
   next: Point;
+  keep: next together;
 }
 Heading3 {
   font-size: 8.5pt;
@@ -54,6 +58,7 @@ Heading3 {
   padding-top: 8pt;
   padding-bottom: 2pt;
   next: Point;
+  keep: next together;
 }
 Body {
   font-family: "Source Sans 3", sans-serif;
@@ -124,6 +129,7 @@ Caption {
   color: #5b6470;
   padding-bottom: 8pt;
   next: Point;
+  keep: previous;
 }
 TableCaption {
   font-size: 9.5pt;
@@ -132,6 +138,7 @@ TableCaption {
   padding-bottom: 4pt;
   marker: "Table 1:";
   next: Point;
+  keep: next;
 }
 FigureCaption {
   font-size: 9.5pt;
@@ -140,6 +147,7 @@ FigureCaption {
   padding-bottom: 8pt;
   marker: "Figure 1:";
   next: Point;
+  keep: previous;
 }
 Note {
   font-size: 9.5pt;
@@ -153,4 +161,5 @@ Code {
   padding-left: 14pt;
   padding-bottom: 6pt;
   next: Point;
+  keep: together;
 }

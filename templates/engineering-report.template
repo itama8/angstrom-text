@@ -14,6 +14,7 @@ Title {
   color: #0f2a44;
   padding-bottom: 4pt;
   next: Subtitle;
+  keep: next together;
 }
 Subtitle {
   font-family: "Source Sans 3", sans-serif;
@@ -22,6 +23,7 @@ Subtitle {
   color: #4b5563;
   padding-bottom: 14pt;
   next: Meta;
+  keep: next together;
 }
 Meta {
   font-family: "Source Sans 3", sans-serif;
@@ -41,6 +43,7 @@ Heading {
   padding-bottom: 6pt;
   marker: "1.";
   next: Body;
+  keep: next together;
 }
 Heading2 {
   font-family: "Source Sans 3", sans-serif;
@@ -52,6 +55,7 @@ Heading2 {
   padding-bottom: 4pt;
   marker: "1.1.";
   next: Body;
+  keep: next together;
 }
 Heading3 {
   font-size: 11pt;
@@ -62,6 +66,7 @@ Heading3 {
   padding-bottom: 2pt;
   marker: "1.1.1.";
   next: Body;
+  keep: next together;
 }
 Body {
   font-family: "Source Serif 4", serif;
@@ -119,6 +124,7 @@ Caption {
   color: #4b5563;
   padding-bottom: 10pt;
   next: Body;
+  keep: previous;
 }
 TableCaption {
   font-family: "Source Sans 3", sans-serif;
@@ -129,6 +135,7 @@ TableCaption {
   padding-bottom: 4pt;
   marker: "Table 1:";
   next: Body;
+  keep: next;
 }
 FigureCaption {
   font-family: "Source Sans 3", sans-serif;
@@ -138,6 +145,7 @@ FigureCaption {
   padding-bottom: 12pt;
   marker: "Figure 1:";
   next: Body;
+  keep: previous;
 }
 Note {
   font-size: 9.5pt;

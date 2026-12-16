@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use super::read::{find_setting, is_rule_name, read, settings_for, tidy, tokens, Item, Token};
 use crate::draft::suggest_property;
+use crate::flow::Keep;
 use crate::markers::parse_marker;
 use crate::template::{normalize_property, Template};
 
@@ -143,6 +144,11 @@ fn check_style(item: &Item, styles: &[&str], add: &mut impl FnMut(usize, usize, 
             }
             "marker" => {
                 if let Err(reason) = parse_marker(&entry.value) {
+                    add(entry.value_from, entry.to, sentence(&reason), false);
+                }
+            }
+            "keep" => {
+                if let Err(reason) = Keep::parse(&entry.value) {
                     add(entry.value_from, entry.to, sentence(&reason), false);
                 }
             }

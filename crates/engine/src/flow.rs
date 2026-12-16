@@ -37,6 +37,85 @@ impl MeasuredBlock {
     }
 }
 
+/// Fewest lines (or rows) left on either side of a page break: Word's
+/// `widowControl`, which is always on.
+pub const WIDOW_LINES: usize = 2;
+
+/// How a block holds on to its neighbours across a page break.
+///
+/// These mirror Word's paragraph properties so a DOCX export can map them
+/// one-to-one: `next` is `keepNext`, `together` is `keepLines`, and
+/// `previous` is `keepNext` on the block before this one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Keep {
+    /// Stay on the same page as the start of the next block.
+    #[serde(default)]
+    pub next: bool,
+    /// Stay on the same page as the end of the previous block.
+    #[serde(default)]
+    pub previous: bool,
+    /// Never split this block across pages.
+    #[serde(default)]
+    pub together: bool,
+}
+
+impl Keep {
+    /// No keep at all.
+    pub const NONE: Self = Self {
+        next: false,
+        previous: false,
+        together: false,
+    };
+
+    /// Parse a `keep` value: `none`, or any of `next`, `previous`,
+    /// `together` separated by spaces.
+    pub fn parse(value: &str) -> Result<Self, String> {
+        let words: Vec<String> = value
+            .split_whitespace()
+            .map(str::to_ascii_lowercase)
+            .collect();
+        if words.is_empty() {
+            return Err("keep needs a value".to_string());
+        }
+        if words == ["none"] {
+            return Ok(Self::NONE);
+        }
+        let mut keep = Self::NONE;
+        for word in &words {
+            let slot = match word.as_str() {
+                "next" => &mut keep.next,
+                "previous" => &mut keep.previous,
+                "together" => &mut keep.together,
+                "none" => return Err("keep: none cannot be combined".to_string()),
+                _ => return Err("keep must be next, previous, together or none".to_string()),
+            };
+            if *slot {
+                return Err(format!("keep names {word} twice"));
+            }
+            *slot = true;
+        }
+        Ok(keep)
+    }
+
+    /// The canonical template text for this keep.
+    pub fn text(self) -> String {
+        let words: Vec<&str> = [
+            (self.next, "next"),
+            (self.previous, "previous"),
+            (self.together, "together"),
+        ]
+        .iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, word)| *word)
+        .collect();
+        if words.is_empty() {
+            "none".to_string()
+        } else {
+            words.join(" ")
+        }
+    }
+}
+
 /// Host-provided measurements for pagination.
 pub trait FlowSource {
     /// Number of top-level blocks.
@@ -45,10 +124,9 @@ pub trait FlowSource {
     fn setup(&self) -> &PageSetup;
     /// Named page block `block` asks for, if any.
     fn page(&self, block: usize) -> Option<&str>;
-    /// Whether block `block` introduces the next one (keeps headings with
-    /// their following block).
-    fn keep(&self, _block: usize) -> bool {
-        false
+    /// How block `block` holds on to its neighbours.
+    fn keep(&self, _block: usize) -> Keep {
+        Keep::NONE
     }
     /// Measure block `block` at `width`, starting at offset `from`.
     fn measure(&self, block: usize, width: f64, from: usize) -> MeasuredBlock;
@@ -114,9 +192,10 @@ fn split(item: &MeasuredBlock, room: f64, first: bool) -> usize {
         Some(breaks) => breaks.get(k).copied().unwrap_or(false),
     };
 
-    let last_allowed = total as i64 - item.rest as i64;
-    if last_allowed >= item.least as i64 {
-        for k in (item.least as i64..=last_allowed).rev() {
+    let least = item.least.max(WIDOW_LINES);
+    let last_allowed = total as i64 - item.rest.max(WIDOW_LINES) as i64;
+    if last_allowed >= least as i64 {
+        for k in (least as i64..=last_allowed).rev() {
             let k = k as usize;
             if fits(k) && allowed(k) {
                 return k;
@@ -138,6 +217,11 @@ fn split(item: &MeasuredBlock, room: f64, first: bool) -> usize {
         }
     }
     0
+}
+
+/// Whether block `block` must share a page with the block after it.
+fn binds(source: &impl FlowSource, block: usize) -> bool {
+    source.keep(block).next || (block + 1 < source.count() && source.keep(block + 1).previous)
 }
 
 struct FillResult {
@@ -177,7 +261,12 @@ fn fill_page(source: &impl FlowSource, n: usize, position: Position) -> FillResu
             used += item_height;
             continue;
         }
-        let k = split(&item, room - used, i == position.block);
+        let first = i == position.block;
+        let k = if source.keep(i).together && !first {
+            0
+        } else {
+            split(&item, room - used, first)
+        };
         if k > 0 {
             return FillResult {
                 used: used + item.before + item.ends[k] + item.tail,
@@ -187,7 +276,7 @@ fn fill_page(source: &impl FlowSource, n: usize, position: Position) -> FillResu
                 }),
             };
         }
-        if i == position.block {
+        if first {
             return FillResult {
                 used: item_height,
                 next: Some(Position {
@@ -196,12 +285,13 @@ fn fill_page(source: &impl FlowSource, n: usize, position: Position) -> FillResu
                 }),
             };
         }
-        // Carry the headings that introduce this block, but never empty the page.
+        // Carry the blocks bound to this one (a heading before it, a figure
+        // before its caption), but never empty the page.
         let mut lead = i;
-        while lead > position.block + 1 && source.keep(lead - 1) {
+        while lead > position.block + 1 && binds(source, lead - 1) {
             lead -= 1;
         }
-        if lead - 1 == position.block && source.keep(position.block) {
+        if lead - 1 == position.block && binds(source, position.block) {
             lead = i;
         }
         for j in lead..i {
@@ -396,9 +486,11 @@ mod tests {
         sizes: Vec<usize>,
         setup: PageSetup,
         headings: Vec<usize>,
+        keeps: Vec<(usize, Keep)>,
         pages: Vec<Option<String>>,
         before: f64,
         space: f64,
+        loose: bool,
     }
 
     impl TestSource {
@@ -407,10 +499,17 @@ mod tests {
                 sizes,
                 setup,
                 headings: Vec::new(),
+                keeps: Vec::new(),
                 pages: Vec::new(),
                 before: 0.0,
                 space: 0.0,
+                loose: false,
             }
+        }
+
+        fn keeps(mut self, keeps: Vec<(usize, Keep)>) -> Self {
+            self.keeps = keeps;
+            self
         }
 
         fn headings(mut self, headings: Vec<usize>) -> Self {
@@ -446,14 +545,24 @@ mod tests {
             self.pages.get(block).and_then(|page| page.as_deref())
         }
 
-        fn keep(&self, block: usize) -> bool {
-            self.headings.contains(&block)
+        fn keep(&self, block: usize) -> Keep {
+            if let Some((_, keep)) = self.keeps.iter().find(|(at, _)| *at == block) {
+                return *keep;
+            }
+            Keep {
+                next: self.headings.contains(&block),
+                ..Keep::NONE
+            }
         }
 
         fn measure(&self, block: usize, _width: f64, from: usize) -> MeasuredBlock {
             let mut measured = item(self.sizes[block].saturating_sub(from), from, 100.0);
             measured.before = self.before;
             measured.space = self.space;
+            if self.loose {
+                measured.least = 1;
+                measured.rest = 1;
+            }
             measured
         }
     }
@@ -542,6 +651,123 @@ mod tests {
             starts(&reflow(&source, None, 0, 1, None)),
             vec![(0, 0), (0, 9), (0, 18)]
         );
+    }
+
+    // A4 portrait holds nine 100px lines per page in these tests.
+
+    #[test]
+    fn keep_previous_carries_the_figure_with_its_caption() {
+        let caption = Keep {
+            previous: true,
+            ..Keep::NONE
+        };
+        // Block 1 is the figure, block 2 its caption, which does not fit.
+        let plain = TestSource::new(vec![8, 1, 1], default_setup());
+        assert_eq!(
+            starts(&reflow(&plain, None, 0, 3, None)),
+            vec![(0, 0), (2, 0)]
+        );
+        let kept = TestSource::new(vec![8, 1, 1], default_setup()).keeps(vec![(2, caption)]);
+        assert_eq!(
+            starts(&reflow(&kept, None, 0, 3, None)),
+            vec![(0, 0), (1, 0)]
+        );
+    }
+
+    #[test]
+    fn keep_next_chains_heading_and_table_caption_onto_the_table() {
+        let next = Keep {
+            next: true,
+            ..Keep::NONE
+        };
+        // Body, Heading, TableCaption, then a table that cannot split here.
+        let source = TestSource::new(vec![6, 1, 1, 3], default_setup()).keeps(vec![
+            (1, next),
+            (2, next),
+            (
+                3,
+                Keep {
+                    together: true,
+                    ..Keep::NONE
+                },
+            ),
+        ]);
+        assert_eq!(
+            starts(&reflow(&source, None, 0, 4, None)),
+            vec![(0, 0), (1, 0)]
+        );
+    }
+
+    #[test]
+    fn keep_together_moves_a_block_rather_than_splitting_it() {
+        let source = TestSource::new(vec![6, 5], default_setup());
+        assert_eq!(
+            starts(&reflow(&source, None, 0, 2, None)),
+            vec![(0, 0), (1, 3)]
+        );
+        let together = TestSource::new(vec![6, 5], default_setup()).keeps(vec![(
+            1,
+            Keep {
+                together: true,
+                ..Keep::NONE
+            },
+        )]);
+        assert_eq!(
+            starts(&reflow(&together, None, 0, 2, None)),
+            vec![(0, 0), (1, 0)]
+        );
+        // A block taller than a page still splits once it starts the page.
+        let tall = TestSource::new(vec![1, 12], default_setup()).keeps(vec![(
+            1,
+            Keep {
+                together: true,
+                ..Keep::NONE
+            },
+        )]);
+        assert_eq!(
+            starts(&reflow(&tall, None, 0, 2, None)),
+            vec![(0, 0), (1, 0), (1, 9)]
+        );
+    }
+
+    #[test]
+    fn widows_and_orphans_need_two_lines_even_if_the_host_allows_one() {
+        let mut source = TestSource::new(vec![8, 3], default_setup());
+        source.loose = true;
+        // One line would fit after block 0, but it would be an orphan.
+        assert_eq!(
+            starts(&reflow(&source, None, 0, 2, None)),
+            vec![(0, 0), (1, 0)]
+        );
+        let mut source = TestSource::new(vec![5, 5], default_setup());
+        source.loose = true;
+        // Four lines fit, but that would leave a one-line widow.
+        assert_eq!(
+            starts(&reflow(&source, None, 0, 2, None)),
+            vec![(0, 0), (1, 3)]
+        );
+    }
+
+    #[test]
+    fn keep_values_parse_like_word_flags() {
+        assert_eq!(Keep::parse("none"), Ok(Keep::NONE));
+        assert_eq!(
+            Keep::parse("Next  together"),
+            Ok(Keep {
+                next: true,
+                together: true,
+                ..Keep::NONE
+            })
+        );
+        assert_eq!(Keep::parse("previous").unwrap().text(), "previous");
+        assert_eq!(
+            Keep::parse("together next").unwrap().text(),
+            "next together"
+        );
+        assert_eq!(Keep::NONE.text(), "none");
+        for bad in ["", "sideways", "next next", "none next", "with-next"] {
+            assert!(Keep::parse(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]
@@ -637,7 +863,39 @@ mod tests {
         for _ in 0..200 {
             let mut sizes: Vec<usize> = (0..60).map(|_| 1 + random(7)).collect();
             let make = |sizes: &[usize]| {
-                TestSource::new(sizes.to_vec(), setup.clone()).headings(headings.to_vec())
+                TestSource::new(sizes.to_vec(), setup.clone())
+                    .headings(headings.to_vec())
+                    .keeps(vec![
+                        (
+                            7,
+                            Keep {
+                                previous: true,
+                                ..Keep::NONE
+                            },
+                        ),
+                        (
+                            12,
+                            Keep {
+                                together: true,
+                                ..Keep::NONE
+                            },
+                        ),
+                        (
+                            30,
+                            Keep {
+                                next: true,
+                                together: true,
+                                ..Keep::NONE
+                            },
+                        ),
+                        (
+                            31,
+                            Keep {
+                                previous: true,
+                                ..Keep::NONE
+                            },
+                        ),
+                    ])
             };
             let mut state = reflow(&make(&sizes), None, 0, 60, Some(2));
             for _ in 0..6 {

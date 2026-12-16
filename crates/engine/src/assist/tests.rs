@@ -272,3 +272,29 @@ fn tab_walks_to_the_next_value() {
     let (from, to) = next_value(source, from).unwrap();
     assert_eq!(&source[from..to], "red");
 }
+
+#[test]
+fn keep_completes_and_checks() {
+    // The name completes to the setting, and a word brings it along.
+    let (out, _) = tab(&format!("{SHEET}Shout {{\n  kee|\n}}")).unwrap();
+    assert!(out.contains("keep: |"), "{out}");
+    let (out, offer) = tab(&format!("{SHEET}Shout {{\n  keep: p|\n}}")).unwrap();
+    assert!(out.contains("keep: previous;|"), "{out}");
+    assert_eq!(offer.options, vec!["previous".to_string()]);
+    let (out, _) = tab(&format!("{SHEET}Shout {{\n  toge|\n}}")).unwrap();
+    assert!(out.contains("keep: together;|"), "{out}");
+    let (out, offer) = tab(&format!("{SHEET}Shout {{\n  keep: n|\n}}")).unwrap();
+    assert!(out.contains("keep: next;|"), "{out}");
+    assert!(offer.options.contains(&"next together".to_string()));
+    // Values are checked where they are written.
+    let source = format!("{SHEET}Shout {{\n  keep: sideways;\n}}\n");
+    let look = check(&source);
+    let problem = look.problems.first().expect("a keep problem");
+    assert_eq!(&source[problem.from..problem.to], "sideways");
+    assert!(problem.message.contains("next, previous, together or none"));
+    assert!(
+        check(&format!("{SHEET}Shout {{\n  keep: next together;\n}}\n"))
+            .problems
+            .is_empty()
+    );
+}

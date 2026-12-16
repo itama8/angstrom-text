@@ -594,6 +594,21 @@ main.building article {
   white-space: pre;
 }
 
+/* A paragraph split across pages: the piece that continues on the next page
+   keeps its space below, the piece that continues one carries no space
+   above, indent or marker. */
+.para.split {
+  padding-bottom: 0;
+}
+.para.continued {
+  padding-top: 0;
+  text-indent: 0;
+}
+/* The first block on a page starts at the margin (the engine's `at_top`). */
+#sheets .sheet > .para:first-child {
+  padding-top: 0;
+}
+
 ::selection {
   background: var(--selection);
 }

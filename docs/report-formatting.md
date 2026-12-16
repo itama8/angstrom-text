@@ -1318,7 +1318,7 @@ referenced throughout this note.
 
 | ID | Gap | Evidence | Recommendation | Priority |
 | --- | --- | --- | --- | --- |
-| G1 | `next` doubles as keep-with-next (TYPESETTING.md), and keep and widow control do not exist yet in `flow.rs` | Captions need "keep with the table **below**", while figure captions belong to the figure **above** | Separate `keep: next \| previous \| together \| none`. Default headings and table captions to `next` and figure captions to `previous`. Use a 2-line widow and orphan minimum. | P0 |
+| G1 | `next` doubles as keep-with-next (TYPESETTING.md), and keep and widow control do not exist yet in `flow.rs` | Captions need "keep with the table **below**", while figure captions belong to the figure **above** | **Done.** `keep: next \| previous \| together \| none` (words combine, like Word's independent flags: `next` = `keepNext`, `together` = `keepLines`, `previous` = `keepNext` on the block before). Unset, headings keep `next together`, table captions `next`, figure captions `previous`. `flow::WIDOW_LINES` = 2 (`widowControl`). The web shell splits paragraphs between lines. | Done |
 | G2 | No table presentation in templates | TYPESETTING.md first test | A `Table` rule family (§2.2). Repeat `freeze.rows` as header rows on continuation pages with a "(continued)" caption. | P0 |
 | G3 | No page numbers | — | Folio on `Page` rules, with `Page 1` suppressing it for covers | P1 |
 | G4 | No running header or footer | — | Header and footer slots fed by the current text of a role | P1 |

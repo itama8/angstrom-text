@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::document::TemplateContext;
 use crate::error::{EngineError, Span};
+use crate::flow::Keep;
 use crate::markers::{counter_parent, digit_path, outer_path, parse_marker};
 use crate::pages::{Orientation, PageRule, PageSetup, PaperSize};
 
@@ -32,8 +33,8 @@ pub const STYLE_PROPERTIES: [&str; 16] = [
     "padding-right",
 ];
 
-/// All 18 template properties, including `next` and `marker`.
-pub const TEMPLATE_PROPERTIES: [&str; 18] = [
+/// All 19 template properties, including `next`, `marker` and `keep`.
+pub const TEMPLATE_PROPERTIES: [&str; 19] = [
     "font-family",
     "font-size",
     "font-weight",
@@ -52,6 +53,7 @@ pub const TEMPLATE_PROPERTIES: [&str; 18] = [
     "padding-right",
     "next",
     "marker",
+    "keep",
 ];
 
 /// Default starter template: A4 portrait, a named Landscape page, and the
@@ -134,6 +136,9 @@ pub struct StyleRule {
     pub marker: Option<String>,
     /// Style this rule's counter counts within, if linked.
     pub within: Option<String>,
+    /// How paragraphs of this style hold on to their neighbours across a page
+    /// break: written with `keep`, otherwise inferred by [`default_keep`].
+    pub keep: Keep,
     /// Byte span of the rule block in the template source.
     pub span: Span,
 }
@@ -394,6 +399,7 @@ impl<'a> Parser<'a> {
         let mut props = BTreeMap::new();
         let mut next = None;
         let mut marker = None;
+        let mut keep = None;
 
         for (entry, entry_span) in entries(body, body_start) {
             let Some(colon) = entry.find(':') else {
@@ -414,6 +420,15 @@ impl<'a> Parser<'a> {
                     }
                     next = Some(value.to_string());
                 }
+                "keep" => match Keep::parse(value) {
+                    Ok(parsed) => keep = Some(parsed),
+                    Err(reason) => {
+                        return Err(template_error(
+                            format!("{name} — check “{entry}”: {reason}."),
+                            entry_span,
+                        ));
+                    }
+                },
                 "marker" => match parse_marker(value) {
                     Ok(parsed) => marker = Some(parsed),
                     Err(reason) => {
@@ -437,6 +452,7 @@ impl<'a> Parser<'a> {
 
         let index = self.styles.len();
         self.style_index.insert(name.to_string(), index);
+        let keep = keep.unwrap_or_else(|| default_keep(name, marker.as_deref()));
         self.styles.push(StyleRule {
             name: name.to_string(),
             props,
@@ -444,6 +460,7 @@ impl<'a> Parser<'a> {
             next: next.unwrap_or_else(|| name.to_string()),
             marker,
             within: None,
+            keep,
             span: rule_span,
         });
         Ok(())
@@ -514,6 +531,45 @@ impl<'a> Parser<'a> {
             style_index: self.style_index,
         })
     }
+}
+
+/// The keep a style gets when its rule does not write one.
+///
+/// Headings (`Heading`, `Heading2`, `Subheading`, `SectionHeading`, `Title`,
+/// `Subtitle`) keep with the next paragraph and are never split, like Word's
+/// built-in heading styles. Table captions (`TableCaption`, or a marker that
+/// starts with `Table`) keep with the table below; figure captions
+/// (`FigureCaption`, or a marker that starts with `Figure`/`Fig.`) keep with
+/// the figure above. Everything else keeps nothing.
+pub fn default_keep(name: &str, marker: Option<&str>) -> Keep {
+    let lower = name.to_ascii_lowercase();
+    let label = marker
+        .map(|marker| marker.trim_start().to_ascii_lowercase())
+        .unwrap_or_default();
+    let heading = lower.starts_with("heading")
+        || lower.starts_with("subheading")
+        || lower.ends_with("heading")
+        || matches!(lower.as_str(), "title" | "subtitle");
+    if heading {
+        return Keep {
+            next: true,
+            together: true,
+            ..Keep::NONE
+        };
+    }
+    if lower.contains("tablecaption") || label.starts_with("table") {
+        return Keep {
+            next: true,
+            ..Keep::NONE
+        };
+    }
+    if lower.contains("figurecaption") || label.starts_with("figure") || label.starts_with("fig.") {
+        return Keep {
+            previous: true,
+            ..Keep::NONE
+        };
+    }
+    Keep::NONE
 }
 
 fn parse_header(header: &str, span: Span) -> Result<Header, EngineError> {
@@ -1067,11 +1123,65 @@ mod tests {
     }
 
     #[test]
-    fn style_property_registry_has_18_entries() {
-        assert_eq!(TEMPLATE_PROPERTIES.len(), 18);
+    fn style_property_registry_has_19_entries() {
+        assert_eq!(TEMPLATE_PROPERTIES.len(), 19);
         assert_eq!(STYLE_PROPERTIES.len(), 16);
         assert!(TEMPLATE_PROPERTIES.contains(&"next"));
         assert!(TEMPLATE_PROPERTIES.contains(&"marker"));
+        assert!(TEMPLATE_PROPERTIES.contains(&"keep"));
+    }
+
+    #[test]
+    fn keep_is_separate_from_next_and_defaults_by_role() {
+        let template = Template::parse(
+            r#"
+            Body {}
+            Heading { next: Body; }
+            Heading2 { keep: none; }
+            TableCaption { next: Body; }
+            Caption { marker: "Table 1:"; }
+            FigureCaption {}
+            Plate { marker: "Fig. 1"; }
+            Point { next: Point; keep: together; }
+            Lead { next: Body; }
+            "#,
+        )
+        .unwrap();
+        let keep = |name: &str| template.style(name).unwrap().keep;
+        let next_together = Keep {
+            next: true,
+            together: true,
+            ..Keep::NONE
+        };
+        let next = Keep {
+            next: true,
+            ..Keep::NONE
+        };
+        let previous = Keep {
+            previous: true,
+            ..Keep::NONE
+        };
+        assert_eq!(keep("Heading"), next_together);
+        assert_eq!(keep("Heading2"), Keep::NONE, "written keep wins");
+        assert_eq!(keep("TableCaption"), next);
+        assert_eq!(keep("Caption"), next, "a Table marker keeps with the table");
+        assert_eq!(keep("FigureCaption"), previous);
+        assert_eq!(keep("Plate"), previous);
+        assert_eq!(
+            keep("Point"),
+            Keep {
+                together: true,
+                ..Keep::NONE
+            }
+        );
+        assert_eq!(keep("Lead"), Keep::NONE, "next no longer implies keep");
+        assert_eq!(keep("Body"), Keep::NONE);
+        // keep is not inherited from Body and is not a CSS property.
+        let template = Template::parse("Body { keep: together; } Note {}").unwrap();
+        assert_eq!(template.style("Note").unwrap().keep, Keep::NONE);
+        assert_eq!(template.style("Body").unwrap().prop("keep"), None);
+        assert!(message("Body {} Note { keep: sideways; }").contains("keep must be"));
+        assert!(message("Body {} Note { keep: none next; }").contains("cannot be combined"));
     }
 
     #[test]

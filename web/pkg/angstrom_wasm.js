@@ -327,7 +327,9 @@ export function read_clipboard(text, html) {
 
 /**
  * Paginate measured blocks. Request JSON:
- * `{ template, blocks: [{ page?, keep?, measure }], before?, mode?, first?, end?, budget? }`.
+ * `{ template, blocks: [{ page?, role?, keep?, measure }], before?, mode?, first?, end?, budget? }`.
+ * A block keeps as its role's template rule says unless `keep`
+ * (`{ next, previous, together }`) is given.
  * Returns a serialized `FlowState`.
  * @param {string} request_json
  * @returns {string}

@@ -106,8 +106,6 @@ angstrom numbers d.omakase
 If a system `rustc` shadows rustup's, prefix the `wasm-pack` command with
 `PATH="$HOME/.cargo/bin:$PATH"`. Prebuilt WASM files live in `web/pkg/` so a
 fresh clone can run `cargo test` and `cargo build --release` without rebuilding
-WASM first. Prebuilt WASM files live in `web/pkg/` so a
-fresh clone can run `cargo test` and `cargo build --release` without rebuilding
 WASM first.
 
 ### Model settings
@@ -124,13 +122,13 @@ WASM first.
 | --- | --- |
 | `crates/engine` `document` + `error` | Implemented: `.omakase` v2 schema, serde JSON, validation invariants, error types, pure edit operations (`style_block`, `set_page`, `apply_template`, `toggle_mark`) |
 | `crates/engine` `editing` | Implemented: `replace_range` (edits spanning paragraphs and tables, mark mapping with sticky mark ends) and `split_paragraph` — the operations behind the single editing surface |
-| `crates/engine` `template`, `pages`, `markers` | Implemented: strict template parser/compiler, 18-property registry, single-level `Body` inheritance, page rules and 64th-px sheet geometry, derived auto-numbering markers whose counter parent is chosen by marker shape (same prefix, then bare section number, then matching separator), never by template order (G5) |
-| `crates/engine` `flow` | Implemented: deterministic pagination arithmetic (`reflow`, `resume`, `shift`, `at_top`) over host-supplied measurements |
+| `crates/engine` `template`, `pages`, `markers` | Implemented: strict template parser/compiler, 19-property registry (`keep: next | previous | together | none`, separate from `next`; unset, headings keep `next together`, table captions `next`, figure captions `previous`), single-level `Body` inheritance, page rules and 64th-px sheet geometry, derived auto-numbering markers whose counter parent is chosen by marker shape (same prefix, then bare section number, then matching separator), never by template order (G5) |
+| `crates/engine` `flow` | Implemented: deterministic pagination arithmetic (`reflow`, `resume`, `shift`, `at_top`) over host-supplied measurements, with keep-with-next, keep-with-previous, keep-together and a fixed 2-line widow/orphan minimum (G1; mirror Word's `keepNext` / `keepLines` / `widowControl`) |
 | `crates/engine` `tables`, `clipboard` | Implemented: rectangular table grid ops (insert/delete/move rows/cols, merge/split, clear, widths/freeze, set cell), zero-DOM HTML/TSV clipboard reader and writer with limits |
 | `crates/engine` `draft`, `assist` | Implemented: a tolerant reader for half-typed templates; `press` decides every key in the template editor (Enter re-prints the rule one setting per line and opens the next line, an empty line's Enter leaves the rule, a loose name's Enter opens it, brackets/quotes pair and step over, `}` tidies, Backspace removes empty pairs/lines); `complete` offers only at the end of a line — settings the rule lacks (prefix, initials `fs`, part `bottom`, letters `pdl`), values other rules use most, units, attached values (`fs13`, `c#333`), words that bring their setting (`center`), and new rules copied from the rule their name points to; `check` places each problem on its text; `tidy` prints the canonical template for Apply |
 | `crates/wasm` | Implemented: JSON bridge over engine operations (`validate_document`, `parse_template`, `numbers`, edits, clipboard/table grid, `sheet_metrics`, `reflow_pages`, `check_draft`, `rules_press`, `rules_complete`, `rules_check`, `rules_tidy`, `rules_next_value`, `replace_range`, `split_paragraph`) |
 | `crates/cli` | Implemented: headless commands plus `serve` (embedded web/WASM/fonts/templates, LAN URL + ASCII QR, `GET/PUT /api/doc`) |
-| `web/` editor | Implemented: one contenteditable surface across all paginated sheets (native mouse/keyboard/touch selection across paragraphs and pages) shown at one shared scale with aligned left margins, so landscape sheets keep their true size and scroll sideways only when needed, brackets and quotes that close themselves in prose, drag-to-reorder styles (rewrites the template's rule order), live re-pagination while typing, Enter role transitions, rendered bold/italic/underline, floating selection toolbar with Ctrl/Cmd+B/I/U (also at a blank caret: the next typed text takes the chosen formatting), page kinds that change from the current page onward, a ghost dot on a paragraph's previous style that travels to the new one when you move on, Alt peek for shortcut hints and Alt+↑/↓ to step styles, undo/redo via Ctrl/Cmd+Z, Shift+Z, Y, table cell editing, clipboard table and multi-line paste, a right-hand template menu that names the active template when the report's template matches one, a typesetting editor (tinted rule parts, ghost completion at the caret, problems beside their line, Tab/Enter/Ctrl+Enter) with a template builder (an editable portrait playground page showing every style in its own look with its numbering, a guide page explaining Page, Body and every setting with copyable examples, live as rules change, and a library of starter and saved templates whose rules copy in with one click, shown as they appear in a report and dropping a `next` the template cannot resolve), continuous ArrowUp/ArrowDown across page boundaries, print CSS, mobile scaling, localStorage + `/api/doc` save |
+| `web/` editor | Implemented: one contenteditable surface across all paginated sheets (native mouse/keyboard/touch selection across paragraphs and pages) shown at one shared scale with aligned left margins, so landscape sheets keep their true size and scroll sideways only when needed, brackets and quotes that close themselves in prose, drag-to-reorder styles (rewrites the template's rule order), live re-pagination while typing, paragraphs that split between lines across pages and stay editable as one paragraph (typing, selection and deletion across the break), re-measurement once web fonts arrive, Enter role transitions, rendered bold/italic/underline, floating selection toolbar with Ctrl/Cmd+B/I/U (also at a blank caret: the next typed text takes the chosen formatting), page kinds that change from the current page onward, a ghost dot on a paragraph's previous style that travels to the new one when you move on, Alt peek for shortcut hints and Alt+↑/↓ to step styles, undo/redo via Ctrl/Cmd+Z, Shift+Z, Y, table cell editing, clipboard table and multi-line paste, a right-hand template menu that names the active template when the report's template matches one, a typesetting editor (tinted rule parts, ghost completion at the caret, problems beside their line, Tab/Enter/Ctrl+Enter) with a template builder (an editable portrait playground page showing every style in its own look with its numbering, a guide page explaining Page, Body and every setting with copyable examples, live as rules change, and a library of starter and saved templates whose rules copy in with one click, shown as they appear in a report and dropping a `next` the template cannot resolve), continuous ArrowUp/ArrowDown across page boundaries, print CSS, mobile scaling, localStorage + `/api/doc` save |
 | `templates/` starter templates | Implemented: proposal, engineering-report, essay, notes (shared 15-role core contract; rationale in [docs/report-formatting.md](docs/report-formatting.md)) |
 | `angstrom bench` | Implemented |
 
@@ -138,7 +136,7 @@ WASM first.
 
 | Metric | Target | Measured |
 | --- | --- | --- |
-| Engine edit + marker recount + reflow (1,000 paragraphs) | < 1 ms | **0.639 ms avg / 0.598 ms min** (release, `angstrom bench 1000`, 25 runs, Dec 16 2026) |
+| Engine edit + marker recount + reflow (1,000 paragraphs) | < 1 ms | **0.622–0.676 ms avg / 0.598 ms min** over 5 runs after keep/widow control (release, `angstrom bench 1000`, 25 iterations each, Dec 16 2026; 0.630 ms avg before it on the same machine) |
 | WASM module, gzipped | < 200 KiB | **179,641 bytes (~175.4 KiB)** (`wasm-pack --release`, `wasm-opt` disabled, `gzip -9`, Dec 16 2026) |
 | Initial web payload (JS + CSS + WASM, excl. fonts), gzipped | < 250 KiB | **210,307 bytes (~205.4 KiB)** (sum of `gzip -9` WASM + JS glue + app JS + CSS) |
 | Release native binary (with embedded web app) | < 5 MiB | **2.9 MiB** (includes web app, fonts, WASM, templates) |
@@ -155,9 +153,13 @@ WASM first.
 - Text typed right after a mark joins it and text typed right before does not;
   the browser may briefly show otherwise until the paragraph re-syncs after a
   typing pause.
-- The web shell paginates at block boundaries (the engine supports mid-block
-  splits, but the shell's measurement adapter does not map split offsets back
-  to text yet).
+- The web shell splits paragraphs between lines: its measurement adapter
+  reports each line's starting text offset, and a split paragraph is drawn as
+  one piece per sheet. A paragraph under four lines never splits (two lines
+  must stay on each side). Tables still move whole to the next page; a table
+  taller than a page overflows it.
+- The last line before a split in a justified paragraph ends about one space
+  short of the margin, because its trailing space still hangs.
 - Table presentation is a fixed booktabs-like baseline in the web shell;
   template-driven table rules and tabular-figure features are listed as gaps
   in [docs/report-formatting.md](docs/report-formatting.md).

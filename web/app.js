@@ -557,11 +557,35 @@ function proseMarks(block) {
   return localMarksForParagraph(block.id, block.text, flow);
 }
 
+/**
+ * The text range a paragraph element shows. A paragraph split across pages
+ * is drawn as one element per sheet; `data-from` / `data-to` hold the text
+ * offsets of its piece (no `data-to`: to the end).
+ */
+function fragmentRange(element, block) {
+  const from = Math.min(block.text.length, Number(element.dataset.from ?? 0) || 0);
+  const to = element.dataset.to === undefined ? block.text.length : Number(element.dataset.to);
+  return { from, to: Math.max(from, Math.min(block.text.length, to)) };
+}
+
+/** The paragraph's marks inside `from..to`, shifted to the piece's start. */
+function fragmentMarks(block, from, to) {
+  return proseMarks(block)
+    .map((mark) => ({
+      kind: mark.kind,
+      from: Math.max(from, mark.from) - from,
+      to: Math.min(to, mark.to) - from,
+    }))
+    .filter((mark) => mark.to > mark.from);
+}
+
 function fillParagraph(element, block) {
+  const { from, to } = fragmentRange(element, block);
+  const text = block.text.slice(from, to);
   element.textContent = "";
-  renderMarkedText(element, block.text, proseMarks(block));
+  renderMarkedText(element, text, fragmentMarks(block, from, to));
   // An empty block needs a <br> so the caret can sit in it.
-  if (!block.text) element.appendChild(document.createElement("br"));
+  if (!text) element.appendChild(document.createElement("br"));
 }
 
 /** Signature of the DOM's emphasis structure, to detect drift after typing. */
@@ -585,9 +609,10 @@ function domSignature(element) {
   return parts.map((part) => `${part.key}:${part.length}`).join("|");
 }
 
-function modelSignature(block) {
+function modelSignature(block, element = null) {
+  const { from, to } = element ? fragmentRange(element, block) : { from: 0, to: block.text.length };
   const parts = [];
-  for (const segment of markedSegments(block.text, proseMarks(block))) {
+  for (const segment of markedSegments(block.text.slice(from, to), fragmentMarks(block, from, to))) {
     const key = ["bold", "italic", "underline"].filter((kind) => segment.kinds.includes(kind)).join("+");
     const last = parts[parts.length - 1];
     if (last && last.key === key) last.length += segment.text.length;
@@ -596,14 +621,24 @@ function modelSignature(block) {
   return parts.map((part) => `${part.key}:${part.length}`).join("|");
 }
 
-function buildParagraphElement(block) {
+function buildParagraphElement(block, piece = null) {
   const element = document.createElement("div");
   element.className = `para role-${block.role}`;
   element.dataset.id = block.id;
   element.dataset.block = block.id;
   element.dataset.role = block.role;
+  const from = piece?.from ?? 0;
+  const to = piece?.to ?? null;
+  if (from > 0) {
+    element.dataset.from = String(from);
+    element.classList.add("continued");
+  }
+  if (to !== null && to < block.text.length) {
+    element.dataset.to = String(to);
+    element.classList.add("split");
+  }
   const marker = markers.get(block.id);
-  if (marker) element.dataset.marker = marker;
+  if (marker && from === 0) element.dataset.marker = marker;
   fillParagraph(element, block);
   return element;
 }
@@ -691,9 +726,61 @@ function commitCell(tableId, row, column, element) {
   }
 }
 
-function buildBlockElement(block, { editable }) {
-  if (block.type === "paragraph") return buildParagraphElement(block);
+function buildBlockElement(block, { editable, piece = null }) {
+  if (block.type === "paragraph") return buildParagraphElement(block, piece);
   return buildTableElement(block, editable);
+}
+
+/** Fewest lines on either side of a page break; matches the engine's WIDOW_LINES. */
+const WIDOW_LINES = 2;
+
+/**
+ * Text offset where each of `lines` lines of a laid-out paragraph starts,
+ * found by binary search on the top of each character's box.
+ */
+function lineStarts(element, lines, contentTop, lineHeight) {
+  const nodes = [];
+  let total = 0;
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    nodes.push({ node: walker.currentNode, at: total });
+    total += walker.currentNode.nodeValue.length;
+  }
+  const range = document.createRange();
+  const topOf = (offset) => {
+    let low = 0;
+    let high = nodes.length - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (nodes[mid].at <= offset) low = mid;
+      else high = mid - 1;
+    }
+    const { node, at } = nodes[low];
+    const local = offset - at;
+    range.setStart(node, local);
+    range.setEnd(node, Math.min(node.nodeValue.length, local + 1));
+    const rect = range.getClientRects()[0];
+    return rect ? rect.top + rect.height / 2 : -Infinity;
+  };
+  const starts = [0];
+  let from = 0;
+  for (let k = 1; k < lines; k += 1) {
+    const threshold = contentTop + k * lineHeight;
+    let low = from + 1;
+    let high = total;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (topOf(mid) >= threshold) high = mid;
+      else low = mid + 1;
+    }
+    // Never start a line between the halves of a surrogate pair.
+    const code = element.textContent.charCodeAt(low - 1);
+    if (code >= 0xd800 && code <= 0xdbff) low += 1;
+    from = Math.min(total, low);
+    starts.push(from);
+  }
+  starts.push(total);
+  return starts;
 }
 
 function measureBlock(block, bench) {
@@ -715,15 +802,21 @@ function measureBlock(block, bench) {
     if (!Number.isFinite(lineHeight)) lineHeight = fontSize * 1.2;
     const contentHeight = Math.max(0, rect.height - paddingTop - paddingBottom);
     const lines = Math.max(1, Math.round(contentHeight / lineHeight));
+    // Lines share the measured height so the pieces add up to the whole.
+    const line = contentHeight / lines;
+    // Only a paragraph with WIDOW_LINES on each side of a break can split.
+    const splits = lines >= 2 * WIDOW_LINES && block.text.length > 0;
     measure = {
       before: paddingTop,
       space: paddingTop,
       after: paddingBottom,
       tail: 0,
-      ends: Array.from({ length: lines + 1 }, (_, k) => k * lineHeight),
-      starts: Array.from({ length: lines + 1 }, (_, k) => k),
-      least: 1000,
-      rest: 1000,
+      ends: Array.from({ length: lines + 1 }, (_, k) => k * line),
+      starts: splits
+        ? lineStarts(element, lines, rect.top + paddingTop, line)
+        : Array.from({ length: lines + 1 }, (_, k) => (k === lines ? block.text.length : 0)),
+      least: splits ? WIDOW_LINES : 1000,
+      rest: splits ? WIDOW_LINES : 1000,
       breaks: null,
     };
   } else {
@@ -752,9 +845,9 @@ function measureBlock(block, bench) {
     const moves = styleMoves(templateInfo, info);
     role = moves.get(role) ?? (names.has("Body") ? "Body" : info.styles[0]?.name);
   }
-  const style = info.styles.find((entry) => entry.name === role);
-  const keep = block.type === "paragraph" && style && style.next !== style.name;
-  return { page: block.page ?? null, keep, measure };
+  // The engine keeps a paragraph as its role's rule says (`keep`).
+  if (block.type === "paragraph") return { page: block.page ?? null, role, measure };
+  return { page: block.page ?? null, measure };
 }
 
 function measureBlocks() {
@@ -791,7 +884,7 @@ function computeFlow() {
 function pageKey(state) {
   return (state?.pages ?? [])
     .filter(Boolean)
-    .map((page) => `${page.block}:${page.name ?? ""}`)
+    .map((page) => `${page.block}.${page.offset}:${page.name ?? ""}`)
     .join(",");
 }
 
@@ -819,8 +912,7 @@ function renderSheets(state) {
   for (let index = 0; index < pages.length; index += 1) {
     const page = pages[index];
     const startBlock = page.block;
-    let nextStart = index + 1 < pages.length ? pages[index + 1].block : doc.blocks.length;
-    if (nextStart <= startBlock) nextStart = startBlock + 1;
+    const next = pages[index + 1] ?? { block: doc.blocks.length, offset: 0 };
     const sheet = JSON.parse(
       callWasm(() =>
         wasm.sheet_metrics(activeTemplateSource(), index, page.name ?? null),
@@ -838,8 +930,16 @@ function renderSheets(state) {
     sheetElement.style.width = `${sheet.width}px`;
     sheetElement.style.height = `${sheet.height}px`;
     sheetElement.style.padding = `${sheet.margin}px`;
-    for (let blockIndex = startBlock; blockIndex < Math.min(nextStart, doc.blocks.length); blockIndex += 1) {
-      sheetElement.appendChild(buildBlockElement(doc.blocks[blockIndex], { editable: true }));
+    // Blocks from this page's start up to the next page's start; a block the
+    // next page starts inside is drawn here only up to that offset.
+    for (let blockIndex = startBlock; blockIndex < doc.blocks.length; blockIndex += 1) {
+      const inside = blockIndex === next.block && next.offset > 0;
+      if (blockIndex >= next.block && !inside && blockIndex > startBlock) break;
+      const block = doc.blocks[blockIndex];
+      const from = blockIndex === startBlock ? page.offset : 0;
+      const to = inside ? next.offset : null;
+      sheetElement.appendChild(buildBlockElement(block, { editable: true, piece: { from, to } }));
+      if (inside) break;
     }
     frame.appendChild(sheetElement);
     sheetsElement.appendChild(frame);
@@ -851,6 +951,10 @@ function renderSheets(state) {
     printCss += `.sheet[data-sheet="${name}"] { page: page_${name}; }\n`;
   }
   $("#print-css").textContent = printCss;
+  // A justified paragraph's last line on a page is a full line, so justify it.
+  for (const piece of sheetsElement.querySelectorAll(".para.split")) {
+    if (getComputedStyle(piece).textAlign === "justify") piece.style.textAlignLast = "justify";
+  }
   fitScale();
   if (pendingSelection) {
     const snapshot = pendingSelection;
@@ -906,6 +1010,25 @@ function closestCell(node) {
 
 function paraElement(id) {
   return sheetsRoot().querySelector(`.para[data-id="${cssEscape(id)}"]`);
+}
+
+/** Every piece of paragraph `id`, in order (more than one when it is split across pages). */
+function paraElements(id) {
+  return [...sheetsRoot().querySelectorAll(`.para[data-id="${cssEscape(id)}"]`)];
+}
+
+/** Text offset where a paragraph piece starts. */
+function pieceFrom(element) {
+  return Number(element?.dataset.from ?? 0) || 0;
+}
+
+/** The piece of paragraph `id` that shows text offset `offset`. */
+function pieceAt(id, offset) {
+  let pick = null;
+  for (const element of paraElements(id)) {
+    if (!pick || pieceFrom(element) <= offset) pick = element;
+  }
+  return pick;
 }
 
 function offsetAt(element, container, offset) {
@@ -969,7 +1092,7 @@ function pointFromDom(container, offset, forward) {
   const root = sheetsRoot();
   const para = closestPara(container);
   if (para && root.contains(para)) {
-    return { id: para.dataset.id, offset: offsetAt(para, container, offset) };
+    return { id: para.dataset.id, offset: pieceFrom(para) + offsetAt(para, container, offset) };
   }
   const paras = [...root.querySelectorAll(".para[data-id]")];
   if (!paras.length) return null;
@@ -989,10 +1112,12 @@ function pointFromDom(container, offset, forward) {
     }
     before = element;
   }
-  if (forward && after) return { id: after.dataset.id, offset: 0 };
-  if (!forward && before) return { id: before.dataset.id, offset: before.textContent.length };
+  const start = (element) => pieceFrom(element);
+  const end = (element) => pieceFrom(element) + element.textContent.length;
+  if (forward && after) return { id: after.dataset.id, offset: start(after) };
+  if (!forward && before) return { id: before.dataset.id, offset: end(before) };
   const element = after ?? before;
-  return { id: element.dataset.id, offset: after ? 0 : element.textContent.length };
+  return { id: element.dataset.id, offset: after ? start(after) : end(element) };
 }
 
 /** The prose selection as model points, or `null` when not in the prose. */
@@ -1026,6 +1151,17 @@ function getModelSelection() {
 
 function sameParagraph(selection) {
   return selection.from.id === selection.to.id;
+}
+
+/**
+ * Whether the browser may edit the selection itself: it lies inside one
+ * paragraph piece. A paragraph split across pages is several elements, and
+ * a native edit across them would merge the sheets' DOM.
+ */
+function nativeEditable(selection) {
+  if (!sameParagraph(selection) || selection.tables.length) return false;
+  const range = window.getSelection()?.rangeCount ? window.getSelection().getRangeAt(0) : null;
+  return Boolean(range) && closestPara(range.startContainer) === closestPara(range.endContainer);
 }
 
 /** Cell selection as model points inside one cell. */
@@ -1086,9 +1222,9 @@ function clampPoint(point) {
 }
 
 function domPointFor(point) {
-  const element = paraElement(point.id);
+  const element = pieceAt(point.id, point.offset);
   if (!element) return null;
-  return textPointIn(element, point.offset);
+  return textPointIn(element, point.offset - pieceFrom(element));
 }
 
 function restoreSelection(snapshot, { scroll = true } = {}) {
@@ -1115,7 +1251,7 @@ function restoreSelection(snapshot, { scroll = true } = {}) {
   sheetsRoot().focus({ preventScroll: true });
   selection.setBaseAndExtent(a.node, a.offset, b.node, b.offset);
   if (scroll) {
-    const element = paraElement(focus.id);
+    const element = pieceAt(focus.id, focus.offset);
     const rect = element?.getBoundingClientRect();
     if (rect && (rect.bottom < 0 || rect.top > window.innerHeight)) {
       element.scrollIntoView({ block: "nearest" });
@@ -1213,9 +1349,9 @@ function isHighSurrogate(code) {
 /** Sync one paragraph's text from the DOM into the model as a minimal edit. */
 function syncParagraphFromDom(id) {
   const block = findTopParagraph(id);
-  const element = paraElement(id);
-  if (!block || !element) return false;
-  const text = normalizeInlineText(element.textContent);
+  const pieces = paraElements(id);
+  if (!block || !pieces.length) return false;
+  const text = normalizeInlineText(pieces.map((piece) => piece.textContent).join(""));
   const old = block.text;
   if (text === old) return false;
   let prefix = 0;
@@ -1276,15 +1412,17 @@ function idleSync() {
   let touched = false;
   for (const id of dirtyParagraphs) {
     const block = findTopParagraph(id);
-    const element = paraElement(id);
-    if (!block || !element) continue;
-    const structural = [...element.childNodes].some(
-      (node) => node.nodeType === 1 && !TAG_KINDS[node.tagName] && node.tagName !== "BR",
-    );
-    if (structural || domSignature(element) !== modelSignature(block) ||
-        (!block.text && !element.querySelector("br"))) {
-      fillParagraph(element, block);
-      touched = true;
+    if (!block) continue;
+    for (const element of paraElements(id)) {
+      const structural = [...element.childNodes].some(
+        (node) => node.nodeType === 1 && !TAG_KINDS[node.tagName] && node.tagName !== "BR",
+      );
+      const { from, to } = fragmentRange(element, block);
+      if (structural || domSignature(element) !== modelSignature(block, element) ||
+          (from === to && !element.querySelector("br"))) {
+        fillParagraph(element, block);
+        touched = true;
+      }
     }
   }
   dirtyParagraphs.clear();
@@ -1468,14 +1606,14 @@ function handleBeforeInput(event) {
       event.preventDefault();
       return;
     }
-    if (sameParagraph(selection) && !selection.tables.length) return native();
+    if (nativeEditable(selection)) return native();
     event.preventDefault();
     replaceSelection(selection, event.data ?? event.dataTransfer?.getData("text/plain") ?? "");
   } else if (type === "insertCompositionText") {
     native();
   } else if (BACKWARD_DELETES.has(type) || FORWARD_DELETES.has(type) || type === "deleteContent") {
     if (!selection.collapsed || selection.tables.length) {
-      if (sameParagraph(selection) && !selection.tables.length) return native();
+      if (nativeEditable(selection)) return native();
       event.preventDefault();
       replaceSelection(selection, "");
       return;
@@ -1492,6 +1630,16 @@ function handleBeforeInput(event) {
     } else if (FORWARD_DELETES.has(type) && selection.from.offset >= length) {
       event.preventDefault();
       mergeWithNeighbour(selection.from.id, false);
+    } else if (atPieceEdge(selection.from, BACKWARD_DELETES.has(type))) {
+      // Deleting across a page break inside a paragraph: one character, by the engine.
+      event.preventDefault();
+      const text = block.text;
+      const back = BACKWARD_DELETES.has(type);
+      let from = back ? selection.from.offset - 1 : selection.from.offset;
+      let to = back ? selection.from.offset : selection.from.offset + 1;
+      if (back && from > 0 && isHighSurrogate(text.charCodeAt(from - 1))) from -= 1;
+      if (!back && isHighSurrogate(text.charCodeAt(from))) to += 1;
+      replaceSelection({ ...selection, from: { id: block.id, offset: from }, to: { id: block.id, offset: to }, collapsed: false }, "");
     } else {
       native();
     }
@@ -1508,6 +1656,18 @@ function handleNativeInput(event) {
   scheduleSave();
   updateTelemetry();
   scheduleIdle();
+}
+
+/** Whether `point` sits at the start (`backward`) or end of its paragraph piece, inside the paragraph. */
+function atPieceEdge(point, backward) {
+  const pieces = paraElements(point.id);
+  if (pieces.length < 2) return false;
+  return pieces.some((piece, index) => {
+    const from = pieceFrom(piece);
+    return backward
+      ? index > 0 && point.offset === from
+      : index < pieces.length - 1 && point.offset === pieceFrom(pieces[index + 1]);
+  });
 }
 
 function selectedPlainText(selection) {
@@ -2977,6 +3137,9 @@ padding-right: 18pt;</pre></dd>
 marker: "1.1.";
 marker: "Table 1:";
 marker: "•";</pre></dd>
+<dt>keep</dt><dd>What stays together across a page break. <b>next</b> keeps this paragraph on the page where the next one starts (headings, table captions); <b>previous</b> keeps it with the end of the one before (figure captions); <b>together</b> never splits it; <b>none</b> lets it go. Combine words with spaces. Unset, headings keep <code>next together</code>, table captions <code>next</code> and figure captions <code>previous</code>. Every paragraph leaves at least two lines on each side of a break.<pre>keep: next together;
+keep: previous;
+keep: none;</pre></dd>
 </dl>
 <h2>Try a new style</h2>
 <pre>Aside {
@@ -3359,6 +3522,13 @@ async function start() {
   bindControls();
   bindShare();
   afterChange();
+  // Pages are measured with the fonts on hand. A face that arrives later
+  // (the first italic, or every face on a cold load) changes line breaks, so
+  // measure again once it has loaded.
+  document.fonts?.addEventListener("loadingdone", () => {
+    if (composing) scheduleIdle();
+    else render();
+  });
 }
 
 await init();

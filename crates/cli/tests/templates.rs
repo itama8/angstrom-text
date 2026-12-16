@@ -1,7 +1,7 @@
 //! Starter templates must parse and share the core role contract so template
 //! swaps keep working.
 
-use angstrom_engine::{number_blocks, Template};
+use angstrom_engine::{number_blocks, Keep, Template};
 
 const TEMPLATES: [(&str, &str); 4] = [
     (
@@ -107,6 +107,36 @@ fn proposal_template_numbering_matches_the_spec_doc() {
             Some(*want),
             "role {}",
             roles[index]
+        );
+    }
+}
+
+#[test]
+fn starter_templates_keep_headings_and_captions_with_their_content() {
+    let next_together = Keep {
+        next: true,
+        together: true,
+        ..Keep::NONE
+    };
+    for (name, source) in TEMPLATES {
+        let template = Template::parse(source).unwrap();
+        let keep = |role: &str| template.style(role).unwrap().keep;
+        for heading in ["Heading", "Heading2", "Heading3"] {
+            assert_eq!(keep(heading), next_together, "{name} {heading}");
+        }
+        assert!(
+            keep("TableCaption").next,
+            "{name}: table captions sit above"
+        );
+        assert!(
+            keep("FigureCaption").previous,
+            "{name}: figure captions sit below"
+        );
+        assert_eq!(keep("Body"), Keep::NONE, "{name}");
+        assert_eq!(
+            keep("Point"),
+            Keep::NONE,
+            "{name}: next alone no longer keeps"
         );
     }
 }
