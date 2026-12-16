@@ -170,6 +170,16 @@ impl Template {
     pub fn style_names(&self) -> impl Iterator<Item = &str> {
         self.styles.iter().map(|style| style.name.as_str())
     }
+
+    /// Whether `role` names a style rule in this template.
+    pub fn has_role(&self, role: &str) -> bool {
+        self.style_index.contains_key(role)
+    }
+
+    /// Whether `page` names a known named page.
+    pub fn has_named_page(&self, page: &str) -> bool {
+        self.page.has_named_page(page)
+    }
 }
 
 impl TemplateContext for Template {
@@ -480,9 +490,18 @@ impl<'a> Parser<'a> {
             let Some(outer) = outer_path(path) else {
                 continue;
             };
-            let parent = (0..self.styles.len()).find(|&candidate| {
+            let prefix = marker_prefix(marker);
+            let same_prefix = (0..self.styles.len()).find(|&candidate| {
                 candidate != index
-                    && markers[candidate].as_deref().and_then(digit_path) == Some(outer)
+                    && markers[candidate].as_deref().is_some_and(|other| {
+                        digit_path(other) == Some(outer) && marker_prefix(other) == prefix
+                    })
+            });
+            let parent = same_prefix.or_else(|| {
+                (0..self.styles.len()).find(|&candidate| {
+                    candidate != index
+                        && markers[candidate].as_deref().and_then(digit_path) == Some(outer)
+                })
             });
             match parent {
                 Some(parent) => {
@@ -507,6 +526,13 @@ impl<'a> Parser<'a> {
             style_index: self.style_index,
         })
     }
+}
+
+fn marker_prefix(marker: &str) -> &str {
+    let start = marker
+        .find(|c: char| c.is_ascii_digit())
+        .unwrap_or(marker.len());
+    &marker[..start]
 }
 
 fn parse_header(header: &str, span: Span) -> Result<Header, EngineError> {
@@ -1003,6 +1029,28 @@ mod tests {
         assert!(err
             .to_string()
             .contains("needs another style with the marker “1.1”"));
+    }
+
+    #[test]
+    fn marker_parent_prefers_same_prefix_over_template_order() {
+        let template = Template::parse(
+            r#"
+            Body {}
+            Caption { marker: "Table 1:"; }
+            Heading { marker: "1."; }
+            Sub { marker: "1.1."; }
+            TableSub { marker: "Table 1.1:"; }
+            "#,
+        )
+        .unwrap();
+        assert_eq!(
+            template.style("Sub").unwrap().within.as_deref(),
+            Some("Heading")
+        );
+        assert_eq!(
+            template.style("TableSub").unwrap().within.as_deref(),
+            Some("Caption")
+        );
     }
 
     #[test]

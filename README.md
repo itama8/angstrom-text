@@ -12,10 +12,10 @@ runs identically in any browser on any device.
 
 > **Status:** in active development for the Fireworks Ultra-fast Buildathon
 > (Dec 14–20, 2026), **Indie Track**, built with **Claude Code** connected to
-> **Fireworks Nexus** (model option **Nexus Auto**, model `auto`). Only the
-> document model and validation are implemented so far; see
-> [Current status](#current-status). Performance and size figures below are
-> targets until measured.
+> **Fireworks Nexus** (model option **Nexus Auto**, model `auto`). The pure
+> Rust engine core and starter templates are implemented; the CLI, WASM
+> bridge, and web editor are next. See [Current status](#current-status).
+> Performance and size figures below are targets until measured.
 
 See [RULES.md](RULES.md) for the event rules and compliance checklist that
 govern this repo.
@@ -31,6 +31,7 @@ angstrom-text/
 ├── web/          # Ultra-lightweight any-device browser editor
 │   └── fonts/    # Bundled SIL OFL fonts + license texts
 ├── templates/    # Starter .template files (proposal, engineering report, essay, notes)
+├── docs/         # Design and research notes (report-formatting.md)
 └── RULES.md      # Governing event rules, working agreements, compliance checklist
 ```
 
@@ -106,7 +107,7 @@ All other subcommands (`new`, `read`, `numbers`, `edit`, `style`,
 | `crates/wasm` | Scaffold (`document_version`) |
 | `crates/cli` | Scaffold (`version`, `--help`) |
 | `web/` editor | Planned; fonts and OFL licenses present |
-| `templates/` starter templates | Planned |
+| `templates/` starter templates | Implemented: proposal, engineering-report, essay, notes (shared 15-role core contract; rationale in [docs/report-formatting.md](docs/report-formatting.md)) |
 | `angstrom bench` | Planned |
 
 ## Performance & size budgets

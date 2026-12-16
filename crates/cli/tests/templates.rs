@@ -1,0 +1,112 @@
+//! Starter templates must parse and share the core role contract so template
+//! swaps keep working.
+
+use angstrom_engine::{number_blocks, Template};
+
+const TEMPLATES: [(&str, &str); 4] = [
+    (
+        "proposal",
+        include_str!("../../../templates/proposal.template"),
+    ),
+    (
+        "engineering-report",
+        include_str!("../../../templates/engineering-report.template"),
+    ),
+    ("essay", include_str!("../../../templates/essay.template")),
+    ("notes", include_str!("../../../templates/notes.template")),
+];
+
+const CORE_ROLES: [&str; 15] = [
+    "Title",
+    "Subtitle",
+    "Meta",
+    "Heading",
+    "Heading2",
+    "Heading3",
+    "Body",
+    "Point",
+    "Callout",
+    "Finding",
+    "Quote",
+    "Caption",
+    "TableCaption",
+    "FigureCaption",
+    "Note",
+];
+
+#[test]
+fn starter_templates_parse_and_share_core_roles() {
+    for (name, source) in TEMPLATES {
+        let template = Template::parse(source).unwrap_or_else(|err| panic!("{name}: {err}"));
+        for role in CORE_ROLES {
+            assert!(
+                template.has_role(role),
+                "{name} template is missing core role {role}"
+            );
+        }
+        assert!(template.has_named_page("Landscape"), "{name}");
+        assert_eq!(template.page.sheet(0, None).name, "A4portrait", "{name}");
+    }
+}
+
+#[test]
+fn starter_templates_number_their_hierarchies() {
+    for (name, source) in TEMPLATES {
+        let template = Template::parse(source).unwrap();
+        let markers = number_blocks(&["Heading", "Heading2", "Heading", "Heading2"], &template);
+        if template.style("Heading").unwrap().marker.is_some() {
+            assert_eq!(markers[0].as_deref(), Some("1."), "{name}");
+            assert_eq!(markers[1].as_deref(), Some("1.1."), "{name}");
+            assert_eq!(markers[2].as_deref(), Some("2."), "{name}");
+            assert_eq!(markers[3].as_deref(), Some("2.1."), "{name}");
+        } else {
+            // The essay template leaves headings unnumbered.
+            assert_eq!(name, "essay");
+            assert!(markers.iter().all(Option::is_none), "{name}");
+        }
+    }
+}
+
+#[test]
+fn proposal_template_numbering_matches_the_spec_doc() {
+    let template = Template::parse(TEMPLATES[0].1).unwrap();
+    let roles = [
+        "Heading",
+        "Point",
+        "Point",
+        "Heading",
+        "Heading2",
+        "Finding",
+        "Heading2",
+        "TableCaption",
+        "Finding",
+        "Heading",
+        "Heading2",
+        "FigureCaption",
+        "TableCaption",
+    ];
+    let markers = number_blocks(&roles, &template);
+    let expected = [
+        "1.",
+        "•",
+        "•",
+        "2.",
+        "2.1.",
+        "Finding 1:",
+        "2.2.",
+        "Table 1:",
+        "Finding 2:",
+        "3.",
+        "3.1.",
+        "Figure 1:",
+        "Table 2:",
+    ];
+    for (index, want) in expected.iter().enumerate() {
+        assert_eq!(
+            markers[index].as_deref(),
+            Some(*want),
+            "role {}",
+            roles[index]
+        );
+    }
+}
