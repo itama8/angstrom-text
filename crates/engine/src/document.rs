@@ -1199,8 +1199,9 @@ pub fn toggle_mark(
 /// What replacing a paragraph's text did to the inline marks anchored in it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextEditReport {
-    /// Marks whose endpoint in the paragraph moved with the old text because
-    /// the old text survived intact at one position in the new text.
+    /// Marks whose endpoint in the paragraph actually shifted because the old
+    /// text survived intact at one position in the new text (a surviving
+    /// prefix or suffix with shift 0 counts as kept, not moved).
     pub marks_moved: usize,
     /// Marks dropped because the old text could not be located unambiguously
     /// in the new text.
@@ -1271,7 +1272,9 @@ pub fn set_paragraph_text_with_report(
         Some(shift) => {
             for mark in &mut next.marks {
                 if mark.from.id == id || mark.to.id == id {
-                    report.marks_moved += 1;
+                    if shift > 0 {
+                        report.marks_moved += 1;
+                    }
                     if mark.from.id == id {
                         mark.from.offset += shift;
                     }
@@ -2633,10 +2636,11 @@ mod tests {
         assert_eq!(prefixed.marks[0].from, point("p1", 6));
         assert_eq!(prefixed.marks[0].to, point("p1", 12));
 
-        // Suffix insertion: nothing moves.
+        // Suffix insertion: the mark stays put and is not counted as moved.
         let (suffixed, report) =
             set_paragraph_text_with_report(&marked, &template, "p1", "Hello world!").unwrap();
-        assert_eq!(report.marks_moved, 1);
+        assert_eq!(report.marks_moved, 0);
+        assert_eq!(report.marks_dropped, 0);
         assert_eq!(report.mark_shift, 0);
         assert_eq!(suffixed.marks[0].from, point("p1", 2));
         assert_eq!(suffixed.marks[0].to, point("p1", 8));

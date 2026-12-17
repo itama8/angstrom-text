@@ -7,10 +7,11 @@
 
 use std::collections::HashSet;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::clipboard::ClipboardGrid;
-use crate::document::{Block, Cell, Document, Freeze, Paragraph, Table};
+use crate::document::{Block, Cell, Document, Freeze, Mark, Paragraph, Table};
 use crate::error::EngineError;
 use crate::template::Template;
 
@@ -213,8 +214,52 @@ pub fn insert_table(
     Ok(next)
 }
 
+/// What replacing a cell's text did to its paragraphs and inline marks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CellEditReport {
+    /// Number of paragraphs in the cell before the write.
+    pub paragraphs_before: usize,
+    /// Number of paragraphs in the cell after the write.
+    pub paragraphs_after: usize,
+    /// How many old paragraphs a whole-cell write removed (always
+    /// `removed_paragraph_ids.len()`).
+    pub paragraphs_removed: usize,
+    /// IDs of old paragraphs that no longer exist after the write.
+    pub removed_paragraph_ids: Vec<String>,
+    /// Marks whose endpoint in a surviving paragraph moved with the old text
+    /// because that text survived intact at one position in the new text.
+    pub marks_moved: usize,
+    /// Marks dropped because the old text could not be located unambiguously
+    /// in the new text, or because their paragraph was removed.
+    pub marks_dropped: usize,
+    /// Paragraph IDs that lost at least one mark (surviving rewritten
+    /// paragraphs and removed paragraphs that carried marks).
+    pub dropped_mark_paragraph_ids: Vec<String>,
+}
+
+impl CellEditReport {
+    /// Whether any inline mark would be lost by this write.
+    pub fn loses_marks(&self) -> bool {
+        self.marks_dropped > 0
+    }
+}
+
+enum ParagraphMove {
+    Keep,
+    Shift(usize),
+    Drop,
+}
+
 /// Replace a cell's text, retaining its span and surviving paragraph IDs and
-/// roles. Clears the old scalar value and marks anchored in that cell.
+/// clearing the old scalar value.
+///
+/// Paragraphs are matched by position: the Nth new paragraph keeps the Nth
+/// old paragraph's ID and role, extra new paragraphs get fresh IDs, and old
+/// paragraphs with no new counterpart are removed. Inline marks anchored in a
+/// surviving paragraph move with its old text when that text appears exactly
+/// once in the new text (for example a prefix insertion); marks on rewritten
+/// or removed paragraphs are dropped. Use [`set_cell_with_report`] to learn
+/// which marks moved or were dropped and how many paragraphs were removed.
 pub fn set_cell(
     doc: &Document,
     template: &Template,
@@ -223,6 +268,19 @@ pub fn set_cell(
     column: usize,
     text: &str,
 ) -> Result<Document, EngineError> {
+    set_cell_with_report(doc, template, table_id, row, column, text).map(|(next, _)| next)
+}
+
+/// Like [`set_cell`], also returning a [`CellEditReport`] describing removed
+/// paragraphs and moved or dropped inline marks.
+pub fn set_cell_with_report(
+    doc: &Document,
+    template: &Template,
+    table_id: &str,
+    row: usize,
+    column: usize,
+    text: &str,
+) -> Result<(Document, CellEditReport), EngineError> {
     doc.validate(template)?;
     let table_index = find_table_index(doc, table_id)?;
     let Block::Table(table) = &doc.blocks[table_index] else {
@@ -267,16 +325,24 @@ pub fn set_cell(
         .collect::<Vec<_>>()
         .join("\n");
     if existing == normalized {
-        return Ok(doc.clone());
+        let count = cell.paragraphs.len();
+        return Ok((
+            doc.clone(),
+            CellEditReport {
+                paragraphs_before: count,
+                paragraphs_after: count,
+                ..CellEditReport::default()
+            },
+        ));
     }
 
     let mut alloc = IdAllocator::for_document(doc);
-    let removed: HashSet<String> = cell
+    let old_paragraphs: Vec<(String, String)> = cell
         .paragraphs
         .iter()
-        .map(|paragraph| paragraph.id.clone())
+        .map(|paragraph| (paragraph.id.clone(), paragraph.text.clone()))
         .collect();
-    let paragraphs = normalized
+    let paragraphs: Vec<Paragraph> = normalized
         .split('\n')
         .enumerate()
         .map(|(index, line)| {
@@ -294,12 +360,87 @@ pub fn set_cell(
         })
         .collect();
 
+    // Decide what happens to marks anchored in each old paragraph.
+    let mut actions: Vec<(String, ParagraphMove)> = Vec::with_capacity(old_paragraphs.len());
+    let mut removed_paragraph_ids = Vec::new();
+    for (index, (id, old_text)) in old_paragraphs.iter().enumerate() {
+        let action = match paragraphs.get(index) {
+            None => {
+                removed_paragraph_ids.push(id.clone());
+                ParagraphMove::Drop
+            }
+            Some(paragraph) if paragraph.text == *old_text || old_text.is_empty() => {
+                ParagraphMove::Keep
+            }
+            Some(paragraph) => {
+                let mut matches = paragraph.text.match_indices(old_text.as_str());
+                match (matches.next(), matches.next()) {
+                    (Some((byte, _)), None) => {
+                        ParagraphMove::Shift(paragraph.text[..byte].encode_utf16().count())
+                    }
+                    _ => ParagraphMove::Drop,
+                }
+            }
+        };
+        actions.push((id.clone(), action));
+    }
+    let action_for = |id: &str| -> Option<&ParagraphMove> {
+        actions
+            .iter()
+            .find(|(paragraph_id, _)| paragraph_id == id)
+            .map(|(_, action)| action)
+    };
+
+    let mut marks_moved = 0usize;
+    let mut marks_dropped = 0usize;
+    let mut dropped_mark_paragraph_ids: Vec<String> = Vec::new();
+    let mut next_marks: Vec<Mark> = Vec::with_capacity(doc.marks.len());
+    for mark in &doc.marks {
+        let from_action = action_for(&mark.from.id);
+        let to_action = action_for(&mark.to.id);
+        if from_action.is_none() && to_action.is_none() {
+            next_marks.push(mark.clone());
+            continue;
+        }
+        let drops = matches!(from_action, Some(ParagraphMove::Drop))
+            || matches!(to_action, Some(ParagraphMove::Drop));
+        if drops {
+            marks_dropped += 1;
+            for point in [&mark.from, &mark.to] {
+                if matches!(action_for(&point.id), Some(ParagraphMove::Drop))
+                    && !dropped_mark_paragraph_ids.contains(&point.id)
+                {
+                    dropped_mark_paragraph_ids.push(point.id.clone());
+                }
+            }
+            continue;
+        }
+        let mut moved = mark.clone();
+        let mut shifted = false;
+        if let Some(ParagraphMove::Shift(shift)) = action_for(&moved.from.id) {
+            if *shift > 0 {
+                moved.from.offset += shift;
+                shifted = true;
+            }
+        }
+        if let Some(ParagraphMove::Shift(shift)) = action_for(&moved.to.id) {
+            if *shift > 0 {
+                moved.to.offset += shift;
+                shifted = true;
+            }
+        }
+        if shifted {
+            marks_moved += 1;
+        }
+        next_marks.push(moved);
+    }
+
     let mut rows = table.rows.clone();
     rows[row][column] = Some(Cell {
         row_span: cell.row_span,
         col_span: cell.col_span,
         value: None,
-        paragraphs,
+        paragraphs: paragraphs.clone(),
     });
 
     let mut next = doc.clone();
@@ -310,10 +451,18 @@ pub fn set_cell(
         freeze: table.freeze,
         rows,
     });
-    next.marks
-        .retain(|mark| !removed.contains(&mark.from.id) && !removed.contains(&mark.to.id));
+    next.marks = next_marks;
     next.validate(template)?;
-    Ok(next)
+    let report = CellEditReport {
+        paragraphs_before: old_paragraphs.len(),
+        paragraphs_after: paragraphs.len(),
+        paragraphs_removed: removed_paragraph_ids.len(),
+        removed_paragraph_ids,
+        marks_moved,
+        marks_dropped,
+        dropped_mark_paragraph_ids,
+    };
+    Ok((next, report))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1235,7 +1384,7 @@ mod tests {
     }
 
     #[test]
-    fn set_cell_replaces_text_preserves_identity_and_clears_value_and_marks() {
+    fn set_cell_replaces_text_preserves_identity_value_and_surviving_marks() {
         let doc = fixture();
         let cell_before = table(&doc).rows[1][1].as_ref().unwrap().clone();
         let paragraph_id = cell_before.paragraphs[0].id.clone();
@@ -1251,7 +1400,8 @@ mod tests {
                 offset: 2,
             },
         }];
-        let edited = set_cell(
+        // "2.50" survives at the start of the new text: the mark stays put.
+        let (edited, report) = set_cell_with_report(
             &doc_with_mark,
             &template(),
             table_id(&doc),
@@ -1265,11 +1415,20 @@ mod tests {
         assert_eq!(cell.paragraphs[0].id, paragraph_id);
         assert_eq!(cell.paragraphs[0].role, "Body");
         assert_eq!(cell.value, None);
-        assert!(edited.marks.is_empty());
+        assert_eq!(edited.marks.len(), 1);
+        assert_eq!(edited.marks[0].from.offset, 0);
+        assert_eq!(edited.marks[0].to.offset, 2);
+        assert_eq!(report.marks_moved, 0);
+        assert_eq!(report.marks_dropped, 0);
+        assert_eq!(report.paragraphs_removed, 0);
 
         // Unchanged text returns the document unchanged.
-        let same = set_cell(&edited, &template(), table_id(&doc), 1, 1, "2.50 revised").unwrap();
+        let (same, report) =
+            set_cell_with_report(&edited, &template(), table_id(&doc), 1, 1, "2.50 revised")
+                .unwrap();
         assert_eq!(same, edited);
+        assert_eq!(report.marks_dropped, 0);
+        assert!(report.removed_paragraph_ids.is_empty());
 
         // Multi-line replacement keeps surviving ids and allocates new ones.
         let multiline = set_cell(&doc, &template(), table_id(&doc), 1, 1, "a\r\nb\nc").unwrap();
@@ -1361,5 +1520,146 @@ mod tests {
             err.contains("cell (row 1, column 3) is covered by a merged cell"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn set_cell_moves_marks_with_surviving_text_and_reports_drops() {
+        let doc = fixture();
+        let cell_before = table(&doc).rows[1][0].as_ref().unwrap().clone();
+        let paragraph_id = cell_before.paragraphs[0].id.clone();
+        // Make the first cell's paragraph "Flow" so prefix insertion is easy.
+        let mut_doc = |text: &str| {
+            let mut d = doc.clone();
+            d.blocks[1] = {
+                let Block::Table(t) = &d.blocks[1] else {
+                    unreachable!()
+                };
+                let mut t = t.clone();
+                t.rows[1][0].as_mut().unwrap().paragraphs[0].text = text.to_string();
+                Block::Table(t)
+            };
+            d
+        };
+        let flow = mut_doc("Flow");
+        let marked = |mut d: Document| {
+            d.marks = vec![Mark {
+                kind: MarkKind::Bold,
+                from: MarkPoint {
+                    id: paragraph_id.clone(),
+                    offset: 0,
+                },
+                to: MarkPoint {
+                    id: paragraph_id.clone(),
+                    offset: 4,
+                },
+            }];
+            d
+        };
+        let doc_marked = marked(flow.clone());
+
+        // "Peak Flow": "Flow" survives once at offset 5.
+        let (prefixed, report) =
+            set_cell_with_report(&doc_marked, &template(), table_id(&doc), 1, 0, "Peak Flow")
+                .unwrap();
+        assert_eq!(report.marks_moved, 1);
+        assert_eq!(report.marks_dropped, 0);
+        assert_eq!(report.dropped_mark_paragraph_ids, Vec::<String>::new());
+        assert_eq!(prefixed.marks[0].from.offset, 5);
+        assert_eq!(prefixed.marks[0].to.offset, 9);
+
+        // "Peak flow" (rewritten word): mark dropped and reported.
+        let (rewritten, report) =
+            set_cell_with_report(&doc_marked, &template(), table_id(&doc), 1, 0, "Peak flow")
+                .unwrap();
+        assert_eq!(report.marks_moved, 0);
+        assert_eq!(report.marks_dropped, 1);
+        assert_eq!(
+            report.dropped_mark_paragraph_ids,
+            vec![paragraph_id.clone()]
+        );
+        assert!(rewritten.marks.is_empty());
+
+        // Unchanged "Flow" keeps the mark (existing no-op behaviour).
+        let (same, report) =
+            set_cell_with_report(&doc_marked, &template(), table_id(&doc), 1, 0, "Flow").unwrap();
+        assert_eq!(same, doc_marked);
+        assert_eq!(report.marks_dropped, 0);
+        assert_eq!(report.marks_moved, 0);
+    }
+
+    #[test]
+    fn set_cell_reports_removed_paragraphs_and_their_marks() {
+        let doc = fixture();
+        let cell_before = table(&doc).rows[1][0].as_ref().unwrap().clone();
+        let first_id = cell_before.paragraphs[0].id.clone();
+        // Build a three-paragraph cell with a mark on the first paragraph.
+        let mut multi = doc.clone();
+        {
+            let Block::Table(t) = &mut multi.blocks[1] else {
+                unreachable!()
+            };
+            let cell = t.rows[1][0].as_mut().unwrap();
+            cell.paragraphs = vec![
+                Paragraph {
+                    id: first_id.clone(),
+                    role: "Body".to_string(),
+                    text: "one".to_string(),
+                    page: None,
+                },
+                Paragraph {
+                    id: "cell-b".to_string(),
+                    role: "Body".to_string(),
+                    text: "two".to_string(),
+                    page: None,
+                },
+                Paragraph {
+                    id: "cell-c".to_string(),
+                    role: "Body".to_string(),
+                    text: "three".to_string(),
+                    page: None,
+                },
+            ];
+        }
+        multi.marks = vec![Mark {
+            kind: MarkKind::Bold,
+            from: MarkPoint {
+                id: first_id.clone(),
+                offset: 0,
+            },
+            to: MarkPoint {
+                id: first_id.clone(),
+                offset: 3,
+            },
+        }];
+        // A whole-cell write to one paragraph removes the other two.
+        let (revised, report) =
+            set_cell_with_report(&multi, &template(), table_id(&doc), 1, 0, "Revised").unwrap();
+        assert_eq!(report.paragraphs_before, 3);
+        assert_eq!(report.paragraphs_after, 1);
+        assert_eq!(report.paragraphs_removed, 2);
+        assert_eq!(report.removed_paragraph_ids, vec!["cell-b", "cell-c"]);
+        assert_eq!(report.marks_dropped, 1);
+        assert_eq!(report.dropped_mark_paragraph_ids, vec![first_id.clone()]);
+        assert!(revised.marks.is_empty());
+
+        // Inserting text at the start of one paragraph keeps the other
+        // paragraphs and the mark on the surviving word.
+        let (kept, report) = set_cell_with_report(
+            &multi,
+            &template(),
+            table_id(&doc),
+            1,
+            0,
+            "revised one\ntwo\nthree",
+        )
+        .unwrap();
+        assert_eq!(report.paragraphs_removed, 0);
+        assert_eq!(report.marks_dropped, 0);
+        assert_eq!(report.marks_moved, 1);
+        let cell = table(&kept).rows[1][0].as_ref().unwrap();
+        assert_eq!(cell.paragraphs.len(), 3);
+        assert_eq!(cell.paragraphs[1].id, "cell-b");
+        assert_eq!(kept.marks[0].from.offset, 8);
+        assert_eq!(kept.marks[0].to.offset, 11);
     }
 }

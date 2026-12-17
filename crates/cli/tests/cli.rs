@@ -1321,3 +1321,273 @@ fn unsupported_flags_are_rejected_and_version_reports_a_build_id() {
     assert_eq!(bench["paragraphs"], 20);
     assert!(bench["avg_ms"].is_number());
 }
+
+#[test]
+fn set_cell_moves_surviving_marks_and_strict_refuses_mark_loss() {
+    let dir = temp_dir("cell-marks");
+    let p = |name: &str| dir.join(name);
+    ok(&["new", path_str(&p("a.angst"))]);
+    fs::write(p("flow.tsv"), "Parameter\tValue\nFlow\t50 m3/d\n").unwrap();
+    ok(&[
+        "insert-table",
+        path_str(&p("a.angst")),
+        path_str(&p("b.angst")),
+        "p1",
+        path_str(&p("flow.tsv")),
+    ]);
+    let mut doc: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(p("b.angst")).unwrap()).unwrap();
+    let cell_paragraph = &doc["blocks"][1]["rows"][1][0]["paragraphs"][0];
+    assert_eq!(cell_paragraph["id"], "p4");
+    assert_eq!(cell_paragraph["text"], "Flow");
+    doc["marks"] = serde_json::json!([{
+        "kind": "bold",
+        "from": {"id": "p4", "offset": 0},
+        "to": {"id": "p4", "offset": 4}
+    }]);
+    fs::write(p("marked.angst"), doc.to_string()).unwrap();
+
+    // "Peak Flow": the bold word survives at offset 5 and the mark moves.
+    let moved = run(&[
+        "set-cell",
+        "--strict",
+        "--json",
+        path_str(&p("marked.angst")),
+        path_str(&p("moved.angst")),
+        "t1",
+        "2",
+        "1",
+        "Peak Flow",
+    ]);
+    assert!(
+        moved.status.success(),
+        "{}",
+        String::from_utf8_lossy(&moved.stdout)
+    );
+    let payload: serde_json::Value = serde_json::from_slice(&moved.stdout).unwrap();
+    assert_eq!(payload["changes"]["marks_moved"], 1);
+    assert_eq!(payload["changes"]["marks_dropped"], 0);
+    assert_eq!(payload["warnings"].as_array().unwrap().len(), 0);
+    let doc = read_doc(&p("moved.angst"));
+    assert_eq!(doc.marks.len(), 1);
+    assert_eq!((doc.marks[0].from.offset, doc.marks[0].to.offset), (5, 9));
+
+    // "Peak flow": the mark would be lost, so --strict refuses and writes nothing.
+    let refused = run(&[
+        "set-cell",
+        "--strict",
+        "--json",
+        path_str(&p("marked.angst")),
+        path_str(&p("refused.angst")),
+        "t1",
+        "2",
+        "1",
+        "Peak flow",
+    ]);
+    assert_eq!(refused.status.code(), Some(3));
+    let payload: serde_json::Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(payload["error"]["code"], "refused");
+    assert!(payload["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("would drop 1 inline mark(s) anchored in 'p4'"));
+    assert_eq!(payload["details"]["table"], "t1");
+    assert_eq!(payload["details"]["dropped_mark_paragraph_ids"][0], "p4");
+    assert!(!p("refused.angst").exists());
+
+    // Without --strict the same write succeeds and reports the lost mark.
+    let warned = run(&[
+        "set-cell",
+        "--json",
+        path_str(&p("marked.angst")),
+        path_str(&p("warned.angst")),
+        "t1",
+        "2",
+        "1",
+        "Peak flow",
+    ]);
+    assert!(warned.status.success());
+    let payload: serde_json::Value = serde_json::from_slice(&warned.stdout).unwrap();
+    assert_eq!(payload["changes"]["marks_dropped"], 1);
+    let warnings = payload["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].as_str().unwrap().contains("p4"));
+    assert!(read_doc(&p("warned.angst")).marks.is_empty());
+
+    // Unchanged text is still a no-op that keeps the mark.
+    let same = run(&[
+        "set-cell",
+        "--strict",
+        "--json",
+        path_str(&p("marked.angst")),
+        path_str(&p("same.angst")),
+        "t1",
+        "2",
+        "1",
+        "Flow",
+    ]);
+    assert!(same.status.success());
+    assert_eq!(read_doc(&p("same.angst")).marks.len(), 1);
+
+    // replace keeps the mark and the same paragraph.
+    ok(&[
+        "replace",
+        "--strict",
+        path_str(&p("marked.angst")),
+        path_str(&p("kept.angst")),
+        "p4",
+        "0",
+        "0",
+        "Peak ",
+    ]);
+    let doc = read_doc(&p("kept.angst"));
+    assert_eq!((doc.marks[0].from.offset, doc.marks[0].to.offset), (5, 9));
+
+    // apply --strict enforces the same refusal with operation details.
+    let ops = p("ops.json");
+    fs::write(
+        &ops,
+        r#"[{"op":"set-cell","table":"t1","row":2,"column":1,"text":"Peak flow"}]"#,
+    )
+    .unwrap();
+    let batch = run(&[
+        "apply",
+        "--strict",
+        "--json",
+        path_str(&p("marked.angst")),
+        path_str(&p("batch.angst")),
+        path_str(&ops),
+    ]);
+    assert_eq!(batch.status.code(), Some(3));
+    let payload: serde_json::Value = serde_json::from_slice(&batch.stdout).unwrap();
+    assert_eq!(payload["error"]["code"], "refused");
+    assert!(payload["error"]["message"]
+        .as_str()
+        .unwrap()
+        .starts_with("operation 1 of 1 (set-cell t1):"));
+    assert_eq!(payload["details"]["operation"], 1);
+    assert_eq!(payload["details"]["target"], "t1");
+    assert_eq!(payload["details"]["details"]["marks_dropped"], 1);
+    assert!(!p("batch.angst").exists());
+
+    // Non-strict apply reports the lost mark in warnings.
+    let warned_batch = run(&[
+        "apply",
+        "--json",
+        path_str(&p("marked.angst")),
+        path_str(&p("batch-warned.angst")),
+        path_str(&ops),
+    ]);
+    assert!(warned_batch.status.success());
+    let payload: serde_json::Value = serde_json::from_slice(&warned_batch.stdout).unwrap();
+    assert!(payload["warnings"][0].as_str().unwrap().contains("p4"));
+}
+
+#[test]
+fn set_cell_reports_removed_paragraphs_for_whole_cell_writes() {
+    let dir = temp_dir("cell-paragraphs");
+    let p = |name: &str| dir.join(name);
+    ok(&["new", path_str(&p("a.angst"))]);
+    fs::write(p("t.tsv"), "A\tB\n1\t2\n").unwrap();
+    ok(&[
+        "insert-table",
+        path_str(&p("a.angst")),
+        path_str(&p("b.angst")),
+        "p1",
+        path_str(&p("t.tsv")),
+    ]);
+    let mut doc: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(p("b.angst")).unwrap()).unwrap();
+    let first_id = doc["blocks"][1]["rows"][1][0]["paragraphs"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    doc["blocks"][1]["rows"][1][0]["paragraphs"] = serde_json::json!([
+        {"type": "paragraph", "id": first_id, "role": "Body", "text": "one"},
+        {"type": "paragraph", "id": "cell-b", "role": "Body", "text": "two"},
+        {"type": "paragraph", "id": "cell-c", "role": "Body", "text": "three"}
+    ]);
+    doc["marks"] = serde_json::json!([{
+        "kind": "bold",
+        "from": {"id": first_id, "offset": 0},
+        "to": {"id": first_id, "offset": 3}
+    }]);
+    fs::write(p("multi.angst"), doc.to_string()).unwrap();
+
+    // Whole-cell write: two paragraphs removed and one mark dropped, all reported.
+    let whole = run(&[
+        "set-cell",
+        "--json",
+        path_str(&p("multi.angst")),
+        path_str(&p("whole.angst")),
+        "t1",
+        "2",
+        "1",
+        "Revised",
+    ]);
+    assert!(
+        whole.status.success(),
+        "{}",
+        String::from_utf8_lossy(&whole.stdout)
+    );
+    let payload: serde_json::Value = serde_json::from_slice(&whole.stdout).unwrap();
+    assert_eq!(payload["changes"]["paragraphs_before"], 3);
+    assert_eq!(payload["changes"]["paragraphs_after"], 1);
+    assert_eq!(payload["changes"]["paragraphs_removed"], 2);
+    assert_eq!(
+        payload["changes"]["removed_paragraph_ids"],
+        serde_json::json!(["cell-b", "cell-c"])
+    );
+    assert_eq!(payload["changes"]["marks_dropped"], 1);
+    assert_eq!(
+        payload["changes"]["dropped_mark_paragraph_ids"],
+        serde_json::json!([first_id])
+    );
+    let warnings = payload["warnings"].as_array().unwrap();
+    assert!(warnings[0].as_str().unwrap().contains(&first_id));
+
+    // Human mode reports the removed paragraphs on stderr.
+    let human = run(&[
+        "set-cell",
+        path_str(&p("multi.angst")),
+        path_str(&p("human.angst")),
+        "t1",
+        "2",
+        "1",
+        "Revised",
+    ]);
+    assert!(human.status.success());
+    let stderr = String::from_utf8_lossy(&human.stderr);
+    assert!(
+        stderr.contains("removed 2 paragraph(s) from the cell: cell-b, cell-c"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(&format!("anchored in '{first_id}'")),
+        "{stderr}"
+    );
+
+    // Multi-paragraph replacement keeps the other paragraphs and the mark.
+    let kept = run(&[
+        "set-cell",
+        "--strict",
+        "--json",
+        path_str(&p("multi.angst")),
+        path_str(&p("kept.angst")),
+        "t1",
+        "2",
+        "1",
+        "revised one\ntwo\nthree",
+    ]);
+    assert!(
+        kept.status.success(),
+        "{}",
+        String::from_utf8_lossy(&kept.stdout)
+    );
+    let payload: serde_json::Value = serde_json::from_slice(&kept.stdout).unwrap();
+    assert_eq!(payload["changes"]["paragraphs_removed"], 0);
+    assert_eq!(payload["changes"]["marks_moved"], 1);
+    let doc = read_doc(&p("kept.angst"));
+    assert_eq!(doc.marks.len(), 1);
+    assert_eq!((doc.marks[0].from.offset, doc.marks[0].to.offset), (8, 11));
+}

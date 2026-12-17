@@ -25,10 +25,10 @@ mod workspace;
 use angstrom_engine::{
     apply_grid, apply_template_with_report, dual_view_mismatch, export_angst, export_docx,
     insert_paragraph, insert_table, number_blocks, parse_grid_op_json, read_angst,
-    read_table_clipboard, reflow, replace_range, set_cell, set_page,
-    set_paragraph_text_with_report, style_block, Block, Document, FlowSource, FlowState, Freeze,
-    Keep, MarkPoint, MeasuredBlock, PageSetup, Paragraph, Template, TemplateMigration,
-    DEFAULT_TEMPLATE, DOCUMENT_VERSION,
+    read_table_clipboard, reflow, replace_range, set_cell_with_report, set_page,
+    set_paragraph_text_with_report, style_block, Block, CellEditReport, Document, FlowSource,
+    FlowState, Freeze, Keep, MarkPoint, MeasuredBlock, PageSetup, Paragraph, Template,
+    TemplateMigration, DEFAULT_TEMPLATE, DOCUMENT_VERSION,
 };
 use serde_json::{json, Value};
 
@@ -174,6 +174,7 @@ fn run(args: &[String]) -> CliResult {
                         "version": env!("CARGO_PKG_VERSION"),
                         "schema": DOCUMENT_VERSION,
                         "build": BUILD,
+                        "warnings": [],
                     }))
                     .unwrap_or_default()
                 );
@@ -413,7 +414,7 @@ fn print_command_help(command: &str) {
             "angstrom insert-table [--json] [--strict] INPUT OUTPUT AFTER_ID FILE [--html|--tsv]\n  Insert a table after the top-level block AFTER_ID from clipboard HTML or\n  TSV. The format is auto-detected unless --html or --tsv is given.\n\nExample:\n  printf 'Parameter\\tValue\\nFlow\\t50 m3/d\\n' > t.tsv\n  angstrom insert-table report.angst next.angst p1 t.tsv"
         ),
         "set-cell" => println!(
-            "angstrom set-cell [--json] [--strict] INPUT OUTPUT TABLE_ID ROW COLUMN TEXT\n  Replace a cell's text. ROW and COLUMN are 1-based; errors name the table,\n  its dimensions, and the requested cell.\n\nExample:\n  angstrom set-cell report.angst next.angst t1 2 2 \"75 m3/d\""
+            "angstrom set-cell [--json] [--strict] INPUT OUTPUT TABLE_ID ROW COLUMN TEXT\n  Replace a cell's text (1-based row/column). The cell is rewritten as a\n  whole: paragraphs in TEXT are split on newlines and matched by position,\n  so a one-line TEXT removes any extra paragraphs (the report counts them\n  and lists their IDs in removed_paragraph_ids). Inline marks on surviving\n  text move with it when the old paragraph text appears exactly once in\n  the new text (for example 'Flow' -> 'Peak Flow' keeps 'Flow' bold);\n  marks on rewritten or removed paragraphs are dropped and reported with\n  their paragraph IDs. --strict refuses (exit 3, nothing written) instead\n  of dropping marks. Unchanged text is a no-op. To edit part of a cell\n  paragraph and keep every paragraph and mark, use 'angstrom replace'.\n\nExample:\n  angstrom set-cell report.angst next.angst t1 2 2 \"75 m3/d\"\n  # keep all nine paragraphs of a cell: edit one range instead\n  angstrom replace report.angst next.angst p0075 0 0 \"Revised \""
         ),
         "grid" => println!(
             "angstrom grid [--json] [--strict] INPUT OUTPUT TABLE_ID OP_JSON\n  Apply one table grid operation. OP_JSON is an object with a \"type\" key.\n  Coordinates are 1-based.\n\n  insert   {{\"type\":\"insert\",\"axis\":\"row|column\",\"index\":2,\"count\":1}}\n  delete   {{\"type\":\"delete\",\"axis\":\"row|column\",\"index\":2,\"count\":1}}\n  move     {{\"type\":\"move\",\"axis\":\"row|column\",\"index\":2,\"delta\":-1}}\n  merge    {{\"type\":\"merge\",\"row\":1,\"column\":1,\"bottom\":1,\"right\":2}}\n  split    {{\"type\":\"split\",\"row\":1,\"column\":1}}\n  clear    {{\"type\":\"clear\",\"cells\":[[2,1],[2,2]]}}\n  widths   {{\"type\":\"widths\",\"widths\":[120,200]}}  (null restores automatic)\n  freeze   {{\"type\":\"freeze\",\"rows\":1}} or {{\"type\":\"freeze\",\"freeze\":{{\"rows\":1,\"columns\":0}}}}\n           (null or {{}} clears the freeze)\n\nExamples:\n  angstrom grid a.angst b.angst t1 '{{\"type\":\"freeze\",\"rows\":1}}'\n  angstrom grid b.angst c.angst t1 '{{\"type\":\"insert\",\"axis\":\"row\",\"index\":2}}'\n  angstrom grid c.angst d.angst t1 '{{\"type\":\"merge\",\"row\":1,\"column\":1,\"bottom\":1,\"right\":2}}'"
@@ -1149,6 +1150,41 @@ fn cmd_insert_table(inv: &Invocation) -> CliResult {
     )
 }
 
+fn cell_edit_warnings(report: &CellEditReport, suggestion: &str) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if report.marks_dropped > 0 {
+        warnings.push(format!(
+            "dropped {} inline mark(s) anchored in {} because the cell text was rewritten; {suggestion}",
+            report.marks_dropped,
+            report
+                .dropped_mark_paragraph_ids
+                .iter()
+                .map(|id| format!("'{id}'"))
+                .collect::<Vec<_>>()
+                .join(", "),
+        ));
+    }
+    warnings
+}
+
+fn cell_edit_notes(report: &CellEditReport) -> Vec<String> {
+    let mut notes = Vec::new();
+    if report.marks_moved > 0 {
+        notes.push(format!(
+            "moved {} inline mark(s) to follow surviving cell text",
+            report.marks_moved
+        ));
+    }
+    if report.paragraphs_removed > 0 {
+        notes.push(format!(
+            "removed {} paragraph(s) from the cell: {}",
+            report.paragraphs_removed,
+            report.removed_paragraph_ids.join(", ")
+        ));
+    }
+    notes
+}
+
 fn cmd_set_cell(inv: &Invocation) -> CliResult {
     let args = inv.args();
     require_args(
@@ -1160,7 +1196,7 @@ fn cmd_set_cell(inv: &Invocation) -> CliResult {
     let row = parse_index(&args[3], "row")?;
     let column = parse_index(&args[4], "column")?;
     let loaded = load_doc(&args[0])?.checked(inv)?;
-    let next = set_cell(
+    let (next, report) = set_cell_with_report(
         &loaded.doc,
         &loaded.template,
         &args[2],
@@ -1169,18 +1205,49 @@ fn cmd_set_cell(inv: &Invocation) -> CliResult {
         &args[5],
     )
     .map_err(|err| err.to_string())?;
-    let note = format!(
-        "set cell (row {row}, column {column}) in table '{}'",
-        args[2]
+    if inv.strict && report.loses_marks() {
+        let mut err = CliError::refused(format!(
+            "--strict: set-cell on '{}' (row {row}, column {column}) would drop {} inline mark(s) anchored in {}; nothing written (use 'angstrom replace' to edit part of the cell paragraph)",
+            args[2],
+            report.marks_dropped,
+            report
+                .dropped_mark_paragraph_ids
+                .iter()
+                .map(|id| format!("'{id}'"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        err.details = Some(json!({
+            "table": args[2],
+            "row": row,
+            "column": column,
+            "marks_dropped": report.marks_dropped,
+            "dropped_mark_paragraph_ids": report.dropped_mark_paragraph_ids,
+            "paragraphs_removed": report.paragraphs_removed,
+            "removed_paragraph_ids": report.removed_paragraph_ids,
+        }));
+        return Err(err);
+    }
+    let mut notes = cell_edit_notes(&report);
+    notes.insert(
+        0,
+        format!(
+            "set cell (row {row}, column {column}) in table '{}'",
+            args[2]
+        ),
     );
-    finish_doc(
-        inv,
-        &args[1],
-        &next,
-        json!({"table": args[2], "row": row, "column": column}),
-        &[note],
-        &loaded.warnings,
-    )
+    let mut warnings = loaded.warnings;
+    warnings.extend(cell_edit_warnings(
+        &report,
+        "use 'angstrom replace' or the apply 'replace' op to edit part of the paragraph and keep emphasis",
+    ));
+    let mut changes = serde_json::to_value(&report).map_err(|err| err.to_string())?;
+    if let Some(object) = changes.as_object_mut() {
+        object.insert("table".to_string(), json!(args[2]));
+        object.insert("row".to_string(), json!(row));
+        object.insert("column".to_string(), json!(column));
+    }
+    finish_doc(inv, &args[1], &next, changes, &notes, &warnings)
 }
 
 fn cmd_grid(inv: &Invocation) -> CliResult {
@@ -1546,8 +1613,37 @@ fn apply_one(state: &mut BatchState, op: &Value, name: &str) -> Result<(), CliEr
             let row = op_usize(op, name, "row")?;
             let column = op_usize(op, name, "column")?;
             let text = op_str(op, name, "text")?;
-            state.doc = set_cell(&doc, &template, &table, row - 1, column - 1, text)
-                .map_err(|err| err.to_string())?;
+            let (next, report) =
+                set_cell_with_report(&doc, &template, &table, row - 1, column - 1, text)
+                    .map_err(|err| err.to_string())?;
+            if report.loses_marks() && state.strict {
+                let mut err = CliError::refused(format!(
+                    "--strict: set-cell on '{table}' (row {row}, column {column}) would drop {} inline mark(s) anchored in {}; nothing written (use the 'replace' op to edit part of the cell paragraph)",
+                    report.marks_dropped,
+                    report
+                        .dropped_mark_paragraph_ids
+                        .iter()
+                        .map(|id| format!("'{id}'"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+                err.details = Some(json!({
+                    "table": table,
+                    "row": row,
+                    "column": column,
+                    "marks_dropped": report.marks_dropped,
+                    "dropped_mark_paragraph_ids": report.dropped_mark_paragraph_ids,
+                    "paragraphs_removed": report.paragraphs_removed,
+                    "removed_paragraph_ids": report.removed_paragraph_ids,
+                }));
+                return Err(err);
+            }
+            state.notes.extend(cell_edit_notes(&report));
+            state.warnings.extend(cell_edit_warnings(
+                &report,
+                "use the 'replace' op to edit part of the paragraph and keep emphasis",
+            ));
+            state.doc = next;
         }
         "grid" => {
             let table = op_ref(op, name, "table", &state.aliases)?;

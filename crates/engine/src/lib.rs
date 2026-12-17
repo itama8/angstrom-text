@@ -57,7 +57,10 @@ pub use table_style::{
     continued_label, normalize_table_property, TableStyle, CONTINUED, TABLE_DEFAULTS,
     TABLE_PROPERTIES,
 };
-pub use tables::{apply_grid, insert_table, parse_grid_op_json, set_cell, Axis, GridOp};
+pub use tables::{
+    apply_grid, insert_table, parse_grid_op_json, set_cell, set_cell_with_report, Axis,
+    CellEditReport, GridOp,
+};
 pub use template::{
     parse as parse_template, StyleRule, Template, DEFAULT_TEMPLATE, STYLE_PROPERTIES,
     TEMPLATE_PROPERTIES,
