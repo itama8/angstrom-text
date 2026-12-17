@@ -732,7 +732,8 @@ fn outline_table_and_insert_paragraph_work_for_agents() {
 
     let outline_json: serde_json::Value =
         serde_json::from_str(&ok(&["outline", "--json", path_str(&frozen)])).unwrap();
-    let table_entry = outline_json
+    assert_eq!(outline_json["ok"], true);
+    let table_entry = outline_json["blocks"]
         .as_array()
         .unwrap()
         .iter()
@@ -749,8 +750,9 @@ fn outline_table_and_insert_paragraph_work_for_agents() {
 
     let table_json: serde_json::Value =
         serde_json::from_str(&ok(&["table", "--json", path_str(&frozen), "t1"])).unwrap();
-    assert_eq!(table_json["id"], "t1");
-    assert_eq!(table_json["freeze"]["rows"], 1);
+    assert_eq!(table_json["ok"], true);
+    assert_eq!(table_json["table"]["id"], "t1");
+    assert_eq!(table_json["table"]["freeze"]["rows"], 1);
 
     // Cell errors name the table, its dimensions and the requested cell.
     let error = run(&[
@@ -895,4 +897,427 @@ fn per_command_help_and_json_errors_are_structured() {
         .as_str()
         .unwrap()
         .contains("cannot read"));
+}
+
+#[test]
+fn replace_edits_a_range_and_keeps_marks_outside_it() {
+    let dir = temp_dir("replace");
+    let source = marked_document(&dir);
+    let out = dir.join("out.angst");
+    let output = run(&[
+        "replace",
+        "--json",
+        path_str(&source),
+        path_str(&out),
+        "p1",
+        "7",
+        "12",
+        "criteria",
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let doc = read_doc_ok(&out);
+    assert_eq!(doc.marks.len(), 1);
+    assert_eq!((doc.marks[0].from.offset, doc.marks[0].to.offset), (0, 6));
+    let json = doc.to_json().unwrap();
+    assert!(json.contains("Design criteria"), "{json}");
+
+    // Bad offsets are reported by the engine without writing output.
+    let bad = run(&[
+        "replace",
+        path_str(&source),
+        path_str(&dir.join("bad.angst")),
+        "p1",
+        "99",
+        "100",
+        "x",
+    ]);
+    assert!(!bad.status.success());
+    assert!(!dir.join("bad.angst").exists());
+
+    // The same range edit works inside a batch, and --strict refuses edits
+    // that would drop marks.
+    let ops = dir.join("ops.json");
+    fs::write(
+        &ops,
+        r#"[{"op":"replace","id":"p1","from":7,"to":12,"text":"criteria"}]"#,
+    )
+    .unwrap();
+    ok(&[
+        "apply",
+        path_str(&source),
+        path_str(&dir.join("batch.angst")),
+        path_str(&ops),
+    ]);
+    assert!(read_doc(&dir.join("batch.angst"))
+        .to_json()
+        .unwrap()
+        .contains("Design criteria"));
+
+    let drop_ops = dir.join("drop.json");
+    fs::write(
+        &drop_ops,
+        r#"[{"op":"edit","id":"p1","text":"Totally rewritten"}]"#,
+    )
+    .unwrap();
+    let refused = run(&[
+        "apply",
+        "--strict",
+        "--json",
+        path_str(&source),
+        path_str(&dir.join("refused.angst")),
+        path_str(&drop_ops),
+    ]);
+    assert_eq!(refused.status.code(), Some(3));
+    let payload: serde_json::Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(payload["error"]["code"], "refused");
+    assert_eq!(payload["details"]["operation"], 1);
+    assert_eq!(payload["details"]["target"], "p1");
+    assert!(!dir.join("refused.angst").exists());
+
+    // Standalone edit --strict also refuses a mark-dropping rewrite.
+    let standalone = run(&[
+        "edit",
+        "--strict",
+        path_str(&source),
+        path_str(&dir.join("standalone.angst")),
+        "p1",
+        "Totally rewritten",
+    ]);
+    assert_eq!(standalone.status.code(), Some(3));
+    assert!(!dir.join("standalone.angst").exists());
+}
+
+fn read_doc_ok(path: &Path) -> Document {
+    read_doc(path)
+}
+
+#[test]
+fn apply_strict_enforces_the_command_flag_and_validates_op_types() {
+    let dir = temp_dir("apply-strict");
+    let p = |name: &str| dir.join(name);
+    fs::write(
+        p("source.angst"),
+        r#"{"version":2,"template":"Page { size: A4; }\nBody { font-size: 11pt; }\nAssessment { font-size: 12pt; }\n","blocks":[{"type":"paragraph","id":"p1","role":"Assessment","text":"Check pump duty."}],"marks":[]}"#,
+    )
+    .unwrap();
+    let target =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/engineering-report.template");
+    fs::write(
+        p("ops.json"),
+        r#"[{"op":"template","file":"target.template"}]"#,
+    )
+    .unwrap();
+    // The template path in ops.json is relative to the working directory, so
+    // run from the temp dir with a copied template.
+    fs::copy(&target, p("target.template")).unwrap();
+
+    let run_in_dir = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_angstrom"))
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .expect("run angstrom")
+    };
+
+    // Standalone template --strict refuses with exit 3.
+    let standalone = run_in_dir(&[
+        "template",
+        "--strict",
+        "source.angst",
+        "rejected.angst",
+        "target.template",
+    ]);
+    assert_eq!(standalone.status.code(), Some(3));
+    assert!(!p("rejected.angst").exists());
+
+    // apply --strict enforces strictness on the template operation too.
+    let batch = run_in_dir(&[
+        "apply",
+        "--strict",
+        "--json",
+        "source.angst",
+        "written.angst",
+        "ops.json",
+    ]);
+    assert_eq!(batch.status.code(), Some(3));
+    let payload: serde_json::Value = serde_json::from_slice(&batch.stdout).unwrap();
+    assert_eq!(payload["ok"], false);
+    assert_eq!(payload["error"]["code"], "refused");
+    let message = payload["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("operation 1 of 1 (template target.template):"),
+        "{message}"
+    );
+    assert!(message.contains("--strict"), "{message}");
+    assert_eq!(payload["details"]["operation"], 1);
+    assert_eq!(payload["details"]["target"], "target.template");
+    assert_eq!(
+        payload["details"]["details"]["fallback_roles"][0]["from"],
+        "Assessment"
+    );
+    assert!(!p("written.angst").exists());
+    assert!(!String::from_utf8_lossy(&batch.stderr).contains("warning"));
+
+    // A non-boolean per-op strict is rejected instead of silently allowing.
+    fs::write(
+        p("string-strict.json"),
+        r#"[{"op":"template","file":"target.template","strict":"true"}]"#,
+    )
+    .unwrap();
+    let bad = run_in_dir(&[
+        "apply",
+        "--json",
+        "source.angst",
+        "notwritten.angst",
+        "string-strict.json",
+    ]);
+    assert_eq!(bad.status.code(), Some(1));
+    let payload: serde_json::Value = serde_json::from_slice(&bad.stdout).unwrap();
+    assert!(payload["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("'strict' must be true or false"));
+    assert!(!p("notwritten.angst").exists());
+
+    // A boolean per-op strict keeps the refusal code, index and target.
+    fs::write(
+        p("bool-strict.json"),
+        r#"[{"op":"template","file":"target.template","strict":true}]"#,
+    )
+    .unwrap();
+    let refused = run_in_dir(&[
+        "apply",
+        "--json",
+        "source.angst",
+        "still-not.angst",
+        "bool-strict.json",
+    ]);
+    assert_eq!(refused.status.code(), Some(3));
+    let payload: serde_json::Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(payload["error"]["code"], "refused");
+    assert_eq!(payload["details"]["operation"], 1);
+    assert_eq!(payload["details"]["target"], "target.template");
+    assert!(!p("still-not.angst").exists());
+}
+
+#[test]
+fn apply_aliases_let_insertions_read_in_order() {
+    let dir = temp_dir("aliases");
+    let p = |name: &str| dir.join(name);
+    ok(&["new", path_str(&p("a.angst"))]);
+    fs::write(
+        p("ops.json"),
+        r#"[
+            {"op":"edit","id":"p1","text":"Report"},
+            {"op":"insert-paragraph","after":"p1","role":"Body","text":"First","as":"one"},
+            {"op":"insert-paragraph","after":"$one","role":"Body","text":"Second","as":"two"},
+            {"op":"insert-table","after":"$two","content":"A\tB\n1\t2\n","format":"tsv","as":"tbl"},
+            {"op":"set-cell","table":"$tbl","row":2,"column":2,"text":"9"},
+            {"op":"page","first":"$tbl","last":"$tbl","name":"Landscape"}
+        ]"#,
+    )
+    .unwrap();
+    let output = run(&[
+        "apply",
+        "--json",
+        path_str(&p("a.angst")),
+        path_str(&p("b.angst")),
+        path_str(&p("ops.json")),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let payload: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(payload["changes"]["aliases"]["one"], "p2");
+    assert_eq!(payload["changes"]["aliases"]["two"], "p3");
+    assert_eq!(payload["changes"]["aliases"]["tbl"], "t1");
+    let doc = read_doc(&p("b.angst"));
+    let texts: Vec<&str> = doc
+        .blocks
+        .iter()
+        .filter_map(|block| match block {
+            angstrom_engine::Block::Paragraph(paragraph) => Some(paragraph.text.as_str()),
+            angstrom_engine::Block::Table(_) => None,
+        })
+        .collect();
+    assert_eq!(texts, vec!["Report", "First", "Second"]);
+
+    // Unknown aliases are a clear error and write nothing.
+    fs::write(
+        p("bad.json"),
+        r#"[{"op":"insert-paragraph","after":"$nope","role":"Body","text":"x"}]"#,
+    )
+    .unwrap();
+    let bad = run(&[
+        "apply",
+        path_str(&p("a.angst")),
+        path_str(&p("c.angst")),
+        path_str(&p("bad.json")),
+    ]);
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("unknown alias '$nope'"));
+    assert!(!p("c.angst").exists());
+}
+
+#[test]
+fn every_command_warns_on_a_divergent_word_view_and_strict_refuses() {
+    let dir = temp_dir("divergent");
+    let p = |name: &str| dir.join(name);
+    ok(&["new", path_str(&p("a.angst"))]);
+    ok(&[
+        "edit",
+        path_str(&p("a.angst")),
+        path_str(&p("b.angst")),
+        "p1",
+        "Original phrase here",
+    ]);
+    ok(&[
+        "export-angst",
+        path_str(&p("b.angst")),
+        path_str(&p("dual.angst")),
+    ]);
+
+    // Negative control: the untouched dual package produces no warnings.
+    let clean = run(&[
+        "insert-paragraph",
+        "--json",
+        path_str(&p("dual.angst")),
+        path_str(&p("clean.angst")),
+        "p1",
+        "Body",
+        "Reviewed.",
+    ]);
+    assert!(clean.status.success());
+    let payload: serde_json::Value = serde_json::from_slice(&clean.stdout).unwrap();
+    assert_eq!(payload["warnings"].as_array().unwrap().len(), 0);
+
+    let native = ok(&["read", path_str(&p("dual.angst"))]);
+    let xml = "<w:document xmlns:w=\"w\"><w:body><w:p><w:r><w:t>Changed phrase here</w:t></w:r></w:p></w:body></w:document>";
+    fs::write(
+        p("changed.angst"),
+        stored_zip(&[
+            ("word/document.xml", xml.as_bytes()),
+            ("angst/document.json", native.as_bytes()),
+        ]),
+    )
+    .unwrap();
+
+    // read --json reports the warning inside the envelope.
+    let read = run(&["read", "--json", path_str(&p("changed.angst"))]);
+    assert!(read.status.success());
+    assert!(read.stderr.is_empty());
+    let payload: serde_json::Value = serde_json::from_slice(&read.stdout).unwrap();
+    assert_eq!(payload["ok"], true);
+    assert_eq!(payload["warnings"].as_array().unwrap().len(), 1);
+    assert!(payload["document"]["blocks"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Original phrase here"));
+
+    // Mutating commands surface the same warning in --json warnings.
+    let insert = run(&[
+        "insert-paragraph",
+        "--json",
+        path_str(&p("changed.angst")),
+        path_str(&p("revised.angst")),
+        "p1",
+        "Body",
+        "Reviewed.",
+    ]);
+    assert!(insert.status.success());
+    let payload: serde_json::Value = serde_json::from_slice(&insert.stdout).unwrap();
+    assert_eq!(payload["warnings"].as_array().unwrap().len(), 1);
+    assert!(payload["warnings"][0]
+        .as_str()
+        .unwrap()
+        .contains("word/document.xml differs"));
+
+    let edit = run(&[
+        "edit",
+        path_str(&p("changed.angst")),
+        path_str(&p("edited.angst")),
+        "p1",
+        "Edited phrase here",
+    ]);
+    assert!(edit.status.success());
+    assert!(String::from_utf8_lossy(&edit.stderr).contains("word/document.xml differs"));
+
+    let export = run(&[
+        "export-docx",
+        path_str(&p("changed.angst")),
+        path_str(&p("out.docx")),
+    ]);
+    assert!(export.status.success());
+    assert!(String::from_utf8_lossy(&export.stderr).contains("word/document.xml differs"));
+
+    // --strict stops before writing.
+    let refused = run(&[
+        "insert-paragraph",
+        "--strict",
+        "--json",
+        path_str(&p("changed.angst")),
+        path_str(&p("stopped.angst")),
+        "p1",
+        "Body",
+        "Reviewed.",
+    ]);
+    assert_eq!(refused.status.code(), Some(3));
+    let payload: serde_json::Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(payload["error"]["code"], "refused");
+    assert!(!p("stopped.angst").exists());
+}
+
+#[test]
+fn unsupported_flags_are_rejected_and_version_reports_a_build_id() {
+    let dir = temp_dir("flags");
+    let p = |name: &str| dir.join(name);
+    ok(&["new", path_str(&p("a.angst"))]);
+
+    let strict_new = run(&["new", "--strict", path_str(&p("b.angst"))]);
+    assert_eq!(strict_new.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&strict_new.stderr).contains("--strict is not supported by 'new'")
+    );
+    assert!(!p("b.angst").exists());
+
+    let html_edit = run(&[
+        "edit",
+        "--html",
+        path_str(&p("a.angst")),
+        path_str(&p("c.angst")),
+        "p1",
+        "x",
+    ]);
+    assert_eq!(html_edit.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&html_edit.stderr).contains("--html/--tsv"));
+
+    let both = run(&[
+        "insert-table",
+        "--html",
+        "--tsv",
+        path_str(&p("a.angst")),
+        path_str(&p("d.angst")),
+        "p1",
+        "t.tsv",
+    ]);
+    assert_eq!(both.status.code(), Some(2));
+
+    let version = ok(&["version"]);
+    assert!(version.contains("build "), "{version}");
+    let version_json: serde_json::Value =
+        serde_json::from_str(&ok(&["version", "--json"])).unwrap();
+    assert_eq!(version_json["ok"], true);
+    assert_eq!(version_json["schema"], 2);
+    assert!(version_json["build"].as_str().unwrap().len() >= 3);
+
+    let bench: serde_json::Value = serde_json::from_str(&ok(&["bench", "--json", "20"])).unwrap();
+    assert_eq!(bench["ok"], true);
+    assert_eq!(bench["paragraphs"], 20);
+    assert!(bench["avg_ms"].is_number());
 }

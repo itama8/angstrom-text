@@ -52,7 +52,7 @@ A `.angst` file saved from the editor (**Save `.angst`**), the CLI (`angstrom ex
 
 `[Content_Types].xml` declares the part as `application/json`; Word ignores parts it has no relationship to. The engine reads the JSON back byte-for-byte, so opening a saved `.angst` in Angstrom loses nothing to the Word view. `export_angst` and `read_angst` in `crates/engine/src/angst.rs` implement both directions.
 
-**Which copy wins:** the embedded `angst/document.json` is the source of truth. Angstrom never reads `word/document.xml` when opening a file, so edits made to the Word view (in Word or by another tool) are ignored on reopen. `angstrom read` performs a conservative text check and warns on stderr when `word/document.xml` no longer contains the embedded document's paragraphs; editing in Word is not a supported two-way workflow.
+**Which copy wins:** the embedded `angst/document.json` is the source of truth. Angstrom never reads `word/document.xml` when opening a file, so edits made to the Word view (in Word or by another tool) are ignored on reopen. Every CLI command that reads a package performs a conservative text check and warns when `word/document.xml` no longer contains the embedded document's paragraphs (in `--json` output the warning is in `warnings`); `--strict` refuses to continue with exit code 3. Editing in Word is not a supported two-way workflow.
 
 - **Plain JSON `.angst` files** (written by earlier builds and by workspace storage) still open: `read_angst` treats any input that does not start with a zip header as UTF-8 JSON.
 - **Workspace files** under `--workspace` stay plain JSON with internal revision metadata; only downloaded/saved `.angst` files are dual-format.
@@ -197,7 +197,8 @@ angstrom read doc.angst                                 # validate and print the
 angstrom outline doc.angst                              # ids, roles, markers, pages, previews
 angstrom table doc.angst t1                             # inspect one table cell by cell
 angstrom edit doc.angst a.angst p1 "Water Supply Proposal"
-angstrom insert-paragraph a.angst b.angst p1 Body "Design basis"
+angstrom replace a.angst a2.angst p1 7 12 "criteria"   # range edit; keeps marks outside the range
+angstrom insert-paragraph a2.angst b.angst p1 Body "Design basis"
 angstrom template b.angst c.angst templates/essay.template   # reports role/page migrations
 angstrom template --strict c.angst d.angst templates/essay.template  # refuses if assignments would be lost
 angstrom numbers c.angst                                # derived heading numbers, not stored in the file
@@ -207,8 +208,10 @@ angstrom export-docx e.angst report.docx                # editable Word export
 angstrom export-angst e.angst saved.angst               # dual-format .angst (opens in Word too)
 ```
 
-`edit` remaps inline marks when the old paragraph text survives once in the new text (for example a prefix insertion) and drops marks anchored in the paragraph with a warning when the text is rewritten.
+`edit` remaps inline marks when the old paragraph text survives once in the new text (for example a prefix insertion) and drops marks anchored in the paragraph with a warning when the text is rewritten. `replace` edits a UTF-16 half-open range inside one paragraph and keeps marks on the untouched words; the same op is available in `apply`.
 
-Output contract: stdout carries the result (`wrote path`, or the document/listing); stderr carries diagnostics. `--json` makes mutating commands print one JSON object (`ok`, `output`, `changes`, `warnings`) and keeps stderr clean. Exit codes: `0` ok, `1` content error, `2` usage error, `3` refused by `--strict`. Run `angstrom <COMMAND> --help` for usage and examples (including every `grid` operation and the `apply` batch schema).
+Output contract: stdout carries the result (`wrote path`, or the document/listing); stderr carries diagnostics. `--json` prints one JSON object on stdout and keeps stderr clean: `{ok: true, ...data, warnings}` on success, `{ok: false, error: {code, message}, details?}` on failure. `read --json` returns `{ok, document, warnings}`; plain `read` prints the document JSON alone. Exit codes: `0` ok, `1` content error, `2` usage error, `3` refused by `--strict`.
+
+`--strict` is accepted by every command that reads an `.angst` input (and rejected by commands where it has no effect). It refuses with exit code 3 and writes nothing when (a) the input's Word view disagrees with its embedded document, (b) a template switch would move roles to `Body` or reset named pages, or (c) an edit would drop inline marks. Inside `apply`, the command-level flag applies to every operation; a per-operation `"strict"` must be a JSON boolean. Run `angstrom <COMMAND> --help` for usage and examples (including every `grid` operation, the `apply` batch schema, and `"as"`/`"$alias"` references).
 
 The CLI, the WASM bridge used by the browser editor, and `.angst`/DOCX export all call the same pure engine functions in `crates/engine`.

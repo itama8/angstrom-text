@@ -12,6 +12,7 @@
 //! Exit codes: 0 success, 1 content/validation error, 2 usage error,
 //! 3 refused by `--strict` (nothing written).
 
+use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::process::ExitCode;
@@ -24,9 +25,10 @@ mod workspace;
 use angstrom_engine::{
     apply_grid, apply_template_with_report, dual_view_mismatch, export_angst, export_docx,
     insert_paragraph, insert_table, number_blocks, parse_grid_op_json, read_angst,
-    read_table_clipboard, reflow, set_cell, set_page, set_paragraph_text_with_report, style_block,
-    Block, Document, FlowSource, FlowState, Freeze, Keep, MeasuredBlock, PageSetup, Paragraph,
-    Template, TemplateMigration, DEFAULT_TEMPLATE, DOCUMENT_VERSION,
+    read_table_clipboard, reflow, replace_range, set_cell, set_page,
+    set_paragraph_text_with_report, style_block, Block, Document, FlowSource, FlowState, Freeze,
+    Keep, MarkPoint, MeasuredBlock, PageSetup, Paragraph, Template, TemplateMigration,
+    DEFAULT_TEMPLATE, DOCUMENT_VERSION,
 };
 use serde_json::{json, Value};
 
@@ -71,6 +73,32 @@ impl From<String> for CliError {
 
 type CliResult = Result<(), CliError>;
 
+const BUILD: &str = env!("ANGSTROM_BUILD");
+
+/// Commands that accept `--strict`: refuse (exit 3) instead of writing when
+/// the input's Word view disagrees with its embedded document, when a
+/// template switch would lose role/page assignments, or when an edit would
+/// drop inline marks.
+const STRICT_COMMANDS: &[&str] = &[
+    "read",
+    "numbers",
+    "outline",
+    "table",
+    "edit",
+    "replace",
+    "style",
+    "style-block",
+    "page",
+    "insert-paragraph",
+    "insert-table",
+    "set-cell",
+    "grid",
+    "apply",
+    "template",
+    "export-docx",
+    "export-angst",
+];
+
 const COMMANDS: &[&str] = &[
     "new",
     "read",
@@ -78,6 +106,7 @@ const COMMANDS: &[&str] = &[
     "outline",
     "table",
     "edit",
+    "replace",
     "style",
     "style-block",
     "page",
@@ -137,11 +166,25 @@ fn run(args: &[String]) -> CliResult {
             return Ok(());
         }
         "version" | "--version" => {
-            println!(
-                "angstrom {} (.angst v{})",
-                env!("CARGO_PKG_VERSION"),
-                DOCUMENT_VERSION
-            );
+            if wants_json(&args[1..]) {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "version": env!("CARGO_PKG_VERSION"),
+                        "schema": DOCUMENT_VERSION,
+                        "build": BUILD,
+                    }))
+                    .unwrap_or_default()
+                );
+            } else {
+                println!(
+                    "angstrom {} (.angst v{}, build {})",
+                    env!("CARGO_PKG_VERSION"),
+                    DOCUMENT_VERSION,
+                    BUILD
+                );
+            }
             return Ok(());
         }
         "serve" => return serve::serve(&args[1..]).map_err(CliError::from),
@@ -162,6 +205,20 @@ fn run(args: &[String]) -> CliResult {
         return Ok(());
     }
     let inv = Invocation::parse(&args[1..]);
+    // Never accept a flag that has no effect on this command.
+    if inv.strict && !STRICT_COMMANDS.contains(&first) {
+        return Err(CliError::usage(format!(
+            "--strict is not supported by '{first}'"
+        )));
+    }
+    if (inv.html || inv.tsv) && first != "insert-table" {
+        return Err(CliError::usage(format!(
+            "--html/--tsv are only supported by 'insert-table', not '{first}'"
+        )));
+    }
+    if inv.html && inv.tsv {
+        return Err(CliError::usage("--html and --tsv cannot be combined"));
+    }
     match first {
         "new" => cmd_new(&inv),
         "read" => cmd_read(&inv),
@@ -169,6 +226,7 @@ fn run(args: &[String]) -> CliResult {
         "outline" => cmd_outline(&inv),
         "table" => cmd_table(&inv),
         "edit" => cmd_edit(&inv),
+        "replace" => cmd_replace(&inv),
         "style" => cmd_style(&inv),
         "style-block" => cmd_style_block(&inv),
         "page" => cmd_page(&inv),
@@ -249,7 +307,9 @@ fn print_help() {
     println!("With no command, starts the editor and opens it in your browser (same as 'serve').");
     println!();
     println!("Commands:");
-    println!("  version                                       Print engine and schema versions");
+    println!(
+        "  version                                       Print engine, schema and build versions"
+    );
     println!("  new OUTPUT [TEMPLATE_FILE]                    Create a new .angst v2 document");
     println!(
         "  read INPUT                                    Validate and print a document as JSON"
@@ -260,6 +320,8 @@ fn print_help() {
     );
     println!("  table INPUT TABLE_ID                          Inspect one table cell by cell");
     println!("  edit INPUT OUTPUT PARAGRAPH_ID TEXT           Replace a paragraph's text (marks follow or drop)");
+    println!("  replace INPUT OUTPUT PARAGRAPH_ID FROM TO TEXT");
+    println!("                                                Replace a UTF-16 text range in one paragraph");
     println!("  style INPUT OUTPUT PARAGRAPH_NUMBER ROLE      Restyle the Nth top-level paragraph (1-based)");
     println!("  style-block INPUT OUTPUT PARAGRAPH_ID ROLE    Restyle one paragraph by id");
     println!(
@@ -286,10 +348,23 @@ fn print_help() {
     println!("                                                Editor in your browser + LAN URL/QR for phones");
     println!();
     println!("Options:");
+    println!("  --json      Print one JSON object on stdout and keep stderr clean. Every command");
     println!(
-        "  --json      Print one JSON object (ok, output, changes, warnings) and keep stderr clean"
+        "              that accepts it returns {{\"ok\":true, <data>, \"warnings\":[...]}}; errors"
     );
-    println!("  --strict    (template, apply) Refuse to write when a template switch would lose roles/pages");
+    println!("              return {{\"ok\":false, \"error\":{{\"code\",\"message\"}}, \"details\"?:...}}.");
+    println!(
+        "              `read --json` returns {{\"ok\",\"document\",\"warnings\"}}; `read` without"
+    );
+    println!("              --json prints the document JSON alone (warnings on stderr).");
+    println!(
+        "  --strict    Refuse (exit 3, nothing written) instead of warning when the input's Word"
+    );
+    println!(
+        "              view disagrees with its embedded document, a template switch would lose"
+    );
+    println!("              roles/pages, or an edit would drop inline marks. Supported by every");
+    println!("              command that reads an .angst file; rejected where it has no effect.");
     println!("  --          End option parsing (for text arguments that start with '-')");
     println!("  Run 'angstrom <COMMAND> --help' for usage and an example.");
     println!();
@@ -305,52 +380,55 @@ fn print_command_help(command: &str) {
             "angstrom new [--json] OUTPUT [TEMPLATE_FILE]\n  Create a new .angst v2 document with one empty Title paragraph (p1).\n\nExample:\n  angstrom new report.angst\n  angstrom new report.angst templates/essay.template"
         ),
         "read" => println!(
-            "angstrom read [--json] INPUT\n  Validate INPUT and print the document as JSON on stdout. Reads plain JSON\n  .angst files and dual-format packages; for a dual package the embedded\n  JSON is authoritative and a warning goes to stderr when word/document.xml\n  disagrees with it.\n\nExample:\n  angstrom read report.angst > report.json"
+            "angstrom read [--json] [--strict] INPUT\n  Validate INPUT and print the document as JSON on stdout. Reads plain JSON\n  .angst files and dual-format packages; the embedded JSON is authoritative.\n  A warning goes to stderr when word/document.xml disagrees with it.\n  Without --json stdout is the document JSON alone (so it can be saved or\n  compared); with --json stdout is {{ok, document, warnings}} and stderr stays\n  clean. --strict refuses with exit 3 on divergence.\n\nExample:\n  angstrom read report.angst > report.json\n  angstrom read --json report.angst"
         ),
         "numbers" => println!(
-            "angstrom numbers [--json] INPUT\n  Print derived markers for top-level paragraphs that have one:\n  id<TAB>marker<TAB>text. Paragraphs without a marker are omitted.\n\nExample:\n  angstrom numbers report.angst"
+            "angstrom numbers [--json] [--strict] INPUT\n  Print derived markers for top-level paragraphs that have one:\n  id<TAB>marker<TAB>text. Paragraphs without a marker are omitted.\n  --json returns {{ok, markers:[{{id, marker, text}}], warnings}}.\n\nExample:\n  angstrom numbers report.angst"
         ),
         "outline" => println!(
-            "angstrom outline [--json] INPUT\n  List top-level blocks with stable IDs, role, derived marker, page and a\n  short text preview. Tables show their dimensions instead of cells.\n  Human output is TSV with a header row; --json is an array of objects.\n\nExample:\n  angstrom outline report.angst\n  angstrom outline --json report.angst"
+            "angstrom outline [--json] [--strict] INPUT\n  List top-level blocks with stable IDs, role, derived marker, page and a\n  short text preview. Tables show their dimensions instead of cells.\n  Human output is compact TSV with a header row. --json returns\n  {{ok, blocks:[...], warnings}}.\n\nExample:\n  angstrom outline report.angst\n  angstrom outline --json report.angst"
         ),
         "table" => println!(
-            "angstrom table [--json] INPUT TABLE_ID\n  Inspect one table without reading the whole report. Human output is TSV\n  (one line per cell paragraph, 1-based row/column, spans, paragraph ID,\n  role, text); the summary goes to stderr. --json prints the table block.\n\nExample:\n  angstrom table report.angst t1\n  angstrom table --json report.angst t1"
+            "angstrom table [--json] [--strict] INPUT TABLE_ID\n  Inspect one table without reading the whole report. Human output is TSV\n  (one line per cell paragraph, 1-based row/column, spans, paragraph ID,\n  role, text); the summary goes to stderr. --json returns\n  {{ok, table:{{...}}, warnings}}.\n\nExample:\n  angstrom table report.angst t1\n  angstrom table --json report.angst t1"
         ),
         "edit" => println!(
-            "angstrom edit [--json] INPUT OUTPUT PARAGRAPH_ID TEXT\n  Replace a paragraph's text. If the old text survives once in the new text\n  (prefix/suffix insertion), inline marks move with it; otherwise marks\n  anchored in the paragraph are dropped with a warning.\n\nExample:\n  angstrom edit report.angst next.angst p1 \"Design basis\""
+            "angstrom edit [--json] [--strict] INPUT OUTPUT PARAGRAPH_ID TEXT\n  Replace a whole paragraph's text. If the old text survives once in the new\n  text (prefix/suffix insertion), inline marks move with it; otherwise marks\n  anchored in the paragraph are dropped with a warning (and --strict refuses).\n  To change only part of a paragraph and keep emphasis, use 'angstrom replace'.\n\nExample:\n  angstrom edit report.angst next.angst p1 \"Design basis\""
+        ),
+        "replace" => println!(
+            "angstrom replace [--json] [--strict] INPUT OUTPUT PARAGRAPH_ID FROM TO TEXT\n  Replace the UTF-16 half-open range [FROM, TO) inside one paragraph with\n  TEXT. Offsets use the same units as inline marks; a range with FROM == TO\n  inserts. Marks outside the range stay put; marks overlapping it adjust as\n  if the text were retyped. Use this for small edits that must keep bold or\n  italic on the untouched words.\n\nExample:\n  # change 'Design basis' to 'Design criteria' and keep 'Design' bold\n  angstrom replace report.angst next.angst p1 7 12 criteria"
         ),
         "style" => println!(
-            "angstrom style [--json] INPUT OUTPUT PARAGRAPH_NUMBER ROLE\n  Restyle the Nth top-level paragraph (1-based).\n\nExample:\n  angstrom style report.angst next.angst 2 Heading"
+            "angstrom style [--json] [--strict] INPUT OUTPUT PARAGRAPH_NUMBER ROLE\n  Restyle the Nth top-level paragraph (1-based).\n\nExample:\n  angstrom style report.angst next.angst 2 Heading"
         ),
         "style-block" => println!(
-            "angstrom style-block [--json] INPUT OUTPUT PARAGRAPH_ID ROLE\n  Restyle one paragraph (top-level or in a table cell) by ID.\n\nExample:\n  angstrom style-block report.angst next.angst p4 Finding"
+            "angstrom style-block [--json] [--strict] INPUT OUTPUT PARAGRAPH_ID ROLE\n  Restyle one paragraph (top-level or in a table cell) by ID.\n\nExample:\n  angstrom style-block report.angst next.angst p4 Finding"
         ),
         "page" => println!(
-            "angstrom page [--json] INPUT OUTPUT FIRST_ID LAST_ID [NAME]\n  Put a contiguous run of top-level blocks on a named page; omit NAME to\n  return them to the default page.\n\nExample:\n  angstrom page report.angst next.angst t1 t1 Landscape"
+            "angstrom page [--json] [--strict] INPUT OUTPUT FIRST_ID LAST_ID [NAME]\n  Put a contiguous run of top-level blocks on a named page; omit NAME to\n  return them to the default page.\n\nExample:\n  angstrom page report.angst next.angst t1 t1 Landscape"
         ),
         "insert-paragraph" => println!(
-            "angstrom insert-paragraph [--json] INPUT OUTPUT AFTER_ID ROLE TEXT\n  Insert a new top-level paragraph after the block AFTER_ID. The new\n  paragraph inherits AFTER_ID's page and gets the first free pN ID, which\n  is reported in --json changes.id.\n\nExample:\n  angstrom insert-paragraph report.angst next.angst p1 Body \"Design basis\""
+            "angstrom insert-paragraph [--json] [--strict] INPUT OUTPUT AFTER_ID ROLE TEXT\n  Insert a new top-level paragraph after the block AFTER_ID. The new\n  paragraph inherits AFTER_ID's page and gets the first free pN ID, which\n  is reported in --json changes.id.\n\nExample:\n  angstrom insert-paragraph report.angst next.angst p1 Body \"Design basis\""
         ),
         "insert-table" => println!(
-            "angstrom insert-table [--json] INPUT OUTPUT AFTER_ID FILE [--html|--tsv]\n  Insert a table after the top-level block AFTER_ID from clipboard HTML or\n  TSV. The format is auto-detected unless --html or --tsv is given.\n\nExample:\n  printf 'Parameter\\tValue\\nFlow\\t50 m3/d\\n' > t.tsv\n  angstrom insert-table report.angst next.angst p1 t.tsv"
+            "angstrom insert-table [--json] [--strict] INPUT OUTPUT AFTER_ID FILE [--html|--tsv]\n  Insert a table after the top-level block AFTER_ID from clipboard HTML or\n  TSV. The format is auto-detected unless --html or --tsv is given.\n\nExample:\n  printf 'Parameter\\tValue\\nFlow\\t50 m3/d\\n' > t.tsv\n  angstrom insert-table report.angst next.angst p1 t.tsv"
         ),
         "set-cell" => println!(
-            "angstrom set-cell [--json] INPUT OUTPUT TABLE_ID ROW COLUMN TEXT\n  Replace a cell's text. ROW and COLUMN are 1-based; errors name the table,\n  its dimensions, and the requested cell.\n\nExample:\n  angstrom set-cell report.angst next.angst t1 2 2 \"75 m3/d\""
+            "angstrom set-cell [--json] [--strict] INPUT OUTPUT TABLE_ID ROW COLUMN TEXT\n  Replace a cell's text. ROW and COLUMN are 1-based; errors name the table,\n  its dimensions, and the requested cell.\n\nExample:\n  angstrom set-cell report.angst next.angst t1 2 2 \"75 m3/d\""
         ),
         "grid" => println!(
-            "angstrom grid [--json] INPUT OUTPUT TABLE_ID OP_JSON\n  Apply one table grid operation. OP_JSON is an object with a \"type\" key.\n  Coordinates are 1-based.\n\n  insert   {{\"type\":\"insert\",\"axis\":\"row|column\",\"index\":2,\"count\":1}}\n  delete   {{\"type\":\"delete\",\"axis\":\"row|column\",\"index\":2,\"count\":1}}\n  move     {{\"type\":\"move\",\"axis\":\"row|column\",\"index\":2,\"delta\":-1}}\n  merge    {{\"type\":\"merge\",\"row\":1,\"column\":1,\"bottom\":1,\"right\":2}}\n  split    {{\"type\":\"split\",\"row\":1,\"column\":1}}\n  clear    {{\"type\":\"clear\",\"cells\":[[2,1],[2,2]]}}\n  widths   {{\"type\":\"widths\",\"widths\":[120,200]}}  (null restores automatic)\n  freeze   {{\"type\":\"freeze\",\"rows\":1}} or {{\"type\":\"freeze\",\"freeze\":{{\"rows\":1,\"columns\":0}}}}\n           (null or {{}} clears the freeze)\n\nExamples:\n  angstrom grid a.angst b.angst t1 '{{\"type\":\"freeze\",\"rows\":1}}'\n  angstrom grid b.angst c.angst t1 '{{\"type\":\"insert\",\"axis\":\"row\",\"index\":2}}'\n  angstrom grid c.angst d.angst t1 '{{\"type\":\"merge\",\"row\":1,\"column\":1,\"bottom\":1,\"right\":2}}'"
+            "angstrom grid [--json] [--strict] INPUT OUTPUT TABLE_ID OP_JSON\n  Apply one table grid operation. OP_JSON is an object with a \"type\" key.\n  Coordinates are 1-based.\n\n  insert   {{\"type\":\"insert\",\"axis\":\"row|column\",\"index\":2,\"count\":1}}\n  delete   {{\"type\":\"delete\",\"axis\":\"row|column\",\"index\":2,\"count\":1}}\n  move     {{\"type\":\"move\",\"axis\":\"row|column\",\"index\":2,\"delta\":-1}}\n  merge    {{\"type\":\"merge\",\"row\":1,\"column\":1,\"bottom\":1,\"right\":2}}\n  split    {{\"type\":\"split\",\"row\":1,\"column\":1}}\n  clear    {{\"type\":\"clear\",\"cells\":[[2,1],[2,2]]}}\n  widths   {{\"type\":\"widths\",\"widths\":[120,200]}}  (null restores automatic)\n  freeze   {{\"type\":\"freeze\",\"rows\":1}} or {{\"type\":\"freeze\",\"freeze\":{{\"rows\":1,\"columns\":0}}}}\n           (null or {{}} clears the freeze)\n\nExamples:\n  angstrom grid a.angst b.angst t1 '{{\"type\":\"freeze\",\"rows\":1}}'\n  angstrom grid b.angst c.angst t1 '{{\"type\":\"insert\",\"axis\":\"row\",\"index\":2}}'\n  angstrom grid c.angst d.angst t1 '{{\"type\":\"merge\",\"row\":1,\"column\":1,\"bottom\":1,\"right\":2}}'"
         ),
         "apply" => println!(
-            "angstrom apply [--json] INPUT OUTPUT OPS.json\n  Apply a JSON array of operations atomically. Operations run in order on\n  an in-memory copy; if operation N fails, its index and target are reported\n  and OUTPUT is not written. Use '-' to read the operations from stdin.\n\n  {{\"op\":\"edit\",\"id\":\"p1\",\"text\":\"...\"}}\n  {{\"op\":\"style\",\"id\":\"p1\",\"role\":\"Heading\"}}\n  {{\"op\":\"insert-paragraph\",\"after\":\"p1\",\"role\":\"Body\",\"text\":\"...\"}}\n  {{\"op\":\"page\",\"first\":\"t1\",\"last\":\"t1\",\"name\":\"Landscape\"}}  (omit or null name to clear)\n  {{\"op\":\"insert-table\",\"after\":\"p1\",\"file\":\"t.tsv\"}}         (or \"content\":\"...\", optional \"format\":\"tsv|html\")\n  {{\"op\":\"set-cell\",\"table\":\"t1\",\"row\":2,\"column\":2,\"text\":\"...\"}}\n  {{\"op\":\"grid\",\"table\":\"t1\",\"grid\":{{\"type\":\"freeze\",\"rows\":1}}}}\n  {{\"op\":\"template\",\"file\":\"templates/essay.template\",\"strict\":false}}  (or \"content\":\"...\")\n\nExample:\n  angstrom apply report.angst next.angst ops.json\n  cat ops.json | angstrom apply --json report.angst next.angst -"
+            "angstrom apply [--json] [--strict] INPUT OUTPUT OPS.json\n  Apply a JSON array of operations atomically. Operations run in order on\n  an in-memory copy; if operation N fails, its index and target are reported\n  and OUTPUT is not written. Use '-' to read the operations from stdin.\n\n  {{\"op\":\"edit\",\"id\":\"p1\",\"text\":\"...\"}}\n  {{\"op\":\"replace\",\"id\":\"p1\",\"from\":7,\"to\":12,\"text\":\"criteria\"}}\n  {{\"op\":\"style\",\"id\":\"p1\",\"role\":\"Heading\"}}\n  {{\"op\":\"insert-paragraph\",\"after\":\"p1\",\"role\":\"Body\",\"text\":\"...\",\"as\":\"basis\"}}\n  {{\"op\":\"page\",\"first\":\"t1\",\"last\":\"t1\",\"name\":\"Landscape\"}}  (omit or null name to clear)\n  {{\"op\":\"insert-table\",\"after\":\"$basis\",\"file\":\"t.tsv\",\"as\":\"tbl\"}}  (or \"content\":\"...\", optional \"format\":\"tsv|html\")\n  {{\"op\":\"set-cell\",\"table\":\"$tbl\",\"row\":2,\"column\":2,\"text\":\"...\"}}\n  {{\"op\":\"grid\",\"table\":\"$tbl\",\"grid\":{{\"type\":\"freeze\",\"rows\":1}}}}\n  {{\"op\":\"template\",\"file\":\"templates/essay.template\",\"strict\":false}}  (or \"content\":\"...\")\n\n  Aliases: insert-paragraph and insert-table may carry \"as\":\"name\". Later\n  operations refer to that ID as \"$name\" in id, after, first, last, table\n  or target fields, so a section can be built in reading order.\n\n  Strictness: the command-level --strict applies to every operation in the\n  batch (template migrations and edits that would drop marks). A per-op\n  \"strict\" must be a JSON boolean; any other type is an error. A refusal\n  exits 3, writes nothing, and keeps the operation index and target in\n  the structured error details.\n\nExample:\n  angstrom apply report.angst next.angst ops.json\n  cat ops.json | angstrom apply --json report.angst next.angst -"
         ),
         "template" => println!(
-            "angstrom template [--json] [--strict] INPUT OUTPUT RULES_FILE\n  Apply a new template, migrating roles missing from it to Body and removed\n  named pages to the default page. A migration report goes to stderr (or\n  into --json changes); roles renamed in place are reported as renames.\n  --strict refuses to write (exit code 3) when any role would fall back to\n  Body or any named page would reset.\n\nExample:\n  angstrom template report.angst eng.angst templates/engineering-report.template\n  angstrom template --strict report.angst eng.angst templates/engineering-report.template"
+            "angstrom template [--json] [--strict] INPUT OUTPUT RULES_FILE\n  Apply a new template, migrating roles missing from it to Body and removed\n  named pages to the default page. A migration report goes to stderr (or\n  into --json changes); roles renamed in place are reported as renames.\n  --strict refuses to write (exit code 3) when any role would fall back to\n  Body, any named page would reset, or the input's Word view disagrees with\n  its embedded document.\n\nExample:\n  angstrom template report.angst eng.angst templates/engineering-report.template\n  angstrom template --strict report.angst eng.angst templates/engineering-report.template"
         ),
         "export-docx" => println!(
-            "angstrom export-docx [--json] INPUT OUTPUT.docx\n  Export a Word file with named styles, tables and embedded fonts. Fidelity\n  warnings (for example frozen-header continuation labels) go to stderr.\n\nExample:\n  angstrom export-docx report.angst report.docx"
+            "angstrom export-docx [--json] [--strict] INPUT OUTPUT.docx\n  Export a Word file with named styles, tables and embedded fonts. Fidelity\n  warnings (for example frozen-header continuation labels) go to stderr.\n\nExample:\n  angstrom export-docx report.angst report.docx"
         ),
         "export-angst" => println!(
-            "angstrom export-angst [--json] INPUT OUTPUT.angst\n  Save a dual-format .angst: a Word package that also embeds the native\n  Angstrom JSON. The embedded JSON is authoritative when reopened here.\n\nExample:\n  angstrom export-angst report.angst saved.angst"
+            "angstrom export-angst [--json] [--strict] INPUT OUTPUT.angst\n  Save a dual-format .angst: a Word package that also embeds the native\n  Angstrom JSON. The embedded JSON is authoritative when reopened here.\n\nExample:\n  angstrom export-angst report.angst saved.angst"
         ),
         "bench" => println!(
             "angstrom bench [PARAGRAPHS]\n  Measure edit + marker recount + reflow (default 1000 paragraphs).\n\nExample:\n  angstrom bench 1000"
@@ -363,14 +441,48 @@ fn read_text(path: &str) -> Result<String, String> {
     fs::read_to_string(path).map_err(|err| format!("cannot read {path}: {err}"))
 }
 
-fn load_doc(path: &str) -> Result<(Document, Template), String> {
+struct Loaded {
+    doc: Document,
+    template: Template,
+    /// Diagnostics about the input itself (for example a dual-format package
+    /// whose Word view disagrees with its embedded document).
+    warnings: Vec<String>,
+}
+
+impl Loaded {
+    /// Under `--strict`, refuse to continue when the input carries warnings
+    /// (currently: the Word view disagrees with the embedded document).
+    fn checked(self, inv: &Invocation) -> Result<Self, CliError> {
+        if inv.strict && !self.warnings.is_empty() {
+            let mut err = CliError::refused(format!(
+                "--strict: {}; refusing to continue",
+                self.warnings.join("; ")
+            ));
+            err.details = Some(json!({"warnings": self.warnings}));
+            return Err(err);
+        }
+        Ok(self)
+    }
+}
+
+fn load_doc(path: &str) -> Result<Loaded, String> {
     let bytes = fs::read(path).map_err(|err| format!("cannot read {path}: {err}"))?;
     let source = read_angst(&bytes).map_err(|err| format!("{path}: {err}"))?;
     let doc = Document::from_json(&source).map_err(|err| format!("{path}: {err}"))?;
     let template = Template::parse(&doc.template).map_err(|err| format!("{path}: {err}"))?;
     doc.validate(&template)
         .map_err(|err| format!("{path}: {err}"))?;
-    Ok((doc, template))
+    let mut warnings = Vec::new();
+    if dual_view_mismatch(&bytes).map_err(|err| format!("{path}: {err}"))? {
+        warnings.push(format!(
+            "input '{path}': word/document.xml differs from the embedded Angstrom document; Angstrom uses the embedded copy, so Word-side edits are ignored"
+        ));
+    }
+    Ok(Loaded {
+        doc,
+        template,
+        warnings,
+    })
 }
 
 fn write_new(path: &str, contents: &[u8]) -> CliResult {
@@ -551,27 +663,31 @@ fn cmd_new(inv: &Invocation) -> CliResult {
 fn cmd_read(inv: &Invocation) -> CliResult {
     let args = inv.args();
     require_args(args, 1, 1, "angstrom read INPUT")?;
-    let path = &args[0];
-    let bytes = fs::read(path).map_err(|err| format!("cannot read {path}: {err}"))?;
-    let source = read_angst(&bytes).map_err(|err| format!("{path}: {err}"))?;
-    let doc = Document::from_json(&source).map_err(|err| format!("{path}: {err}"))?;
-    let template = Template::parse(&doc.template).map_err(|err| format!("{path}: {err}"))?;
-    doc.validate(&template)
-        .map_err(|err| format!("{path}: {err}"))?;
-    if dual_view_mismatch(&bytes).map_err(|err| format!("{path}: {err}"))? {
-        eprintln!(
-            "angstrom: warning: word/document.xml differs from the embedded Angstrom document; Angstrom uses the embedded copy, so Word-side edits are ignored"
-        );
+    let loaded = load_doc(&args[0])?.checked(inv)?;
+    if !inv.json {
+        for warning in &loaded.warnings {
+            eprintln!("angstrom: warning: {warning}");
+        }
     }
-    let json = doc.to_json_pretty().map_err(|err| err.to_string())?;
-    println!("{json}");
+    let json = loaded.doc.to_json_pretty().map_err(|err| err.to_string())?;
+    if inv.json {
+        let document: Value = serde_json::from_str(&json).map_err(|err| err.to_string())?;
+        print_json(&json!({
+            "ok": true,
+            "document": document,
+            "warnings": loaded.warnings,
+        }))?;
+    } else {
+        println!("{json}");
+    }
     Ok(())
 }
 
 fn cmd_numbers(inv: &Invocation) -> CliResult {
     let args = inv.args();
     require_args(args, 1, 1, "angstrom numbers INPUT")?;
-    let (doc, template) = load_doc(&args[0])?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
+    let (doc, template) = (loaded.doc, loaded.template);
     let roles: Vec<&str> = doc
         .blocks
         .iter()
@@ -582,15 +698,39 @@ fn cmd_numbers(inv: &Invocation) -> CliResult {
         .collect();
     let markers = number_blocks(&roles, &template);
     let mut marker_index = 0usize;
+    let mut entries = Vec::new();
     for block in &doc.blocks {
         let Block::Paragraph(paragraph) = block else {
             continue;
         };
         if let Some(marker) = markers.get(marker_index).cloned().flatten() {
-            println!("{}\t{}\t{}", paragraph.id, marker, paragraph.text);
+            if inv.json {
+                entries.push(json!({"id": paragraph.id, "marker": marker, "text": paragraph.text}));
+            } else {
+                println!("{}\t{}\t{}", paragraph.id, marker, paragraph.text);
+            }
         }
         marker_index += 1;
     }
+    if inv.json {
+        print_json(&json!({
+            "ok": true,
+            "markers": entries,
+            "warnings": loaded.warnings,
+        }))?;
+    } else {
+        for warning in &loaded.warnings {
+            eprintln!("angstrom: warning: {warning}");
+        }
+    }
+    Ok(())
+}
+
+fn print_json(value: &Value) -> CliResult {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(value).map_err(|err| err.to_string())?
+    );
     Ok(())
 }
 
@@ -614,7 +754,8 @@ fn preview_text(text: &str, max_chars: usize) -> String {
 fn cmd_outline(inv: &Invocation) -> CliResult {
     let args = inv.args();
     require_args(args, 1, 1, "angstrom outline INPUT")?;
-    let (doc, template) = load_doc(&args[0])?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
+    let (doc, template) = (loaded.doc, loaded.template);
     let roles: Vec<&str> = doc
         .blocks
         .iter()
@@ -656,11 +797,14 @@ fn cmd_outline(inv: &Invocation) -> CliResult {
                 }
             }
         }
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&Value::Array(entries)).map_err(|err| err.to_string())?
-        );
-        return Ok(());
+        return print_json(&json!({
+            "ok": true,
+            "blocks": entries,
+            "warnings": loaded.warnings,
+        }));
+    }
+    for warning in &loaded.warnings {
+        eprintln!("angstrom: warning: {warning}");
     }
     println!("ID\tROLE\tMARKER\tPAGE\tTEXT");
     for block in &doc.blocks {
@@ -707,7 +851,8 @@ fn cmd_outline(inv: &Invocation) -> CliResult {
 fn cmd_table(inv: &Invocation) -> CliResult {
     let args = inv.args();
     require_args(args, 2, 2, "angstrom table INPUT TABLE_ID")?;
-    let (doc, _) = load_doc(&args[0])?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
+    let doc = loaded.doc;
     let table_id = &args[1];
     let block = doc
         .blocks
@@ -718,11 +863,14 @@ fn cmd_table(inv: &Invocation) -> CliResult {
         unreachable!()
     };
     if inv.json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(block).map_err(|err| err.to_string())?
-        );
-        return Ok(());
+        return print_json(&json!({
+            "ok": true,
+            "table": block,
+            "warnings": loaded.warnings,
+        }));
+    }
+    for warning in &loaded.warnings {
+        eprintln!("angstrom: warning: {warning}");
     }
     let rows = table.rows.len();
     let columns = table.rows.iter().map(Vec::len).max().unwrap_or(0);
@@ -764,11 +912,12 @@ fn cmd_table(inv: &Invocation) -> CliResult {
 fn cmd_edit(inv: &Invocation) -> CliResult {
     let args = inv.args();
     require_args(args, 4, 4, "angstrom edit INPUT OUTPUT PARAGRAPH_ID TEXT")?;
-    let (doc, template) = load_doc(&args[0])?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
+    let (doc, template) = (loaded.doc, loaded.template);
+    let mut warnings = loaded.warnings;
     let (next, report) = set_paragraph_text_with_report(&doc, &template, &args[2], &args[3])
         .map_err(|err| err.to_string())?;
     let mut notes = Vec::new();
-    let mut warnings = Vec::new();
     if report.marks_moved > 0 {
         notes.push(format!(
             "moved {} inline mark(s) by {} UTF-16 unit(s) to follow the surviving text",
@@ -776,13 +925,68 @@ fn cmd_edit(inv: &Invocation) -> CliResult {
         ));
     }
     if report.marks_dropped > 0 {
+        if inv.strict {
+            let mut err = CliError::refused(format!(
+                "--strict: edit of '{}' would drop {} inline mark(s); nothing written (use 'angstrom replace' to edit part of the paragraph)",
+                args[2], report.marks_dropped
+            ));
+            err.details = Some(json!({
+                "paragraph": args[2],
+                "marks_dropped": report.marks_dropped,
+            }));
+            return Err(err);
+        }
         warnings.push(format!(
-            "dropped {} inline mark(s) anchored in '{}' because the old text was rewritten; edit a range instead to keep emphasis",
+            "dropped {} inline mark(s) anchored in '{}' because the old text was rewritten; use 'angstrom replace' or the apply 'replace' op to edit part of the paragraph and keep emphasis",
             report.marks_dropped, args[2]
         ));
     }
     let changes = serde_json::to_value(&report).map_err(|err| err.to_string())?;
     finish_doc(inv, &args[1], &next, changes, &notes, &warnings)
+}
+
+fn parse_offset(value: &str, label: &str) -> Result<usize, String> {
+    value
+        .parse::<usize>()
+        .map_err(|_| format!("{label} must be a non-negative UTF-16 offset, got '{value}'"))
+}
+
+fn cmd_replace(inv: &Invocation) -> CliResult {
+    let args = inv.args();
+    require_args(
+        args,
+        6,
+        6,
+        "angstrom replace INPUT OUTPUT PARAGRAPH_ID FROM TO TEXT",
+    )?;
+    let from = parse_offset(&args[3], "from")?;
+    let to = parse_offset(&args[4], "to")?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
+    let point = |offset: usize| MarkPoint {
+        id: args[2].clone(),
+        offset,
+    };
+    let next = replace_range(
+        &loaded.doc,
+        &loaded.template,
+        &point(from),
+        &point(to),
+        &args[5],
+    )
+    .map_err(|err| err.to_string())?;
+    let note = format!(
+        "replaced [{from},{to}) in '{}' with {} UTF-16 unit(s) of text",
+        args[2],
+        args[5].encode_utf16().count()
+    );
+    finish_doc(
+        inv,
+        &args[1],
+        &next,
+        json!({"id": args[2], "from": from, "to": to}),
+        &[note],
+        &loaded.warnings,
+    )
 }
 
 fn cmd_style(inv: &Invocation) -> CliResult {
@@ -793,7 +997,8 @@ fn cmd_style(inv: &Invocation) -> CliResult {
         4,
         "angstrom style INPUT OUTPUT PARAGRAPH_NUMBER ROLE",
     )?;
-    let (doc, template) = load_doc(&args[0])?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
+    let (doc, template) = (loaded.doc, loaded.template);
     let number = parse_index(&args[2], "paragraph number")?;
     let id = doc
         .blocks
@@ -816,7 +1021,7 @@ fn cmd_style(inv: &Invocation) -> CliResult {
         &next,
         json!({"id": id, "role": args[3]}),
         &[],
-        &[],
+        &loaded.warnings,
     )
 }
 
@@ -828,15 +1033,16 @@ fn cmd_style_block(inv: &Invocation) -> CliResult {
         4,
         "angstrom style-block INPUT OUTPUT PARAGRAPH_ID ROLE",
     )?;
-    let (doc, template) = load_doc(&args[0])?;
-    let next = style_block(&doc, &template, &args[2], &args[3]).map_err(|err| err.to_string())?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
+    let next = style_block(&loaded.doc, &loaded.template, &args[2], &args[3])
+        .map_err(|err| err.to_string())?;
     finish_doc(
         inv,
         &args[1],
         &next,
         json!({"id": args[2], "role": args[3]}),
         &[],
-        &[],
+        &loaded.warnings,
     )
 }
 
@@ -848,10 +1054,10 @@ fn cmd_page(inv: &Invocation) -> CliResult {
         5,
         "angstrom page INPUT OUTPUT FIRST_ID LAST_ID [NAME]",
     )?;
-    let (doc, template) = load_doc(&args[0])?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
     let page = args.get(4).map(String::as_str);
-    let next =
-        set_page(&doc, &template, &args[2], &args[3], page).map_err(|err| err.to_string())?;
+    let next = set_page(&loaded.doc, &loaded.template, &args[2], &args[3], page)
+        .map_err(|err| err.to_string())?;
     let note = match page {
         Some(name) => format!("put blocks {}..{} on page '{name}'", args[2], args[3]),
         None => format!(
@@ -865,7 +1071,7 @@ fn cmd_page(inv: &Invocation) -> CliResult {
         &next,
         json!({"first": args[2], "last": args[3], "page": page}),
         &[note],
-        &[],
+        &loaded.warnings,
     )
 }
 
@@ -877,8 +1083,8 @@ fn cmd_insert_paragraph(inv: &Invocation) -> CliResult {
         5,
         "angstrom insert-paragraph INPUT OUTPUT AFTER_ID ROLE TEXT",
     )?;
-    let (doc, template) = load_doc(&args[0])?;
-    let (next, id) = insert_paragraph(&doc, &template, &args[2], &args[3], &args[4])
+    let loaded = load_doc(&args[0])?.checked(inv)?;
+    let (next, id) = insert_paragraph(&loaded.doc, &loaded.template, &args[2], &args[3], &args[4])
         .map_err(|err| err.to_string())?;
     let note = format!("inserted '{}' after '{}'", id, args[2]);
     finish_doc(
@@ -887,7 +1093,7 @@ fn cmd_insert_paragraph(inv: &Invocation) -> CliResult {
         &next,
         json!({"id": id, "after": args[2], "role": args[3]}),
         &[note],
-        &[],
+        &loaded.warnings,
     )
 }
 
@@ -924,9 +1130,10 @@ fn cmd_insert_table(inv: &Invocation) -> CliResult {
         };
         read_table_clipboard(text, html).map_err(|err| err.to_string())?
     };
-    let (doc, template) = load_doc(&args[0])?;
-    let before = block_ids(&doc);
-    let next = insert_table(&doc, &template, &args[2], &grid).map_err(|err| err.to_string())?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
+    let before = block_ids(&loaded.doc);
+    let next = insert_table(&loaded.doc, &loaded.template, &args[2], &grid)
+        .map_err(|err| err.to_string())?;
     let new_id = block_ids(&next)
         .into_iter()
         .find(|id| !before.contains(id))
@@ -938,7 +1145,7 @@ fn cmd_insert_table(inv: &Invocation) -> CliResult {
         &next,
         json!({"table": new_id, "after": args[2]}),
         &[note],
-        &[],
+        &loaded.warnings,
     )
 }
 
@@ -952,9 +1159,16 @@ fn cmd_set_cell(inv: &Invocation) -> CliResult {
     )?;
     let row = parse_index(&args[3], "row")?;
     let column = parse_index(&args[4], "column")?;
-    let (doc, template) = load_doc(&args[0])?;
-    let next = set_cell(&doc, &template, &args[2], row - 1, column - 1, &args[5])
-        .map_err(|err| err.to_string())?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
+    let next = set_cell(
+        &loaded.doc,
+        &loaded.template,
+        &args[2],
+        row - 1,
+        column - 1,
+        &args[5],
+    )
+    .map_err(|err| err.to_string())?;
     let note = format!(
         "set cell (row {row}, column {column}) in table '{}'",
         args[2]
@@ -965,7 +1179,7 @@ fn cmd_set_cell(inv: &Invocation) -> CliResult {
         &next,
         json!({"table": args[2], "row": row, "column": column}),
         &[note],
-        &[],
+        &loaded.warnings,
     )
 }
 
@@ -978,8 +1192,9 @@ fn cmd_grid(inv: &Invocation) -> CliResult {
         "angstrom grid INPUT OUTPUT TABLE_ID OP_JSON (see 'angstrom grid --help')",
     )?;
     let op = parse_grid_op_json(&args[3]).map_err(|err| err.to_string())?;
-    let (doc, template) = load_doc(&args[0])?;
-    let next = apply_grid(&doc, &template, &args[2], &op).map_err(|err| err.to_string())?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
+    let next =
+        apply_grid(&loaded.doc, &loaded.template, &args[2], &op).map_err(|err| err.to_string())?;
     let op_value: Value = serde_json::from_str(&args[3]).unwrap_or(Value::Null);
     let kind = op_value
         .get("type")
@@ -993,7 +1208,7 @@ fn cmd_grid(inv: &Invocation) -> CliResult {
         &next,
         json!({"table": args[2], "op": kind}),
         &[note],
-        &[],
+        &loaded.warnings,
     )
 }
 
@@ -1006,9 +1221,9 @@ fn cmd_template(inv: &Invocation) -> CliResult {
         "angstrom template [--strict] INPUT OUTPUT RULES_FILE",
     )?;
     let new_source = read_text(&args[2])?;
-    let (doc, _) = load_doc(&args[0])?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
     let (next, report) =
-        apply_template_with_report(&doc, &new_source).map_err(|err| err.to_string())?;
+        apply_template_with_report(&loaded.doc, &new_source).map_err(|err| err.to_string())?;
     let notes = migration_notes(&report);
     if inv.strict && report.is_lossy() {
         if !inv.json {
@@ -1024,7 +1239,7 @@ fn cmd_template(inv: &Invocation) -> CliResult {
         return Err(err);
     }
     let changes = serde_json::to_value(&report).map_err(|err| err.to_string())?;
-    finish_doc(inv, &args[1], &next, changes, &notes, &[])
+    finish_doc(inv, &args[1], &next, changes, &notes, &loaded.warnings)
 }
 
 fn report_export(inv: &Invocation, path: &str, bytes: &[u8], warnings: &[String]) -> CliResult {
@@ -1057,20 +1272,24 @@ fn report_export(inv: &Invocation, path: &str, bytes: &[u8], warnings: &[String]
 fn cmd_export_docx(inv: &Invocation) -> CliResult {
     let args = inv.args();
     require_args(args, 2, 2, "angstrom export-docx INPUT OUTPUT.docx")?;
-    let (doc, _) = load_doc(&args[0])?;
-    let export = export_docx(&doc, &fonts::docx_faces()).map_err(|err| err.to_string())?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
+    let export = export_docx(&loaded.doc, &fonts::docx_faces()).map_err(|err| err.to_string())?;
     write_new(&args[1], &export.bytes)?;
-    report_export(inv, &args[1], &export.bytes, &export.warnings)
+    let mut warnings = loaded.warnings;
+    warnings.extend(export.warnings);
+    report_export(inv, &args[1], &export.bytes, &warnings)
 }
 
 fn cmd_export_angst(inv: &Invocation) -> CliResult {
     let args = inv.args();
     require_args(args, 2, 2, "angstrom export-angst INPUT OUTPUT.angst")?;
-    let (doc, _) = load_doc(&args[0])?;
-    let json = doc.to_json().map_err(|err| err.to_string())?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
+    let json = loaded.doc.to_json().map_err(|err| err.to_string())?;
     let export = export_angst(&json, &fonts::docx_faces()).map_err(|err| err.to_string())?;
     write_new(&args[1], &export.bytes)?;
-    report_export(inv, &args[1], &export.bytes, &export.warnings)
+    let mut warnings = loaded.warnings;
+    warnings.extend(export.warnings);
+    report_export(inv, &args[1], &export.bytes, &warnings)
 }
 
 // --- Batch apply -----------------------------------------------------------
@@ -1081,6 +1300,8 @@ struct BatchState {
     warnings: Vec<String>,
     inserted: Vec<Value>,
     migrations: Vec<Value>,
+    aliases: HashMap<String, String>,
+    strict: bool,
 }
 
 fn op_field<'a>(op: &'a Value, name: &str, key: &str) -> Result<&'a Value, CliError> {
@@ -1103,9 +1324,73 @@ fn op_usize(op: &Value, name: &str, key: &str) -> Result<usize, CliError> {
         .ok_or_else(|| CliError::from(format!("{name}: '{key}' must be a positive integer")))
 }
 
+fn op_offset(op: &Value, name: &str, key: &str) -> Result<usize, CliError> {
+    let value = op_field(op, name, key)?;
+    value
+        .as_u64()
+        .map(|number| number as usize)
+        .ok_or_else(|| CliError::from(format!("{name}: '{key}' must be a non-negative integer")))
+}
+
+/// Resolve `"$alias"` references against IDs created earlier in the batch.
+fn resolve_ref(
+    raw: &str,
+    aliases: &HashMap<String, String>,
+    name: &str,
+) -> Result<String, CliError> {
+    match raw.strip_prefix('$') {
+        Some(alias) => aliases.get(alias).cloned().ok_or_else(|| {
+            CliError::from(format!(
+                "{name}: unknown alias '${alias}' (define it with \"as\" on an earlier insert-paragraph or insert-table)"
+            ))
+        }),
+        None => Ok(raw.to_string()),
+    }
+}
+
+fn op_ref(
+    op: &Value,
+    name: &str,
+    key: &str,
+    aliases: &HashMap<String, String>,
+) -> Result<String, CliError> {
+    let raw = op_str(op, name, key)?;
+    resolve_ref(raw, aliases, name)
+}
+
+fn op_alias(op: &Value, name: &str) -> Result<Option<String>, CliError> {
+    match op.get("as") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(alias)) if !alias.is_empty() && !alias.starts_with('$') => {
+            Ok(Some(alias.clone()))
+        }
+        Some(_) => Err(CliError::from(format!(
+            "{name}: 'as' must be a non-empty name without a leading '$'"
+        ))),
+    }
+}
+
+fn register_alias(
+    state: &mut BatchState,
+    op: &Value,
+    name: &str,
+    id: &str,
+) -> Result<(), CliError> {
+    let Some(alias) = op_alias(op, name)? else {
+        return Ok(());
+    };
+    if state.aliases.contains_key(&alias) {
+        return Err(CliError::from(format!(
+            "{name}: alias '{alias}' is already defined"
+        )));
+    }
+    state.aliases.insert(alias, id.to_string());
+    Ok(())
+}
+
 fn op_target(op: &Value, op_name: &str) -> String {
     let key = match op_name {
-        "edit" | "style" => "id",
+        "edit" | "replace" | "style" => "id",
         "insert-paragraph" | "insert-table" => "after",
         "page" => "first",
         "set-cell" | "grid" => "table",
@@ -1134,13 +1419,18 @@ fn op_content(op: &Value, name: &str) -> Result<String, CliError> {
 }
 
 fn apply_one(state: &mut BatchState, op: &Value, name: &str) -> Result<(), CliError> {
+    if op.get("as").is_some() && !matches!(name, "insert-paragraph" | "insert-table") {
+        return Err(CliError::from(format!(
+            "{name}: 'as' is only supported by insert-paragraph and insert-table"
+        )));
+    }
     let doc = state.doc.clone();
     let template = Template::parse(&doc.template).map_err(|err| err.to_string())?;
     match name {
         "edit" => {
-            let id = op_str(op, name, "id")?;
+            let id = op_ref(op, name, "id", &state.aliases)?;
             let text = op_str(op, name, "text")?;
-            let (next, report) = set_paragraph_text_with_report(&doc, &template, id, text)
+            let (next, report) = set_paragraph_text_with_report(&doc, &template, &id, text)
                 .map_err(|err| err.to_string())?;
             if report.marks_moved > 0 {
                 state.notes.push(format!(
@@ -1149,31 +1439,59 @@ fn apply_one(state: &mut BatchState, op: &Value, name: &str) -> Result<(), CliEr
                 ));
             }
             if report.marks_dropped > 0 {
+                if state.strict {
+                    let mut err = CliError::refused(format!(
+                        "--strict: edit of '{id}' would drop {} inline mark(s); nothing written (use the 'replace' op to edit part of the paragraph)",
+                        report.marks_dropped
+                    ));
+                    err.details = Some(json!({
+                        "paragraph": id,
+                        "marks_dropped": report.marks_dropped,
+                    }));
+                    return Err(err);
+                }
                 state.warnings.push(format!(
-                    "dropped {} inline mark(s) anchored in '{}' because the old text was rewritten",
-                    report.marks_dropped, id
+                    "dropped {} inline mark(s) anchored in '{id}' because the old text was rewritten",
+                    report.marks_dropped
                 ));
             }
             state.doc = next;
         }
+        "replace" => {
+            let id = op_ref(op, name, "id", &state.aliases)?;
+            let from = op_offset(op, name, "from")?;
+            let to = op_offset(op, name, "to")?;
+            let text = op_str(op, name, "text")?;
+            let point = |offset: usize| MarkPoint {
+                id: id.clone(),
+                offset,
+            };
+            state.doc = replace_range(&doc, &template, &point(from), &point(to), text)
+                .map_err(|err| err.to_string())?;
+            state.notes.push(format!(
+                "replaced [{from},{to}) in '{id}' with {} UTF-16 unit(s) of text",
+                text.encode_utf16().count()
+            ));
+        }
         "style" => {
-            let id = op_str(op, name, "id")?;
+            let id = op_ref(op, name, "id", &state.aliases)?;
             let role = op_str(op, name, "role")?;
-            state.doc = style_block(&doc, &template, id, role).map_err(|err| err.to_string())?;
+            state.doc = style_block(&doc, &template, &id, role).map_err(|err| err.to_string())?;
         }
         "insert-paragraph" => {
-            let after = op_str(op, name, "after")?;
+            let after = op_ref(op, name, "after", &state.aliases)?;
             let role = op_str(op, name, "role")?;
             let text = op_str(op, name, "text")?;
-            let (next, id) = insert_paragraph(&doc, &template, after, role, text)
+            let (next, id) = insert_paragraph(&doc, &template, &after, role, text)
                 .map_err(|err| err.to_string())?;
             state.notes.push(format!("inserted '{id}' after '{after}'"));
+            register_alias(state, op, name, &id)?;
             state.inserted.push(json!({"op": name, "id": id}));
             state.doc = next;
         }
         "page" => {
-            let first = op_str(op, name, "first")?;
-            let last = op_str(op, name, "last")?;
+            let first = op_ref(op, name, "first", &state.aliases)?;
+            let last = op_ref(op, name, "last", &state.aliases)?;
             let page = match op.get("name") {
                 None | Some(Value::Null) => None,
                 Some(value) => Some(value.as_str().ok_or_else(|| {
@@ -1181,10 +1499,10 @@ fn apply_one(state: &mut BatchState, op: &Value, name: &str) -> Result<(), CliEr
                 })?),
             };
             state.doc =
-                set_page(&doc, &template, first, last, page).map_err(|err| err.to_string())?;
+                set_page(&doc, &template, &first, &last, page).map_err(|err| err.to_string())?;
         }
         "insert-table" => {
-            let after = op_str(op, name, "after")?;
+            let after = op_ref(op, name, "after", &state.aliases)?;
             let source = op_content(op, name)?;
             let format =
                 match op.get("format") {
@@ -1211,7 +1529,7 @@ fn apply_one(state: &mut BatchState, op: &Value, name: &str) -> Result<(), CliEr
             let grid = read_table_clipboard(text, html).map_err(|err| err.to_string())?;
             let before = block_ids(&doc);
             let next =
-                insert_table(&doc, &template, after, &grid).map_err(|err| err.to_string())?;
+                insert_table(&doc, &template, &after, &grid).map_err(|err| err.to_string())?;
             let new_id = block_ids(&next)
                 .into_iter()
                 .find(|id| !before.contains(id))
@@ -1219,34 +1537,47 @@ fn apply_one(state: &mut BatchState, op: &Value, name: &str) -> Result<(), CliEr
             state
                 .notes
                 .push(format!("inserted table '{new_id}' after '{after}'"));
+            register_alias(state, op, name, &new_id)?;
             state.inserted.push(json!({"op": name, "id": new_id}));
             state.doc = next;
         }
         "set-cell" => {
-            let table = op_str(op, name, "table")?;
+            let table = op_ref(op, name, "table", &state.aliases)?;
             let row = op_usize(op, name, "row")?;
             let column = op_usize(op, name, "column")?;
             let text = op_str(op, name, "text")?;
-            state.doc = set_cell(&doc, &template, table, row - 1, column - 1, text)
+            state.doc = set_cell(&doc, &template, &table, row - 1, column - 1, text)
                 .map_err(|err| err.to_string())?;
         }
         "grid" => {
-            let table = op_str(op, name, "table")?;
+            let table = op_ref(op, name, "table", &state.aliases)?;
             let grid_op = op_field(op, name, "grid")?;
             let parsed = parse_grid_op_json(&grid_op.to_string()).map_err(|err| err.to_string())?;
             state.doc =
-                apply_grid(&doc, &template, table, &parsed).map_err(|err| err.to_string())?;
+                apply_grid(&doc, &template, &table, &parsed).map_err(|err| err.to_string())?;
         }
         "template" => {
             let source = op_content(op, name)?;
-            let strict = op.get("strict").and_then(Value::as_bool).unwrap_or(false);
+            let op_strict = match op.get("strict") {
+                None => None,
+                Some(Value::Bool(value)) => Some(*value),
+                Some(_) => {
+                    return Err(CliError::from(format!(
+                        "{name}: 'strict' must be true or false"
+                    )))
+                }
+            };
+            // The command-level --strict flag applies to every template op.
+            let strict = state.strict || op_strict.unwrap_or(false);
             let (next, report) =
                 apply_template_with_report(&doc, &source).map_err(|err| err.to_string())?;
             if strict && report.is_lossy() {
-                return Err(CliError::from(format!(
+                let mut err = CliError::refused(format!(
                     "--strict: template migration would lose assignments ({}); nothing written",
                     strict_summary(&report)
-                )));
+                ));
+                err.details = Some(serde_json::to_value(&report).map_err(|err| err.to_string())?);
+                return Err(err);
             }
             state.notes.extend(migration_notes(&report));
             state
@@ -1280,13 +1611,15 @@ fn cmd_apply(inv: &Invocation) -> CliResult {
             "apply: operations file must be a JSON array",
         ));
     };
-    let (doc, _) = load_doc(&args[0])?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
     let mut state = BatchState {
-        doc,
+        doc: loaded.doc,
         notes: Vec::new(),
-        warnings: Vec::new(),
+        warnings: loaded.warnings,
         inserted: Vec::new(),
         migrations: Vec::new(),
+        aliases: HashMap::new(),
+        strict: inv.strict,
     };
     let total = ops.len();
     for (index, op) in ops.iter().enumerate() {
@@ -1297,19 +1630,28 @@ fn cmd_apply(inv: &Invocation) -> CliResult {
                 CliError::from(format!("operation {} of {total}: missing 'op'", index + 1))
             })?
             .to_string();
-        let label = format!(
-            "operation {} of {total} ({op_name}{})",
-            index + 1,
-            op_target(op, &op_name)
-        );
+        let target = op_target(op, &op_name);
+        let label = format!("operation {} of {total} ({op_name}{target})", index + 1);
         if let Err(err) = apply_one(&mut state, op, &op_name) {
-            return Err(CliError::from(format!("{label}: {}", err.message)));
+            let code = err.code;
+            let mut details = serde_json::Map::new();
+            details.insert("operation".to_string(), json!(index + 1));
+            details.insert("of".to_string(), json!(total));
+            details.insert("op".to_string(), json!(op_name));
+            details.insert("target".to_string(), json!(target.trim()));
+            if let Some(inner) = err.details {
+                details.insert("details".to_string(), inner);
+            }
+            let mut wrapped = CliError::new(format!("{label}: {}", err.message), code);
+            wrapped.details = Some(Value::Object(details));
+            return Err(wrapped);
         }
     }
     let changes = json!({
         "operations": total,
         "inserted": state.inserted,
         "migrations": state.migrations,
+        "aliases": state.aliases,
     });
     finish_doc(
         inv,
@@ -1452,6 +1794,18 @@ fn cmd_bench(inv: &Invocation) -> CliResult {
     }
     let average = total / iterations as f64;
     let verdict = if average < 1.0 { "PASS" } else { "MISS" };
+    if inv.json {
+        return print_json(&json!({
+            "ok": true,
+            "paragraphs": count,
+            "runs": iterations,
+            "avg_ms": average,
+            "min_ms": best,
+            "target_ms": 1.0,
+            "pass": average < 1.0,
+            "warnings": [],
+        }));
+    }
     println!("angstrom bench: {count} paragraphs, {iterations} runs");
     println!(
         "  edit + marker recount + reflow: avg {average:.3} ms, min {best:.3} ms (target < 1.000 ms) {verdict}"
