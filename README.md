@@ -168,6 +168,14 @@ Built for both people and agents: stdout carries the result, stderr carries diag
 - **Dual-format `.angst` has one source of truth.** The embedded `angst/document.json` is authoritative; Angstrom never reads `word/document.xml`. Every command that consumes a package warns when the Word view disagrees with the embedded document, and `--strict` refuses to continue.
 - **`outline`, `table`, `insert-paragraph`, and `apply`** cover inspection and editing without hand-writing JSON; `apply` runs a JSON array of operations atomically (on failure it reports the operation index and target and writes nothing), supports `"as"`/`"$alias"` references so sections can be built in reading order, and enforces the command-level `--strict` on every operation.
 
+Render pages for visual review (needs Chromium and Poppler's `pdftoppm`; no Node or Playwright):
+
+```bash
+scripts/page-images.sh report.angst out/                 # browser print view -> out/page-1.png, page-2.png, ...
+scripts/page-images.sh --pages 2-4 --dpi 150 report.angst out/
+scripts/page-images.sh --docx report.angst out/          # Word export via LibreOffice instead (needs soffice)
+```
+
 Example headless workflow (output files are never overwritten):
 
 ```bash
