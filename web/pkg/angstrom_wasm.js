@@ -4,22 +4,22 @@
  * Binary export plus separately readable layout warnings. Fonts are supplied
  * by the editor on demand, keeping them out of the startup WASM payload.
  */
-export class WordDownload {
+export class FileDownload {
     static __wrap(ptr) {
-        const obj = Object.create(WordDownload.prototype);
+        const obj = Object.create(FileDownload.prototype);
         obj.__wbg_ptr = ptr;
-        WordDownloadFinalization.register(obj, obj.__wbg_ptr, obj);
+        FileDownloadFinalization.register(obj, obj.__wbg_ptr, obj);
         return obj;
     }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
-        WordDownloadFinalization.unregister(this);
+        FileDownloadFinalization.unregister(this);
         return ptr;
     }
     free() {
         const ptr = this.__destroy_into_raw();
-        wasm.__wbg_worddownload_free(ptr, 0);
+        wasm.__wbg_filedownload_free(ptr, 0);
     }
     /**
      * @returns {Uint8Array}
@@ -31,10 +31,10 @@ export class WordDownload {
                 ptr = this.__destroy_into_raw();
                 retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
             } catch (e) {
-                if (ptr) wasm.__wbg_worddownload_free(ptr, 1);
+                if (ptr) wasm.__wbg_filedownload_free(ptr, 1);
                 throw e;
             }
-            wasm.worddownload_into_bytes(retptr, ptr);
+            wasm.filedownload_into_bytes(retptr, ptr);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
             var v1 = getArrayU8FromWasm0(r0, r1).slice();
@@ -52,7 +52,7 @@ export class WordDownload {
         let deferred1_1;
         try {
             const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-            wasm.worddownload_warnings_json(retptr, this.__wbg_ptr);
+            wasm.filedownload_warnings_json(retptr, this.__wbg_ptr);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
             deferred1_0 = r0;
@@ -64,7 +64,7 @@ export class WordDownload {
         }
     }
 }
-if (Symbol.dispose) WordDownload.prototype[Symbol.dispose] = WordDownload.prototype.free;
+if (Symbol.dispose) FileDownload.prototype[Symbol.dispose] = FileDownload.prototype.free;
 
 /**
  * @param {string} doc_json
@@ -191,6 +191,8 @@ export function engine_version() {
 }
 
 /**
+ * Export as a dual-format `.angst` file: a Word document with the native
+ * JSON stored inside, so Word opens it and Angstrom reopens it losslessly.
  * @param {string} doc_json
  * @param {Uint8Array | number[]} serif
  * @param {Uint8Array | number[]} serif_italic
@@ -198,7 +200,60 @@ export function engine_version() {
  * @param {Uint8Array | number[]} serif_semibold_italic
  * @param {Uint8Array | number[]} sans
  * @param {Uint8Array | number[]} sans_semibold
- * @returns {WordDownload}
+ * @returns {FileDownload}
+ */
+export function export_angst(doc_json, serif, serif_italic, serif_semibold, serif_semibold_italic, sans, sans_semibold) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6;
+        try {
+            ptr0 = passStringToWasm0(doc_json, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArray8ToWasm0(serif, wasm.__wbindgen_export);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passArray8ToWasm0(serif_italic, wasm.__wbindgen_export);
+            len2 = WASM_VECTOR_LEN;
+            ptr3 = passArray8ToWasm0(serif_semibold, wasm.__wbindgen_export);
+            len3 = WASM_VECTOR_LEN;
+            ptr4 = passArray8ToWasm0(serif_semibold_italic, wasm.__wbindgen_export);
+            len4 = WASM_VECTOR_LEN;
+            ptr5 = passArray8ToWasm0(sans, wasm.__wbindgen_export);
+            len5 = WASM_VECTOR_LEN;
+            ptr6 = passArray8ToWasm0(sans_semibold, wasm.__wbindgen_export);
+            len6 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr6) { wasm.__wbindgen_export3(ptr6, len6 * 1, 1); }
+            if (ptr5) { wasm.__wbindgen_export3(ptr5, len5 * 1, 1); }
+            if (ptr4) { wasm.__wbindgen_export3(ptr4, len4 * 1, 1); }
+            if (ptr3) { wasm.__wbindgen_export3(ptr3, len3 * 1, 1); }
+            if (ptr2) { wasm.__wbindgen_export3(ptr2, len2 * 1, 1); }
+            if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.export_angst(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        if (r2) {
+            throw takeFromExternrefTable0(r1);
+        }
+        return FileDownload.__wrap(r0);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
+ * Export as an editable Word document (`.docx`).
+ * @param {string} doc_json
+ * @param {Uint8Array | number[]} serif
+ * @param {Uint8Array | number[]} serif_italic
+ * @param {Uint8Array | number[]} serif_semibold
+ * @param {Uint8Array | number[]} serif_semibold_italic
+ * @param {Uint8Array | number[]} sans
+ * @param {Uint8Array | number[]} sans_semibold
+ * @returns {FileDownload}
  */
 export function export_docx(doc_json, serif, serif_italic, serif_semibold, serif_semibold_italic, sans, sans_semibold) {
     try {
@@ -236,7 +291,7 @@ export function export_docx(doc_json, serif, serif_italic, serif_semibold, serif
         if (r2) {
             throw takeFromExternrefTable0(r1);
         }
-        return WordDownload.__wrap(r0);
+        return FileDownload.__wrap(r0);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
     }
@@ -412,6 +467,39 @@ export function parse_template(source) {
         const ptr0 = passStringToWasm0(source, wasm.__wbindgen_export, wasm.__wbindgen_export2);
         const len0 = WASM_VECTOR_LEN;
         wasm.parse_template(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * The native JSON of a `.angst` file's bytes: dual-format package or plain
+ * JSON. Throws when the bytes are neither.
+ * @param {Uint8Array | number[]} bytes
+ * @returns {string}
+ */
+export function read_angst(bytes) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.read_angst(retptr, ptr0, len0);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -1235,9 +1323,9 @@ function __wbg_get_imports() {
     };
 }
 
-const WordDownloadFinalization = (typeof FinalizationRegistry === 'undefined')
+const FileDownloadFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
-    : new FinalizationRegistry(ptr => wasm.__wbg_worddownload_free(ptr, 1));
+    : new FinalizationRegistry(ptr => wasm.__wbg_filedownload_free(ptr, 1));
 
 function getArrayU8FromWasm0(ptr, len) {
     ptr = ptr >>> 0;

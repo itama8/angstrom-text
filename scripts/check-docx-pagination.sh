@@ -23,8 +23,8 @@ if [[ ${#docs[@]} -eq 0 ]]; then docs=(report proposal airy trim long); fi
 port="${ANGSTROM_TEST_PORT:-31042}"
 for name in "${docs[@]}"; do
   dir="$OUT/$name"
-  cp "$dir/report.omakase" "$dir/served.omakase"
-  "$BIN" serve --host 127.0.0.1 --port "$port" --no-open --file "$dir/served.omakase" >"$dir/serve.log" 2>&1 &
+  cp "$dir/report.angst" "$dir/served.angst"
+  "$BIN" serve --host 127.0.0.1 --port "$port" --no-open --file "$dir/served.angst" >"$dir/serve.log" 2>&1 &
   server=$!
   url="http://127.0.0.1:$port"
   for ((attempt=0; attempt<50; attempt++)); do
@@ -32,11 +32,11 @@ for name in "${docs[@]}"; do
     if curl -fsS "$url/api/doc" >"$dir/initial.json" 2>/dev/null; then break; fi
     sleep 0.1
   done
-  cmp "$dir/report.omakase" "$dir/initial.json" || {
+  cmp "$dir/report.angst" "$dir/initial.json" || {
     # The server may normalize the source JSON on load.
-    python3 -c 'import json,sys; a,b=[json.load(open(f)) for f in sys.argv[1:]]; assert a == b' "$dir/report.omakase" "$dir/initial.json"
+    python3 -c 'import json,sys; a,b=[json.load(open(f)) for f in sys.argv[1:]]; assert a == b' "$dir/report.angst" "$dir/initial.json"
   }
-  "$BIN" export-docx "$dir/report.omakase" "$dir/export.docx"
+  "$BIN" export-docx "$dir/report.angst" "$dir/export.docx"
   if [[ "${ANGSTROM_DOCX_CLICK:-0}" == 1 && "$name" == report ]]; then
     node scripts/docx/capture.cjs "$url" "$dir" click
     cmp "$dir/browser.docx" "$dir/export.docx"
@@ -47,7 +47,7 @@ for name in "${docs[@]}"; do
     "$SOFFICE" "-env:UserInstallation=file://$OUT/lo-profile" --headless --convert-to pdf --outdir "$dir" "$dir/export.docx"
   fi
   kill "$server"; wait "$server" || true; server=''
-  "$BIN" numbers "$dir/report.omakase" >"$dir/numbers.tsv"
+  "$BIN" numbers "$dir/report.angst" >"$dir/numbers.tsv"
   port=$((port + 1))
 done
 python3 scripts/docx/compare.py "$OUT" "${docs[@]}"

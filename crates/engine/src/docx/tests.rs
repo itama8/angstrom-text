@@ -435,10 +435,12 @@ fn zip_helper_round_trips_parts() {
         ZipPart {
             name: "[Content_Types].xml".to_string(),
             data: b"abc".to_vec(),
+            stored: false,
         },
         ZipPart {
             name: "word/document.xml".to_string(),
             data: b"defdefdefdefdefdef".to_vec(),
+            stored: false,
         },
     ]);
     let parts = unzip(&archive);

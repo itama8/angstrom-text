@@ -1,4 +1,4 @@
-//! `.omakase` v2 document model and validation.
+//! `.angst` v2 document model and validation.
 //!
 //! A document stores words only: paragraph text, table structure, cell values,
 //! and inline marks. Page breaks, marker numbers, and geometry are always
@@ -156,7 +156,7 @@ pub struct MarkPoint {
     pub offset: usize,
 }
 
-/// Validate every `.omakase` v2 invariant for `doc` against `template`.
+/// Validate every `.angst` v2 invariant for `doc` against `template`.
 pub fn validate(doc: &Document, template: &impl TemplateContext) -> Result<(), EngineError> {
     let mut validator = Validator::new(template);
     validator.validate_document(doc)

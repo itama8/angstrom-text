@@ -1,7 +1,7 @@
 //! Zero-DOM clipboard table parsing and serialization.
 //!
 //! Spreadsheet HTML is tokenized without a browser or DOM, expanded into the
-//! same rectangular grid as `.omakase` tables (merged cells own their top-left
+//! same rectangular grid as `.angst` tables (merged cells own their top-left
 //! slot, covered slots are `None`), and stripped of source styling. Plain
 //! tab-separated text is the fallback. Clipboard content is never executed.
 

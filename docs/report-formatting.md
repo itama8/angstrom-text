@@ -195,4 +195,4 @@ Use before recording a demo or tagging a new starter template:
 - ISO 2145, *Documentation — Numbering of divisions and subdivisions in written documents*.
 - Simon Fear, LaTeX `booktabs` package documentation.
 - W3C WCAG 2.2 (SC 1.4.3 contrast) and CSS Paged Media L3 / CSS Fonts L4 (`font-variant-numeric`).
-- Project references: `README.md`, `RULES.md`, `docs/storage.md`, and the `omakase-v3` design/typesetting specification.
+- Project references: `README.md`, `RULES.md`, `docs/format.md`, `docs/storage.md`, and the private `omakase-v3` design/typesetting specification (a prior behavioral reference, not included in this repository).

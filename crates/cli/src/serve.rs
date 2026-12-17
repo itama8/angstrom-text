@@ -248,12 +248,32 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> std::io::Res
             };
             let etag = file_tag(previous.as_deref());
             let headers = format!("X-Angstrom-File: 1\r\nETag: {etag}\r\n");
+            // A dual-format .angst file (a Word package with the native JSON
+            // inside) is served as its native JSON; saves keep the file dual.
+            let dual = previous
+                .as_deref()
+                .is_some_and(|bytes| bytes.starts_with(&[0x50, 0x4B, 0x03, 0x04]));
             if method == "GET" {
+                let served = match previous.as_deref() {
+                    Some(bytes) => match angstrom_engine::read_angst(bytes) {
+                        Ok(native) => native.into_bytes(),
+                        Err(err) => {
+                            let message = serde_json::json!({"error":err.to_string()}).to_string();
+                            return write_response(
+                                &mut stream,
+                                500,
+                                "application/json",
+                                message.as_bytes(),
+                            );
+                        }
+                    },
+                    None => Vec::new(),
+                };
                 return write_response_headers(
                     &mut stream,
                     if previous.is_some() { 200 } else { 204 },
                     "application/json",
-                    previous.as_deref().unwrap_or_default(),
+                    &served,
                     &headers,
                 );
             }
@@ -276,7 +296,23 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> std::io::Res
                 let message = serde_json::json!({"error":message}).to_string();
                 return write_response(&mut stream, 400, "application/json", message.as_bytes());
             }
-            if let Err(err) = crate::workspace::atomic_write(file, &body) {
+            let stored = if dual {
+                match angstrom_engine::export_angst(&text, &crate::fonts::docx_faces()) {
+                    Ok(export) => export.bytes,
+                    Err(err) => {
+                        let message = serde_json::json!({"error":err.to_string()}).to_string();
+                        return write_response(
+                            &mut stream,
+                            500,
+                            "application/json",
+                            message.as_bytes(),
+                        );
+                    }
+                }
+            } else {
+                body.clone()
+            };
+            if let Err(err) = crate::workspace::atomic_write(file, &stored) {
                 let message = serde_json::json!({"error":err.to_string()}).to_string();
                 return write_response(&mut stream, 500, "application/json", message.as_bytes());
             }
@@ -285,7 +321,7 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> std::io::Res
                 200,
                 "application/json",
                 br#"{"ok":true}"#,
-                &format!("ETag: {}\r\n", file_tag(Some(&body))),
+                &format!("ETag: {}\r\n", file_tag(Some(&stored))),
             )
         }
         ("GET", _) => {

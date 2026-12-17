@@ -6,16 +6,20 @@
 
 use super::deflate::{crc32, deflate};
 
-/// One part of the archive: its zip path and its bytes.
+/// One part of the archive: its zip path and its bytes. `stored` parts are
+/// written uncompressed (method 0) so a reader without an inflater can take
+/// them straight out of the package.
 pub(crate) struct ZipPart {
     pub name: String,
     pub data: Vec<u8>,
+    pub stored: bool,
 }
 
 const LOCAL_SIGNATURE: u32 = 0x0403_4B50;
 const CENTRAL_SIGNATURE: u32 = 0x0201_4B50;
 const END_SIGNATURE: u32 = 0x0605_4B50;
 const VERSION: u16 = 20; // 2.0 — needed to extract deflated entries
+const METHOD_STORED: u16 = 0;
 const METHOD_DEFLATE: u16 = 8;
 /// 1980-01-01 in MS-DOS form (local time, no source clock available).
 const DOS_DATE: u16 = (1 << 5) | 1;
@@ -26,6 +30,7 @@ pub(crate) fn zip(parts: &[ZipPart]) -> Vec<u8> {
     struct Entry {
         name: String,
         crc: u32,
+        method: u16,
         compressed: Vec<u8>,
         size: usize,
         offset: usize,
@@ -36,12 +41,16 @@ pub(crate) fn zip(parts: &[ZipPart]) -> Vec<u8> {
 
     for part in parts {
         let offset = out.len();
-        let compressed = deflate(&part.data);
+        let (method, compressed) = if part.stored {
+            (METHOD_STORED, part.data.clone())
+        } else {
+            (METHOD_DEFLATE, deflate(&part.data))
+        };
         let crc = crc32(&part.data);
         out.extend_from_slice(&LOCAL_SIGNATURE.to_le_bytes());
         out.extend_from_slice(&VERSION.to_le_bytes());
         out.extend_from_slice(&0u16.to_le_bytes()); // flags
-        out.extend_from_slice(&METHOD_DEFLATE.to_le_bytes());
+        out.extend_from_slice(&method.to_le_bytes());
         out.extend_from_slice(&DOS_TIME.to_le_bytes());
         out.extend_from_slice(&DOS_DATE.to_le_bytes());
         out.extend_from_slice(&crc.to_le_bytes());
@@ -54,6 +63,7 @@ pub(crate) fn zip(parts: &[ZipPart]) -> Vec<u8> {
         entries.push(Entry {
             name: part.name.clone(),
             crc,
+            method,
             size: part.data.len(),
             compressed,
             offset,
@@ -66,7 +76,7 @@ pub(crate) fn zip(parts: &[ZipPart]) -> Vec<u8> {
         out.extend_from_slice(&VERSION.to_le_bytes()); // made by
         out.extend_from_slice(&VERSION.to_le_bytes()); // needed to extract
         out.extend_from_slice(&0u16.to_le_bytes()); // flags
-        out.extend_from_slice(&METHOD_DEFLATE.to_le_bytes());
+        out.extend_from_slice(&entry.method.to_le_bytes());
         out.extend_from_slice(&DOS_TIME.to_le_bytes());
         out.extend_from_slice(&DOS_DATE.to_le_bytes());
         out.extend_from_slice(&entry.crc.to_le_bytes());
@@ -107,14 +117,22 @@ mod tests {
             ZipPart {
                 name: "[Content_Types].xml".to_string(),
                 data: b"<?xml version=\"1.0\"?><Types/>".to_vec(),
+                stored: false,
             },
             ZipPart {
                 name: "word/document.xml".to_string(),
                 data: "<doc>hello hello hello hello".repeat(200).into_bytes(),
+                stored: false,
             },
             ZipPart {
                 name: "word/fonts/font1.odttf".to_string(),
                 data: vec![0xAB; 5000],
+                stored: false,
+            },
+            ZipPart {
+                name: "angst/document.json".to_string(),
+                data: b"{\"version\":2}".to_vec(),
+                stored: true,
             },
         ];
         let archive = zip(&parts);
@@ -144,8 +162,13 @@ mod tests {
                 String::from_utf8(archive[offset + 30..offset + 30 + name_len].to_vec()).unwrap();
             let data_start = offset + 30 + name_len;
             let data = &archive[data_start..data_start + compressed_size];
-            assert_eq!(method, METHOD_DEFLATE);
-            let restored = inflate_fixed(data);
+            let restored = match method {
+                METHOD_STORED => data.to_vec(),
+                _ => {
+                    assert_eq!(method, METHOD_DEFLATE);
+                    inflate_fixed(data)
+                }
+            };
             assert_eq!(restored.len(), size);
             assert_eq!(crc32(&restored), crc);
             seen.push(name);

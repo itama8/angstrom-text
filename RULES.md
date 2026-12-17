@@ -18,8 +18,8 @@ Last reviewed: 2026-12-17.
 - **Build window:** Dec 14–20, 2026 (online).
 - **Hard deadline:** Monday, Dec 21, 2026 at 07:59 UTC. Judging begins Dec 21 at 18:30 UTC.
 - **Track:** **Indie** (chosen).
-- **Coding agent & model option:** **Claude Code** on **Fireworks Nexus**, model option **Nexus Auto** (`auto`). We continue building on `auto` only.
-- **Nexus connection check:** `nexus claude status` must show `Connection: on`, `Provider: Fireworks`, `Model: auto`.
+- **Coding agent & model option:** **Claude Code** and **Codex**, both connected to **Fireworks Nexus**, model option **Nexus Auto** (`auto`). We continue building on `auto` only.
+- **Nexus connection check:** `nexus claude status` and `nexus codex status` must show `Connection: on`, `Provider: Fireworks`, `Model: auto`.
 - **Submission portal:** HackerSquad. Saving a draft is **not** submitting — the entry must show as **Submitted**. Judges review the latest saved version.
 - **Account consistency:** Use the exact same email for event registration, Fireworks Nexus, and HackerSquad. Every teammate registers individually.
 
@@ -74,18 +74,18 @@ Nexus usage is verified separately for prize eligibility. Token count, spend, an
 
 ### Completed
 - [x] Public GitHub repo created during the build window (`github.com/itama8/angstrom-text`).
-- [x] Nexus Auto connected via Claude Code (`nexus claude status`, Dec 16).
-- [x] Indie track chosen; coding agent and Nexus Auto model option recorded in `README.md`.
+- [x] Nexus Auto connected via Claude Code and Codex (`nexus claude status`, `nexus codex status`, Dec 16–17).
+- [x] Indie track chosen; coding agents (Claude Code, Codex) and Nexus Auto model option recorded in `README.md`.
 - [x] Prior work, AI assistance, and third-party assets disclosed in `README.md`.
 - [x] SIL OFL 1.1 font license texts included in `web/fonts/`.
 - [x] DOCX export shares one pure engine operation across CLI and WASM; ZIP parts, markers, sections, and folios are derived at export time.
 - [x] Single-writer LAN workspace (`--workspace`) and storage model documented in `docs/storage.md` without CRDT/auth/cloud scope creep.
-- [x] Target performance and size numbers replaced with real dated measurements in `README.md` (Dec 17; note: WASM gzipped ~217.0 KiB and initial web payload ~263.6 KiB are currently over their < 200 KiB / < 250 KiB targets — measured, not yet met).
+- [x] Target performance and size numbers replaced with real dated measurements in `README.md` (Dec 17 at commit `2f5d348`; note: WASM gzipped ~217.2 KiB and initial web payload ~280.5 KiB are currently over their < 200 KiB / < 250 KiB targets — measured, not yet met).
+- [x] Fresh-clone smoke test run on Dec 17 (`cargo test --workspace`, `cargo build --release`, `angstrom bench 1000`, `angstrom serve --workspace`): all passed.
 - [x] No private/client files, credentials, or unrelated data in the repo.
 
 ### Remaining before submission (Dec 21, 2026 at 07:59 UTC)
 - [ ] Confirm identical email across event registration, Fireworks Nexus, and HackerSquad.
 - [ ] Save redacted Fireworks Nexus **Analytics** and **Savings** dashboard screenshots plus a short note linking that usage to `angstrom-text`.
-- [ ] Run a fresh-clone smoke test following `README.md` (`cargo test --workspace`, `cargo build --release`, `angstrom serve --workspace ./demo`).
 - [ ] Record the demo video (human speaker, no AI voiceover, all four required sections including the *"My favorite feature about Fireworks Nexus is…"* line).
 - [ ] Submit on HackerSquad with builder, track, coding agent, and Nexus model option metadata; verify status shows **Submitted** (not Draft) before `2026-12-21 07:59 UTC`.

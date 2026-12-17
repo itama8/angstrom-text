@@ -104,7 +104,7 @@ impl fmt::Display for ValidationError {
 /// Errors produced by engine operations (parsing, validation, edits).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineError {
-    /// The document violated a `.omakase` v2 validation invariant.
+    /// The document violated a `.angst` v2 validation invariant.
     Validation(ValidationError),
     /// Template source could not be parsed or compiled.
     Template { message: String, span: Span },
@@ -121,6 +121,8 @@ pub enum EngineError {
     Clipboard { message: String },
     /// A table grid operation could not be applied.
     Table { message: String },
+    /// A file's bytes could not be read as an Angstrom document.
+    Format { message: String },
 }
 
 impl EngineError {
@@ -177,6 +179,7 @@ impl fmt::Display for EngineError {
             } => write!(f, "JSON error at {line}:{column}: {message}"),
             Self::Clipboard { message } => write!(f, "clipboard error: {message}"),
             Self::Table { message } => write!(f, "table error: {message}"),
+            Self::Format { message } => write!(f, "{message}"),
         }
     }
 }

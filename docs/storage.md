@@ -25,13 +25,13 @@ During design we evaluated local checkouts of **Jot** (WebSockets + real-time ed
 | --- | --- | --- | --- | --- |
 | **Browser-only** | `angstrom` *(or `angstrom serve`)* | Current browser’s `localStorage` for that address & port | No | Creates no files on disk. Use the **Download `.angst`** arrow to keep a portable copy and the **Open document** folder icon to load it again as a new document. |
 | **Shared workspace** *(recommended)* | `angstrom serve --workspace ./writing` | `./writing/documents/<document-id>.angst` and `./writing/templates.json` *(relative to startup CWD)* | Yes (laptop + phone on same Wi-Fi) | Supports document links, foreground refresh, shared template library, conditional saves, and durable shared history. Use `--port N` for a stable URL. |
-| **Single-file compatibility** | `angstrom serve --file report.angst` | The specified `.angst` (or legacy `.omakase`) file | Single file only | Detects stale file versions on save; avoid editing the same file from another process or older client while serving. Prefer `--workspace` for multi-device use. |
+| **Single-file compatibility** | `angstrom serve --file report.angst` | The specified `.angst` file | Single file only | Detects stale file versions on save; avoid editing the same file from another process or older client while serving. Prefer `--workspace` for multi-device use. |
 
 ---
 
 ## Native format, copies, and internal history
 
-- **`.angst` is the native document:** readable v2 JSON containing text, tables, inline marks, and a self-contained copy of its typesetting rules. Legacy `.omakase` files use the exact same schema and open without conversion.
+- **`.angst` is the native document:** readable v2 JSON containing text, tables, inline marks, and a self-contained copy of its typesetting rules. The schema is documented in [docs/format.md](format.md).
 - **Self-contained rendering:** Documents never depend on the template library to render. A library template can be edited in place independently; only built-in starter templates carry a factory original for compare/reset. Resetting a library template does not alter documents already using an earlier copy.
 - **Private revision metadata (`_angstrom`):** Workspace `.angst` files are readable by the CLI and also carry internal `_angstrom` revision metadata. Clicking **Download `.angst`** in the editor exports a clean copy **without** that history. Back up the whole workspace directory to preserve history and `templates.json`.
 - **Bounded reverse history:** Internal history begins with the first save made by this version of Angstrom and is separate from the current tab’s Undo stack (it records bounded reverse changes per save, not keystrokes):

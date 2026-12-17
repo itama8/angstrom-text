@@ -4,9 +4,10 @@
 //! - No filesystem, network, or browser calls. Every operation is a pure
 //!   function of `(&Document, Op) -> Result<Document, EngineError>` (or a
 //!   derived view).
-//! - The `.omakase` v2 document stores words only; page breaks, marker
+//! - The `.angst` v2 document stores words only; page breaks, marker
 //!   numbers, and geometry are always derived.
 
+pub mod angst;
 pub mod assist;
 pub mod clipboard;
 pub mod document;
@@ -21,6 +22,7 @@ pub mod table_style;
 pub mod tables;
 pub mod template;
 
+pub use angst::{export_angst, read_angst, NATIVE_PART};
 pub use assist::{
     check as check_rules, complete as complete_rule, move_rule, next_value as next_rule_value,
     press as press_rule_key, rule_blocks, tidy as tidy_rules, Edit as RuleEdit, Look as RuleLook,
@@ -59,5 +61,5 @@ pub use template::{
     TEMPLATE_PROPERTIES,
 };
 
-/// Semantic version of the `.omakase` document schema handled by this engine.
+/// Semantic version of the `.angst` document schema handled by this engine.
 pub const DOCUMENT_VERSION: u32 = 2;

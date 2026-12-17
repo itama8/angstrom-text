@@ -13,10 +13,10 @@ mod serve;
 mod workspace;
 
 use angstrom_engine::{
-    apply_grid, apply_template, export_docx, insert_table, number_blocks, parse_grid_op_json,
-    read_table_clipboard, reflow, set_cell, set_page, set_paragraph_text, style_block, Block,
-    Document, FlowSource, FlowState, Keep, MeasuredBlock, PageSetup, Paragraph, Template,
-    DEFAULT_TEMPLATE, DOCUMENT_VERSION,
+    apply_grid, apply_template, export_angst, export_docx, insert_table, number_blocks,
+    parse_grid_op_json, read_angst, read_table_clipboard, reflow, set_cell, set_page,
+    set_paragraph_text, style_block, Block, Document, FlowSource, FlowState, Keep, MeasuredBlock,
+    PageSetup, Paragraph, Template, DEFAULT_TEMPLATE, DOCUMENT_VERSION,
 };
 
 type CliResult = Result<(), String>;
@@ -60,6 +60,7 @@ fn run(args: &[String]) -> CliResult {
         Some("grid") => cmd_grid(&args[1..]),
         Some("template") => cmd_template(&args[1..]),
         Some("export-docx") => cmd_export_docx(&args[1..]),
+        Some("export-angst") => cmd_export_angst(&args[1..]),
         Some("bench") => cmd_bench(&args[1..]),
         Some("launch") => serve::launch(&args[1..]),
         Some("serve") => serve::serve(&args[1..]),
@@ -100,6 +101,7 @@ fn print_help() {
     println!("  grid INPUT OUTPUT TABLE_ID OP_JSON            Apply a grid op (insert/delete/move/merge/split/clear/widths/freeze)");
     println!("  template INPUT OUTPUT RULES_FILE              Apply a new template, migrating roles/pages");
     println!("  export-docx INPUT OUTPUT.docx                 Export as a Word file (named styles, embedded fonts)");
+    println!("  export-angst INPUT OUTPUT.angst               Save a dual-format .angst (opens in Word, reopens here)");
     println!("  bench [PARAGRAPHS]                            Measure edit + markers + reflow (default 1000)");
     println!("  launch [--port N] [--no-open]                  Open a shared workspace with a starter report");
     println!("  serve [--port N] [--host H] [--workspace DIR | --file FILE] [--no-open]");
@@ -115,7 +117,8 @@ fn read_text(path: &str) -> Result<String, String> {
 }
 
 fn load_doc(path: &str) -> Result<(Document, Template), String> {
-    let source = read_text(path)?;
+    let bytes = fs::read(path).map_err(|err| format!("cannot read {path}: {err}"))?;
+    let source = read_angst(&bytes).map_err(|err| format!("{path}: {err}"))?;
     let doc = Document::from_json(&source).map_err(|err| format!("{path}: {err}"))?;
     let template = Template::parse(&doc.template).map_err(|err| format!("{path}: {err}"))?;
     doc.validate(&template)
@@ -336,6 +339,25 @@ fn cmd_export_docx(args: &[String]) -> CliResult {
     require_args(args, 2, 2, "angstrom export-docx INPUT OUTPUT.docx")?;
     let (doc, _) = load_doc(&args[0])?;
     let export = export_docx(&doc, &fonts::docx_faces()).map_err(|err| err.to_string())?;
+    for warning in &export.warnings {
+        eprintln!("angstrom: warning: {warning}");
+    }
+    write_new(&args[1], &export.bytes)?;
+    println!(
+        "wrote {} ({} KiB, {} warning{})",
+        args[1],
+        export.bytes.len() / 1024,
+        export.warnings.len(),
+        if export.warnings.len() == 1 { "" } else { "s" }
+    );
+    Ok(())
+}
+
+fn cmd_export_angst(args: &[String]) -> CliResult {
+    require_args(args, 2, 2, "angstrom export-angst INPUT OUTPUT.angst")?;
+    let (doc, _) = load_doc(&args[0])?;
+    let json = doc.to_json().map_err(|err| err.to_string())?;
+    let export = export_angst(&json, &fonts::docx_faces()).map_err(|err| err.to_string())?;
     for warning in &export.warnings {
         eprintln!("angstrom: warning: {warning}");
     }

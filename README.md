@@ -1,7 +1,7 @@
 # Angstrom Text
 
 > **Work in progress — Fireworks Ultra-fast Buildathon (Dec 14–20, 2026, Indie Track).**  
-> Built from scratch during the build window with **Claude Code** and **Codex** on **Fireworks Nexus** (model option **Nexus Auto**, `auto`). Expect active iteration — see [Known limitations](#known-limitations) and [RULES.md](RULES.md).
+> Built from scratch during the build window with **Claude Code** and **Codex**, both connected to **Fireworks Nexus** (model option **Nexus Auto**, `auto`). Expect active iteration — see [Known limitations](#known-limitations) and [RULES.md](RULES.md).
 
 **A report should look ready to read while it is still being written.**
 
@@ -17,9 +17,9 @@ Angstrom Text is a blazing fast, zero-install editor where typography and format
 
 Most document tools force a bad trade-off: word processors let ad-hoc formatting break heading numbers and strand captions at the bottom of a page, while traditional typesetters require a compile loop and desktop toolchain that never reach your phone.
 
-1. **Separate words from rules.** Native `.angst` documents (v2 JSON; legacy `.omakase` files use the same schema and open without conversion) store only words, semantic roles, tables, inline marks, and a self-contained copy of their template — never manual page breaks, typed section numbers, or cursor coordinates.
+1. **Separate words from rules.** Native `.angst` documents (v2 JSON; see [docs/format.md](docs/format.md)) store only words, semantic roles, tables, inline marks, and a self-contained copy of their template — never manual page breaks, typed section numbers, or cursor coordinates.
 2. **The page is the specimen.** Controls stay quiet in the margin while the document carries the typographic richness. Screen pagination matches `@media print` PDF breaks from the first keystroke.
-3. **One pure Rust core everywhere.** Editing, derived numbering, 64th-pixel sheet geometry, deterministic pagination, and DOCX export live in one pure Rust crate (`crates/engine`) with zero I/O or DOM calls — compiled to a **3.44 MiB** single native binary (`angstrom`) and a **~217 KiB** gzipped WASM module that reflows 1,000 paragraphs in **~0.61 ms**.
+3. **One pure Rust core everywhere.** Editing, derived numbering, 64th-pixel sheet geometry, deterministic pagination, and DOCX export live in one pure Rust crate (`crates/engine`) with zero I/O or DOM calls — compiled to a **3.45 MiB** single native binary (`angstrom`) and a **~217 KiB** gzipped WASM module that reflows 1,000 paragraphs in **~0.75 ms**.
 4. **Local-first, one writer at a time.** Run plain `angstrom` for instant browser-local editing, or `angstrom serve --workspace ./writing` on your laptop and scan the QR code to continue on your phone over the same Wi-Fi — with revision checks that never silently overwrite a draft.
 
 ---
@@ -135,7 +135,7 @@ angstrom-text/
 │   └── cli/      # Single native binary: headless CLI, `serve`, and shared `workspace`
 ├── web/          # Plain ES modules + CSS + prebuilt WASM (`web/pkg/`) + SIL OFL fonts (`web/fonts/`)
 ├── templates/    # Starter templates: proposal, engineering-report, essay, notes
-├── docs/         # Typographic rationale (report-formatting.md) & LAN storage model (storage.md)
+├── docs/         # `.angst` format (format.md), typographic rationale (report-formatting.md) & LAN storage model (storage.md)
 ├── scripts/      # DOCX pagination check (check-docx-pagination.sh) & storage smoke check (check-storage.cjs)
 └── RULES.md      # Governing buildathon rules, guardrails, and compliance checklist
 ```
@@ -175,19 +175,20 @@ angstrom export-docx d.angst report.docx
 
 - **DOCX vs. Chromium print pagination:** Run `scripts/check-docx-pagination.sh` after `cargo build --release` (needs Python 3, Chromium, `curl`, Poppler's `pdftotext`, Node with `playwright-core` on `NODE_PATH`; skips if LibreOffice is absent). Set `ANGSTROM_DOCX_CLICK=1` to also compare the browser download byte-for-byte with CLI output.
 - **Workspace & storage smoke check:** Run `node scripts/check-storage.cjs <local-url>` against a disposable LAN-bound `--workspace` server (needs `playwright-core` and Chromium).
+- **Packaged native launch check:** Run `python3 scripts/check-native-launch.py ./target/release/angstrom` to launch the binary against a throwaway home directory, verify the guided `Angstrom Text` workspace and starter document are created, and restart it.
 
 ---
 
 ## Measured performance & size
 
-All measurements below are real runs recorded on **Dec 17, 2026**:
+All measurements below are real runs recorded on **Dec 17, 2026** at commit `2f5d348` (including a fresh-clone release build):
 
 | Metric | Target | Measured |
 | --- | --- | --- |
-| Engine edit + marker recount + reflow (1,000 paragraphs) | < 1 ms | **0.614–0.655 ms avg / 0.583 ms min** (5 runs × 25 iterations, `angstrom bench 1000`, release) |
-| Release native binary (with embedded web app, WASM, fonts, templates) | < 5 MiB | **3.44 MiB** (3,604,136 bytes with workspace + phone UI; 3.31 MiB at DOCX milestone) |
-| WASM module, gzipped (incl. DOCX export) | < 200 KiB | **222,225 bytes (~217.0 KiB)** — **over budget** (`wasm-pack --release`, `wasm-opt` disabled, `gzip -9`) |
-| Initial web payload (JS + CSS + WASM, excl. fonts), gzipped | < 250 KiB | **269,896 bytes (~263.6 KiB)** — **over budget** (at DOCX milestone) |
+| Engine edit + marker recount + reflow (1,000 paragraphs) | < 1 ms | **0.736–0.777 ms avg / 0.705–0.725 ms min** (6 runs × 25 iterations, `angstrom bench 1000`, release) |
+| Release native binary (with embedded web app, WASM, fonts, templates) | < 5 MiB | **3.45 MiB** (3,619,040 bytes, fresh-clone release build with workspace + phone UI) |
+| WASM module, gzipped (incl. DOCX export) | < 200 KiB | **222,462 bytes (~217.2 KiB)** — **over budget** (`wasm-pack --release`, `wasm-opt` disabled, `gzip -9`) |
+| Initial web payload (`app.js` + `styles.css` + WASM glue + `.wasm`, excl. fonts), gzipped | < 250 KiB | **287,282 bytes (~280.5 KiB)** — **over budget** (`gzip -9`) |
 | Cold load vs. warm reload pagination | Identical | **Identical** on 5 test documents in headless Chromium, including a 400 ms font delay |
 | Browser warm load to first keystroke | < 100 ms | **59–64 ms warm**; 117 ms cold (headless Chromium on localhost) |
 | Print fidelity (`@media print`) | Screen == PDF | **5 rendered sheets → 5-page A4 PDF** in headless Chromium |
@@ -197,7 +198,7 @@ All measurements below are real runs recorded on **Dec 17, 2026**:
 
 ## Buildathon disclosures & model settings
 
-- **Model settings:** Built with **Claude Code** connected to **Fireworks Nexus** (`nexus claude`, Provider `Fireworks`, model option **Nexus Auto**, `auto`). **No runtime LLM dependency** — the shipped engine and editor are 100% deterministic and offline-capable.
+- **Model settings:** Built with **Claude Code** and **Codex**, both connected to **Fireworks Nexus** (`nexus claude` and `nexus codex`; Provider `Fireworks`, model option **Nexus Auto**, `auto`). **No runtime LLM dependency** — the shipped engine and editor are 100% deterministic and offline-capable.
 - **Prior work & originality:** Planning, specification, and a private JavaScript prototype (`omakase-v3`) began on **Dec 14, 2026** while Fireworks Nexus access was pending. That prototype established the v2 document model, template rule grammar, and pagination arithmetic. **All code in this repository** (Rust engine, WASM bridge, CLI/LAN workspace server, web editor, starter templates, DOCX exporter) was written from scratch starting **Dec 16, 2026**. No source code or private/client assets were copied.
 - **Third-party dependencies & assets:**
   - `serde`, `serde_json`, `wasm-bindgen` — MIT / Apache-2.0.

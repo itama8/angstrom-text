@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the test corpus under docs/<name>/report.omakase.
+"""Build the test corpus under docs/<name>/report.angst.
 
   report    engineering-report template, ~8 pages, one landscape table page
   proposal  same content re-templated with proposal.template (bigger body 11.5pt/1.45)
@@ -18,8 +18,8 @@ DOCS = pathlib.Path(sys.argv[2])
 def write(name, doc):
     d = DOCS / name
     d.mkdir(parents=True, exist_ok=True)
-    (d / "report.omakase").write_text(json.dumps(doc, indent=1, ensure_ascii=False))
-    subprocess.run([str(ANGSTROM), "read", str(d / "report.omakase")], check=True, stdout=subprocess.DEVNULL)
+    (d / "report.angst").write_text(json.dumps(doc, indent=1, ensure_ascii=False))
+    subprocess.run([str(ANGSTROM), "read", str(d / "report.angst")], check=True, stdout=subprocess.DEVNULL)
     print(f"  {name}: {len(doc['blocks'])} blocks")
 
 def retemplate(name, src_doc_path, rules_text):
@@ -27,7 +27,7 @@ def retemplate(name, src_doc_path, rules_text):
     d.mkdir(parents=True, exist_ok=True)
     rules = d / "rules.template"
     rules.write_text(rules_text)
-    out = d / "report.omakase"
+    out = d / "report.angst"
     if out.exists(): out.unlink()
     subprocess.run([str(ANGSTROM), "template", str(src_doc_path), str(out), str(rules)], check=True)
     doc = json.loads(out.read_text())
@@ -35,7 +35,7 @@ def retemplate(name, src_doc_path, rules_text):
     print(f"  {name}: {len(doc['blocks'])} blocks (template applied)")
 
 DOCS.mkdir(parents=True, exist_ok=True)
-base_path = DOCS / "report" / "report.omakase"
+base_path = DOCS / "report" / "report.angst"
 subprocess.run([sys.executable, str(HERE / "make_doc.py"), str(base_path)], check=True)
 base = json.loads(base_path.read_text())
 print("  report:", len(base["blocks"]), "blocks")

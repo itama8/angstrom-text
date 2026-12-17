@@ -1,4 +1,4 @@
-//! DOCX export: a `.omakase` document plus its template as a Word file the
+//! DOCX export: a `.angst` document plus its template as a Word file the
 //! user can keep editing — named styles, embedded fonts, live page numbers.
 //!
 //! Formatting only: no tracked changes, comments, or fields beyond the PAGE
@@ -65,6 +65,18 @@ const SAFE_SYSTEM_FAMILIES: [&str; 7] = [
 /// Export `doc` (with the template it carries) as a `.docx`, embedding the
 /// given font faces. Returns the file bytes and the fidelity warnings.
 pub fn export_docx(doc: &Document, faces: &[FontFace]) -> Result<DocxExport, EngineError> {
+    export_package(doc, faces, None)
+}
+
+/// Build the Word package for `doc`. With `native`, the package also carries
+/// the document's own `.angst` JSON as a stored (uncompressed) part, making
+/// the file a dual-format `.angst`: Word reads the Word parts, Angstrom reads
+/// its own back losslessly.
+pub(crate) fn export_package(
+    doc: &Document,
+    faces: &[FontFace],
+    native: Option<&str>,
+) -> Result<DocxExport, EngineError> {
     let template = Template::parse(&doc.template)?;
     doc.validate(&template)?;
 
@@ -178,7 +190,8 @@ pub fn export_docx(doc: &Document, faces: &[FontFace]) -> Result<DocxExport, Eng
     let mut parts: Vec<ZipPart> = Vec::new();
     parts.push(ZipPart {
         name: "[Content_Types].xml".to_string(),
-        data: content_types(&built.parts, !embeds.is_empty()).into_bytes(),
+        data: content_types(&built.parts, !embeds.is_empty(), native.is_some()).into_bytes(),
+        stored: false,
     });
     parts.push(ZipPart {
         name: "_rels/.rels".to_string(),
@@ -186,6 +199,7 @@ pub fn export_docx(doc: &Document, faces: &[FontFace]) -> Result<DocxExport, Eng
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"{PKG_RELS}\"><Relationship Id=\"rId1\" Type=\"{DOC_RELS}/officeDocument\" Target=\"word/document.xml\"/></Relationships>"
         )
         .into_bytes(),
+        stored: false,
     });
     let mut document_rels = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"{PKG_RELS}\">\
@@ -208,27 +222,33 @@ pub fn export_docx(doc: &Document, faces: &[FontFace]) -> Result<DocxExport, Eng
     parts.push(ZipPart {
         name: "word/_rels/document.xml.rels".to_string(),
         data: document_rels.into_bytes(),
+        stored: false,
     });
     parts.push(ZipPart {
         name: "word/document.xml".to_string(),
         data: built.document_xml.into_bytes(),
+        stored: false,
     });
     parts.push(ZipPart {
         name: "word/styles.xml".to_string(),
         data: styles::styles_xml(&styles).into_bytes(),
+        stored: false,
     });
     parts.push(ZipPart {
         name: "word/settings.xml".to_string(),
         data: settings_xml().into_bytes(),
+        stored: false,
     });
     parts.push(ZipPart {
         name: "word/fontTable.xml".to_string(),
         data: font_table(&entries).into_bytes(),
+        stored: false,
     });
     if !embeds.is_empty() {
         parts.push(ZipPart {
             name: "word/_rels/fontTable.xml.rels".to_string(),
             data: font_rels(&embeds).into_bytes(),
+            stored: false,
         });
     }
     for (name, content) in &built.parts {
@@ -239,6 +259,7 @@ pub fn export_docx(doc: &Document, faces: &[FontFace]) -> Result<DocxExport, Eng
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:{root} xmlns:w=\"{W_NS}\" xmlns:r=\"{R_NS}\">{content}</w:{root}>"
             )
             .into_bytes(),
+            stored: false,
         });
     }
     for embed in &embeds {
@@ -249,6 +270,14 @@ pub fn export_docx(doc: &Document, faces: &[FontFace]) -> Result<DocxExport, Eng
         parts.push(ZipPart {
             name: embed.part.clone(),
             data: obfuscate(&face.data, &embed.font_key),
+            stored: false,
+        });
+    }
+    if let Some(json) = native {
+        parts.push(ZipPart {
+            name: crate::angst::NATIVE_PART.to_string(),
+            data: json.as_bytes().to_vec(),
+            stored: true,
         });
     }
 
@@ -354,8 +383,10 @@ fn rule_to_sheet(rule: PageRule) -> Sheet {
     }
 }
 
-/// `[Content_Types].xml` for the package.
-fn content_types(parts: &[(String, String)], fonts: bool) -> String {
+/// `[Content_Types].xml` for the package. The native `.angst` part is declared
+/// as plain JSON: Word ignores parts it has no relationship to, and declaring
+/// the content type keeps the package valid OPC.
+fn content_types(parts: &[(String, String)], fonts: bool, native: bool) -> String {
     let mut out = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\
 <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\
@@ -365,6 +396,12 @@ fn content_types(parts: &[(String, String)], fonts: bool) -> String {
         out.push_str(
             "<Default Extension=\"odttf\" ContentType=\"application/vnd.openxmlformats-officedocument.obfuscatedFont\"/>",
         );
+    }
+    if native {
+        out.push_str(&format!(
+            "<Override PartName=\"/{}\" ContentType=\"application/json\"/>",
+            crate::angst::NATIVE_PART
+        ));
     }
     out.push_str("<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>\
 <Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>\

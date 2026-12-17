@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build report.omakase: a fictional ~8-12 page engineering report."""
+"""Build report.angst: a fictional ~8-12 page engineering report."""
 import json, pathlib
 
 import sys

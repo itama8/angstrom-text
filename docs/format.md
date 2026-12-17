@@ -1,0 +1,184 @@
+# The `.angst` Document Format
+
+`.angst` is Angstrom Text's native document format: a UTF-8 JSON file (schema **v2**) that stores **words and rules, never layout**. Page breaks, section numbers, table rules, folios, and sheet geometry are always derived from the document plus its template, so the same file paginates identically on a laptop, a phone, and in print.
+
+The schema is defined by `crates/engine/src/document.rs` and validated by `Document::validate`.
+
+---
+
+## Top-level object
+
+```json
+{
+  "version": 2,
+  "template": "Page {\n  size: A4;\n  orientation: portrait;\n}\nBody {\n  font-family: \"Source Serif 4\", serif;\n  font-size: 11pt;\n  line-height: 1.45;\n}\nHeading {\n  font-size: 16pt;\n  font-weight: 600;\n  next: Body;\n  keep: next together;\n}\n",
+  "blocks": [
+    {
+      "type": "paragraph",
+      "id": "p1",
+      "role": "Heading",
+      "text": "Context and objectives"
+    },
+    {
+      "type": "paragraph",
+      "id": "p2",
+      "role": "Body",
+      "text": "Alder Street School draws most of its non-potable water from the municipal network."
+    }
+  ],
+  "marks": []
+}
+```
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `version` | integer | Must be `2`. |
+| `template` | string | Self-contained copy of the document's typesetting rules (template grammar, below). Documents never depend on an external template library to render. |
+| `blocks` | array | Non-empty, ordered list of paragraphs and tables. |
+| `marks` | array | Inline emphasis ranges. May be empty. |
+
+Workspace files saved under `angstrom serve --workspace` additionally carry internal `_angstrom` revision metadata for conditional saves and bounded history. **Download `.angst`** exports a clean document without that metadata. See [storage.md](storage.md).
+
+---
+
+## Blocks
+
+Every block has a unique, non-empty `id`. Ids are stable across edits and anchor inline marks.
+
+### Paragraph
+
+```json
+{ "type": "paragraph", "id": "p2", "role": "Body", "text": "…", "page": "Landscape" }
+```
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `type` | `"paragraph"` | |
+| `id` | string | Unique across the whole document, including table-cell paragraphs. |
+| `role` | string | Must name a style rule in `template` (for example `Body`, `Heading`, `Finding`). |
+| `text` | string | Must not contain `\n` or `\r`; each paragraph is a single line of source text that wraps at layout time. |
+| `page` | string *(optional)* | Names a `Page <Name>` rule in `template`; omitted means the document's default page. |
+
+### Table
+
+```json
+{
+  "type": "table",
+  "id": "t1",
+  "page": "Landscape",
+  "widths": [320, 180, 180],
+  "freeze": { "rows": 1, "columns": 0 },
+  "rows": [
+    [
+      { "rowSpan": 1, "colSpan": 1, "paragraphs": [{ "id": "c1", "role": "TableHead", "text": "Item" }] },
+      { "rowSpan": 1, "colSpan": 1, "paragraphs": [{ "id": "c2", "role": "TableHead", "text": "Cost" }] }
+    ],
+    [
+      { "rowSpan": 1, "colSpan": 1, "value": 2.75, "paragraphs": [{ "id": "c3", "role": "Table", "text": "2.75" }] },
+      null
+    ]
+  ]
+}
+```
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | string | Unique across the whole document. |
+| `page` | string *(optional)* | Named page rule. |
+| `widths` | array of numbers *(optional)* | One finite width in pixels per column, each in `[64, 4000]`. Omitted lets the template's table rule decide. |
+| `freeze` | object *(optional)* | `{ "rows": n, "columns": n }` frozen rows/columns; counts must not exceed the grid size. Frozen header rows repeat across page breaks. |
+| `rows` | 2-D array | Rectangular, row-major grid of cells or `null`. |
+
+**Cells** use camelCase keys:
+
+- `rowSpan`, `colSpan` — integers ≥ 1, within the grid bounds. Merged cells are anchored at their top-left slot; every slot they cover is `null` in `rows`. Slots that are neither anchors nor covered must contain a cell.
+- `value` *(optional)* — a typed scalar: boolean, finite number, or string, stored alongside the cell's rendered paragraphs.
+- `paragraphs` — non-empty array of paragraph objects (same shape as top-level paragraphs, without `type`). Each paragraph id is unique document-wide.
+
+---
+
+## Inline marks
+
+```json
+{ "kind": "bold", "from": { "id": "p2", "offset": 0 }, "to": { "id": "p2", "offset": 12 } }
+```
+
+- `kind` — `"bold"`, `"italic"`, or `"underline"`.
+- `from` / `to` — `{ "id", "offset" }`, where `id` names a paragraph and `offset` is measured in **UTF-16 code units** (matching JavaScript string indices), within `[0, text.length]`.
+- Both endpoints must lie in the same **text flow**: all top-level paragraphs share one flow; each table cell is its own flow.
+- `from` must come strictly before `to` in document order, or at a smaller offset within the same paragraph.
+
+---
+
+## Template rules embedded in `template`
+
+The `template` string is a sequence of CSS-like rule blocks in Angstrom's template grammar (parsed by `crates/engine/src/template.rs`):
+
+```text
+Page {
+  size: A4;
+  orientation: portrait;
+  folio: "Page 1 of 1";
+  folio-position: bottom-center;
+}
+Page Landscape {
+  orientation: landscape;
+}
+Body {
+  font-family: "Source Serif 4", serif;
+  font-size: 11pt;
+  line-height: 1.45;
+  color: #1b1f24;
+}
+Heading {
+  font-size: 16pt;
+  font-weight: 600;
+  padding-top: 18pt;
+  padding-bottom: 6pt;
+  marker: "1.";
+  next: Body;
+  keep: next together;
+}
+Table {
+  rule-top: 1pt solid #12303a;
+  rule-header: 0.75pt solid #12303a;
+  rule-bottom: 1pt solid #12303a;
+  numeric-align: right;
+}
+```
+
+- **`Page` / `Page <Name>`** — paper size (`A3`, `A4`, `A5`, `Letter`, `Legal`), orientation, margins, folios. `Page <N>` applies from page N onward; `Page <Name>` is referenced by a block's `page` field.
+- **Style rules** — named roles. `Body` is the single required rule; every other role inherits unset properties from `Body` in one level only.
+- **Properties** — 17 visual settings (`font-family`, `font-size`, `font-weight`, `font-style`, `line-height`, `letter-spacing`, `word-spacing`, `color`, `text-align`, `text-indent`, `text-transform`, `text-decoration`, `padding-top/bottom/left/right`, `font-variant-numeric`) plus flow controls `next` (role created by Enter), `marker` (derived auto-numbering, e.g. `"1."`, `"1.1."`, `"Table 1:"`), and `keep` (`next`, `previous`, `together`, `none`; combinable).
+- **`Table`** — booktabs rules, header fill/color/weight, cell padding, numeric alignment, width, and `freeze.rows`.
+
+Everything not written into the file is **derived at read time**: page breaks, marker numbers, folio text, table continuation labels, sheet geometry, and DOCX output. This is why `.angst` files remain stable and portable across templates.
+
+---
+
+## Validation invariants
+
+`Document::validate` rejects a document unless all of these hold:
+
+- `version` is `2`; `blocks` is non-empty.
+- Every block and cell-paragraph `id` is non-empty and unique.
+- Every paragraph `role` and every `page` name exists in the embedded template.
+- Paragraph text contains no newlines.
+- Tables are rectangular, non-empty, with valid spans, no overlapping or dangling merged slots, at least one paragraph per cell, valid `widths`, and in-bounds `freeze`.
+- Numbers in `value` and `widths` are finite.
+- Marks reference existing paragraphs, stay within text bounds, share one flow, and are strictly ordered.
+
+---
+
+## Inspecting and creating files from the CLI
+
+```bash
+angstrom new doc.angst                                  # starter document with default template
+angstrom read doc.angst                                 # validate and print the document
+angstrom edit doc.angst a.angst p1 "Water Supply Proposal"
+angstrom template a.angst b.angst templates/essay.template
+angstrom numbers b.angst                                # derived heading numbers, not stored in the file
+angstrom export-docx b.angst report.docx                # editable Word export
+```
+
+The CLI, the WASM bridge used by the browser editor, and DOCX export all call the same pure engine functions in `crates/engine`.

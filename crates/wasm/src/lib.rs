@@ -8,14 +8,16 @@ use std::collections::BTreeMap;
 
 use angstrom_engine::{
     apply_grid, apply_template as engine_apply_template, check_draft_all, check_rules,
-    complete_rule, format_folio, insert_table as engine_insert_table, move_rule, next_rule_value,
-    number_blocks, parse_grid_op_json, press_rule_key, read_table_clipboard, reflow,
-    replace_range as engine_replace_range, resume, rule_blocks, set_cell as engine_set_cell,
-    set_page as engine_set_page, set_paragraph_text as engine_set_paragraph_text,
-    split_paragraph as engine_split_paragraph, style_block as engine_style_block, tidy_rules,
-    toggle_mark as engine_toggle_mark, write_table_clipboard, Block, Document, EngineError,
-    FlowSource, FlowState, Folio, FolioPosition, Keep, MarkKind, MarkPoint, MeasuredBlock,
-    PageRule, PageSetup, Template, DEFAULT_TEMPLATE, DOCUMENT_VERSION,
+    complete_rule, export_angst as engine_export_angst, format_folio,
+    insert_table as engine_insert_table, move_rule, next_rule_value, number_blocks,
+    parse_grid_op_json, press_rule_key, read_angst as engine_read_angst, read_table_clipboard,
+    reflow, replace_range as engine_replace_range, resume, rule_blocks,
+    set_cell as engine_set_cell, set_page as engine_set_page,
+    set_paragraph_text as engine_set_paragraph_text, split_paragraph as engine_split_paragraph,
+    style_block as engine_style_block, tidy_rules, toggle_mark as engine_toggle_mark,
+    write_table_clipboard, Block, Document, EngineError, FlowSource, FlowState, Folio,
+    FolioPosition, Keep, MarkKind, MarkPoint, MeasuredBlock, PageRule, PageSetup, Template,
+    DEFAULT_TEMPLATE, DOCUMENT_VERSION,
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -64,10 +66,10 @@ pub fn validate_document(doc_json: &str) -> Result<String, JsValue> {
 /// Binary export plus separately readable layout warnings. Fonts are supplied
 /// by the editor on demand, keeping them out of the startup WASM payload.
 #[wasm_bindgen]
-pub struct WordDownload(angstrom_engine::DocxExport);
+pub struct FileDownload(angstrom_engine::DocxExport);
 
 #[wasm_bindgen]
-impl WordDownload {
+impl FileDownload {
     pub fn warnings_json(&self) -> String {
         json!(self.0.warnings).to_string()
     }
@@ -77,6 +79,26 @@ impl WordDownload {
     }
 }
 
+fn export_faces(
+    serif: &[u8],
+    serif_italic: &[u8],
+    serif_semibold: &[u8],
+    serif_semibold_italic: &[u8],
+    sans: &[u8],
+    sans_semibold: &[u8],
+) -> [angstrom_engine::FontFace; 6] {
+    use angstrom_engine::FontFace;
+    [
+        FontFace::regular("Source Serif 4", serif),
+        FontFace::italic_face("Source Serif 4", serif_italic),
+        FontFace::regular("Source Serif 4 Semibold", serif_semibold),
+        FontFace::italic_face("Source Serif 4 Semibold", serif_semibold_italic),
+        FontFace::regular("Source Sans 3", sans),
+        FontFace::regular("Source Sans 3 Semibold", sans_semibold),
+    ]
+}
+
+/// Export as an editable Word document (`.docx`).
 #[wasm_bindgen]
 pub fn export_docx(
     doc_json: &str,
@@ -86,20 +108,51 @@ pub fn export_docx(
     serif_semibold_italic: &[u8],
     sans: &[u8],
     sans_semibold: &[u8],
-) -> Result<WordDownload, JsValue> {
-    use angstrom_engine::FontFace;
+) -> Result<FileDownload, JsValue> {
     let doc = Document::from_json(doc_json).map_err(to_js)?;
-    let faces = [
-        FontFace::regular("Source Serif 4", serif),
-        FontFace::italic_face("Source Serif 4", serif_italic),
-        FontFace::regular("Source Serif 4 Semibold", serif_semibold),
-        FontFace::italic_face("Source Serif 4 Semibold", serif_semibold_italic),
-        FontFace::regular("Source Sans 3", sans),
-        FontFace::regular("Source Sans 3 Semibold", sans_semibold),
-    ];
+    let faces = export_faces(
+        serif,
+        serif_italic,
+        serif_semibold,
+        serif_semibold_italic,
+        sans,
+        sans_semibold,
+    );
     angstrom_engine::export_docx(&doc, &faces)
-        .map(WordDownload)
+        .map(FileDownload)
         .map_err(to_js)
+}
+
+/// Export as a dual-format `.angst` file: a Word document with the native
+/// JSON stored inside, so Word opens it and Angstrom reopens it losslessly.
+#[wasm_bindgen]
+pub fn export_angst(
+    doc_json: &str,
+    serif: &[u8],
+    serif_italic: &[u8],
+    serif_semibold: &[u8],
+    serif_semibold_italic: &[u8],
+    sans: &[u8],
+    sans_semibold: &[u8],
+) -> Result<FileDownload, JsValue> {
+    let faces = export_faces(
+        serif,
+        serif_italic,
+        serif_semibold,
+        serif_semibold_italic,
+        sans,
+        sans_semibold,
+    );
+    engine_export_angst(doc_json, &faces)
+        .map(FileDownload)
+        .map_err(to_js)
+}
+
+/// The native JSON of a `.angst` file's bytes: dual-format package or plain
+/// JSON. Throws when the bytes are neither.
+#[wasm_bindgen]
+pub fn read_angst(bytes: &[u8]) -> Result<String, JsValue> {
+    engine_read_angst(bytes).map_err(to_js)
 }
 
 fn page_rule_json(rule: PageRule) -> Value {

@@ -70,7 +70,7 @@ def locate_pages(pdf, stream, positions):
 
 def compare(directory):
     validate_package(directory / 'export.docx')
-    doc = json.loads((directory / 'report.omakase').read_text())
+    doc = json.loads((directory / 'report.angst').read_text())
     markers = dict(line.split('\t')[:2] for line in
                    (directory / 'numbers.tsv').read_text().splitlines() if '\t' in line)
     stream, positions = [], []
