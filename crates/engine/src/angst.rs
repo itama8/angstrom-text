@@ -37,9 +37,13 @@ pub fn export_angst(doc_json: &str, faces: &[FontFace]) -> Result<DocxExport, En
 
 /// The native JSON of a `.angst` file's bytes: either the stored part of a
 /// dual-format package or the UTF-8 text of a plain JSON file.
+///
+/// The embedded JSON is authoritative: Angstrom never reads
+/// `word/document.xml`, so edits made to the Word view are ignored. Use
+/// [`dual_view_mismatch`] to detect that the two views disagree.
 pub fn read_angst(bytes: &[u8]) -> Result<String, EngineError> {
     let text = if bytes.starts_with(&LOCAL_SIGNATURE) {
-        let data = stored_part(bytes, NATIVE_PART)?
+        let data = read_entry(bytes, NATIVE_PART)?
             .ok_or_else(|| format_error("this package has no Angstrom document inside"))?;
         String::from_utf8(data)
             .map_err(|_| format_error("the Angstrom document inside this file is not UTF-8"))?
@@ -48,6 +52,121 @@ pub fn read_angst(bytes: &[u8]) -> Result<String, EngineError> {
             .map_err(|_| format_error("this file is not an Angstrom document"))?
     };
     Ok(text.trim_start_matches('\u{feff}').to_string())
+}
+
+const DOCUMENT_XML_PART: &str = "word/document.xml";
+
+/// Whether a dual-format package's Word view disagrees with its embedded
+/// Angstrom document — for example after `word/document.xml` was edited in
+/// Word or by another tool. Returns `false` for plain JSON files and for
+/// packages whose Word text still contains every paragraph of the embedded
+/// document.
+///
+/// This is a conservative text check, not a DOCX reader: it catches removed
+/// or rewritten words in the body, not formatting-only Word edits.
+pub fn dual_view_mismatch(bytes: &[u8]) -> Result<bool, EngineError> {
+    if !bytes.starts_with(&LOCAL_SIGNATURE) {
+        return Ok(false);
+    }
+    let json = read_angst(bytes)?;
+    let doc = Document::from_json(&json)?;
+    let Some(xml) = read_entry(bytes, DOCUMENT_XML_PART)? else {
+        return Ok(true);
+    };
+    let xml = String::from_utf8_lossy(&xml);
+    let visible = document_xml_text(&xml);
+    let mut missing = false;
+    for_each_paragraph(&doc, |paragraph| {
+        if !paragraph.text.is_empty() && !visible.contains(paragraph.text.as_str()) {
+            missing = true;
+        }
+    });
+    Ok(missing)
+}
+
+fn for_each_paragraph(doc: &Document, mut visit: impl FnMut(&crate::document::Paragraph)) {
+    for block in &doc.blocks {
+        match block {
+            crate::document::Block::Paragraph(paragraph) => visit(paragraph),
+            crate::document::Block::Table(table) => {
+                for row in &table.rows {
+                    for cell in row.iter().flatten() {
+                        for paragraph in &cell.paragraphs {
+                            visit(paragraph);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Concatenated text of every `<w:t>` run in `word/document.xml`, with
+/// `<w:tab/>` restored to a tab and XML entities decoded.
+fn document_xml_text(xml: &str) -> String {
+    // Tabs sit between runs in WordprocessingML; wrap them as text runs so
+    // the scanner below keeps them in place.
+    let xml = xml
+        .replace("<w:tab/>", "<w:t>\t</w:t>")
+        .replace("<w:tab />", "<w:t>\t</w:t>");
+    let mut out = String::new();
+    let mut rest = xml.as_str();
+    while let Some(at) = rest.find("<w:t") {
+        rest = &rest[at + 4..];
+        // `<w:tbl>`, `<w:tr>`, `<w:tc>` and friends are not text runs.
+        match rest.as_bytes().first() {
+            Some(b'>') => rest = &rest[1..],
+            Some(b' ') | Some(b'\t') | Some(b'\n') => {
+                let Some(close) = rest.find('>') else {
+                    break;
+                };
+                rest = &rest[close + 1..];
+            }
+            _ => continue,
+        }
+        let Some(end) = rest.find("</w:t>") else {
+            break;
+        };
+        out.push_str(&unescape_xml(&rest[..end]));
+        rest = &rest[end + 6..];
+    }
+    out
+}
+
+fn unescape_xml(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let Some(end) = rest.find(';') else {
+            out.push_str(rest);
+            return out;
+        };
+        let entity = &rest[1..end];
+        let decoded = match entity {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            _ => entity
+                .strip_prefix("#x")
+                .or_else(|| entity.strip_prefix("#X"))
+                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+                .or_else(|| entity.strip_prefix('#').and_then(|dec| dec.parse().ok()))
+                .and_then(char::from_u32),
+        };
+        if let Some(character) = decoded {
+            out.push(character);
+            rest = &rest[end + 1..];
+        } else {
+            out.push('&');
+            rest = &rest[1..];
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> Result<u16, EngineError> {
@@ -64,9 +183,9 @@ fn u32_at(bytes: &[u8], at: usize) -> Result<u32, EngineError> {
         .ok_or_else(|| format_error("the file ends in the middle of a zip record"))
 }
 
-/// The uncompressed bytes of `name` in a zip archive, or `None` when the
-/// archive has no such entry.
-fn stored_part(archive: &[u8], name: &str) -> Result<Option<Vec<u8>>, EngineError> {
+/// The bytes of `name` in a zip archive, or `None` when the archive has no
+/// such entry. Both stored (method 0) and deflated (method 8) entries are read.
+fn read_entry(archive: &[u8], name: &str) -> Result<Option<Vec<u8>>, EngineError> {
     // The end record is last, optionally followed by a comment of up to 64 KiB.
     let search_from = archive.len().saturating_sub(22 + 0xFFFF);
     let end = (search_from..archive.len().saturating_sub(21))
@@ -95,18 +214,23 @@ fn stored_part(archive: &[u8], name: &str) -> Result<Option<Vec<u8>>, EngineErro
             .get(at + 46..at + 46 + name_len)
             .ok_or_else(|| format_error("the zip directory is damaged"))?;
         if entry_name == name.as_bytes() {
-            if method != METHOD_STORED {
-                return Err(format_error(
-                    "the Angstrom document inside this file is compressed; open it in Angstrom and save again",
-                ));
-            }
             let local_name_len = u16_at(archive, local_offset + 26)? as usize;
             let local_extra_len = u16_at(archive, local_offset + 28)? as usize;
             let start = local_offset + 30 + local_name_len + local_extra_len;
             let data = archive.get(start..start + compressed_size).ok_or_else(|| {
                 format_error("the Angstrom document inside this file is cut short")
             })?;
-            return Ok(Some(data.to_vec()));
+            return match method {
+                METHOD_STORED => Ok(Some(data.to_vec())),
+                8 => crate::docx::inflate::inflate(data)
+                    .map(Some)
+                    .map_err(|message| {
+                        format_error(format!("the package entry is unreadable: {message}"))
+                    }),
+                _ => Err(format_error(
+                    "the package entry uses an unsupported compression method",
+                )),
+            };
         }
         at += 46 + name_len + extra_len + comment_len;
     }
@@ -176,5 +300,55 @@ mod tests {
         // A zip with the end record torn off is not a document.
         bytes.truncate(bytes.len() - 5);
         assert!(read_angst(&bytes).is_err());
+    }
+
+    #[test]
+    fn dual_view_mismatch_is_false_for_a_fresh_export_and_plain_json() {
+        let export = export_angst(&document_json(), &[]).unwrap();
+        assert!(!dual_view_mismatch(&export.bytes).unwrap());
+        assert!(!dual_view_mismatch(document_json().as_bytes()).unwrap());
+    }
+
+    #[test]
+    fn dual_view_mismatch_ignores_escapes_and_tabs_but_catches_edited_words() {
+        use crate::docx::zip::{zip, ZipPart};
+        let doc = Document::new(
+            DEFAULT_TEMPLATE.to_string(),
+            vec![
+                Block::Paragraph(Paragraph {
+                    id: "p1".to_string(),
+                    role: "Title".to_string(),
+                    text: "A & B <café>".to_string(),
+                    page: None,
+                }),
+                Block::Paragraph(Paragraph {
+                    id: "p2".to_string(),
+                    role: "Body".to_string(),
+                    text: "col\tone".to_string(),
+                    page: None,
+                }),
+            ],
+            vec![],
+        );
+        let json = doc.to_json().unwrap();
+        let export = export_angst(&json, &[]).unwrap();
+        assert!(!dual_view_mismatch(&export.bytes).unwrap());
+
+        // Same package, but the Word view had a phrase rewritten outside
+        // Angstrom while the embedded JSON stayed as exported.
+        let xml = "<?xml version=\"1.0\"?><w:document xmlns:w=\"w\"><w:body><w:p><w:r><w:t xml:space=\"preserve\">A &amp; B &lt;café&gt;</w:t></w:r></w:p><w:p><w:r><w:t>col</w:t><w:tab/><w:t>two</w:t></w:r></w:p></w:body></w:document>";
+        let bytes = zip(&[
+            ZipPart {
+                name: "word/document.xml".to_string(),
+                data: xml.as_bytes().to_vec(),
+                stored: true,
+            },
+            ZipPart {
+                name: NATIVE_PART.to_string(),
+                data: json.into_bytes(),
+                stored: true,
+            },
+        ]);
+        assert!(dual_view_mismatch(&bytes).unwrap());
     }
 }

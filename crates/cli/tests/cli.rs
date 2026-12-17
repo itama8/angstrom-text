@@ -391,3 +391,508 @@ fn export_docx_writes_a_word_package_with_embedded_fonts() {
     assert!(String::from_utf8_lossy(&duplicate.stderr).contains("already exists"));
     assert_eq!(fs::read(&out).unwrap(), bytes);
 }
+
+// --- Agent-facing CLI behaviours -----------------------------------------
+
+fn stored_zip(parts: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut directory = Vec::new();
+    for (name, data) in parts {
+        let offset = out.len() as u32;
+        let name = name.as_bytes();
+        out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        out.extend_from_slice(&20u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(name);
+        out.extend_from_slice(data);
+
+        directory.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        directory.extend_from_slice(&20u16.to_le_bytes());
+        directory.extend_from_slice(&20u16.to_le_bytes());
+        directory.extend_from_slice(&0u16.to_le_bytes());
+        directory.extend_from_slice(&0u16.to_le_bytes());
+        directory.extend_from_slice(&0u16.to_le_bytes());
+        directory.extend_from_slice(&0u16.to_le_bytes());
+        directory.extend_from_slice(&0u32.to_le_bytes());
+        directory.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        directory.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        directory.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        directory.extend_from_slice(&0u16.to_le_bytes());
+        directory.extend_from_slice(&0u16.to_le_bytes());
+        directory.extend_from_slice(&0u16.to_le_bytes());
+        directory.extend_from_slice(&0u16.to_le_bytes());
+        directory.extend_from_slice(&0u32.to_le_bytes());
+        directory.extend_from_slice(&offset.to_le_bytes());
+        directory.extend_from_slice(name);
+    }
+    let directory_offset = out.len() as u32;
+    out.extend_from_slice(&directory);
+    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&(parts.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(parts.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(directory.len() as u32).to_le_bytes());
+    out.extend_from_slice(&directory_offset.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out
+}
+
+#[test]
+fn template_reports_migrations_and_strict_refuses_to_write() {
+    let dir = temp_dir("migrate");
+    let p = |name: &str| dir.join(name);
+    let source = p("source.angst");
+    let templated = p("out.angst");
+    let strict = p("strict.angst");
+    let source_template = p("old.template");
+    let new_template = p("new.template");
+
+    fs::write(
+        &source_template,
+        "Body {}\nTitle {}\nKicker {}\nAssessment {}\nPage Wide { orientation: landscape; }\n",
+    )
+    .unwrap();
+    fs::write(&new_template, "Body {}\nTitle {}\n").unwrap();
+    ok(&["new", path_str(&source), path_str(&source_template)]);
+    // Style p1 as Kicker, add a table, and give the table a page.
+    ok(&[
+        "style-block",
+        path_str(&source),
+        path_str(&p("a.angst")),
+        "p1",
+        "Kicker",
+    ]);
+    let tsv = p("t.tsv");
+    fs::write(&tsv, "A\tB\n1\t2\n").unwrap();
+    ok(&[
+        "insert-table",
+        path_str(&p("a.angst")),
+        path_str(&p("b.angst")),
+        "p1",
+        path_str(&tsv),
+    ]);
+    ok(&[
+        "style-block",
+        path_str(&p("b.angst")),
+        path_str(&p("c.angst")),
+        "p2",
+        "Assessment",
+    ]);
+    ok(&[
+        "page",
+        path_str(&p("c.angst")),
+        path_str(&p("d.angst")),
+        "t1",
+        "t1",
+        "Wide",
+    ]);
+
+    let output = run(&[
+        "template",
+        path_str(&p("d.angst")),
+        path_str(&templated),
+        path_str(&new_template),
+    ]);
+    assert!(output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("role 'Kicker' -> 'Body': 1 paragraph(s)"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("role 'Assessment' -> 'Body': 0 paragraph(s), 1 cell paragraph(s)"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("page 'Wide' -> default: 1 block(s)"),
+        "{stderr}"
+    );
+    // stdout stays the terse write line
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        format!("wrote {}", path_str(&templated))
+    );
+
+    // --strict refuses with exit code 3 and leaves no output behind.
+    let refused = run(&[
+        "template",
+        "--strict",
+        path_str(&p("d.angst")),
+        path_str(&strict),
+        path_str(&new_template),
+    ]);
+    assert_eq!(refused.status.code(), Some(3));
+    assert!(!strict.exists(), "--strict must not write output");
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("--strict"));
+
+    // --json reports the same migration and keeps stderr clean.
+    let json_out = run(&[
+        "template",
+        "--json",
+        path_str(&p("d.angst")),
+        path_str(&p("json.angst")),
+        path_str(&new_template),
+    ]);
+    assert!(json_out.status.success());
+    assert!(json_out.stderr.is_empty());
+    let payload: serde_json::Value = serde_json::from_slice(&json_out.stdout).unwrap();
+    assert_eq!(payload["ok"], true);
+    let fallbacks = payload["changes"]["fallback_roles"].as_array().unwrap();
+    assert!(fallbacks
+        .iter()
+        .any(|entry| entry["from"] == "Kicker" && entry["paragraphs"] == 1));
+    assert!(fallbacks
+        .iter()
+        .any(|entry| entry["from"] == "Assessment" && entry["cells"] == 1));
+    assert_eq!(payload["changes"]["reset_pages"][0]["from"], "Wide");
+
+    // --strict with --json reports the refusal as JSON with details.
+    let refused_json = run(&[
+        "template",
+        "--json",
+        "--strict",
+        path_str(&p("d.angst")),
+        path_str(&p("nope.angst")),
+        path_str(&new_template),
+    ]);
+    assert_eq!(refused_json.status.code(), Some(3));
+    let payload: serde_json::Value = serde_json::from_slice(&refused_json.stdout).unwrap();
+    assert_eq!(payload["ok"], false);
+    assert_eq!(payload["error"]["code"], "refused");
+    assert!(!p("nope.angst").exists());
+}
+
+fn marked_document(dir: &Path) -> PathBuf {
+    let path = dir.join("marked.angst");
+    let template = "Body {}\nTitle {}\n";
+    let json = serde_json::json!({
+        "version": 2,
+        "template": template,
+        "blocks": [
+            {"type": "paragraph", "id": "p1", "role": "Title", "text": "Design basis"},
+            {"type": "paragraph", "id": "p2", "role": "Body", "text": "Second"}
+        ],
+        "marks": [{
+            "kind": "bold",
+            "from": {"id": "p1", "offset": 0},
+            "to": {"id": "p1", "offset": 6}
+        }]
+    });
+    fs::write(&path, json.to_string()).unwrap();
+    path
+}
+
+#[test]
+fn edit_moves_marks_with_surviving_text_and_warns_when_dropping() {
+    let dir = temp_dir("marks");
+    let source = marked_document(&dir);
+    let prefixed = dir.join("prefixed.angst");
+    let rewritten = dir.join("rewritten.angst");
+
+    let output = run(&[
+        "edit",
+        path_str(&source),
+        path_str(&prefixed),
+        "p1",
+        "Revised Design basis",
+    ]);
+    assert!(output.status.success());
+    let doc = read_doc(&prefixed);
+    assert_eq!(doc.marks[0].from.offset, 8);
+    assert_eq!(doc.marks[0].to.offset, 14);
+
+    let output = run(&[
+        "edit",
+        "--json",
+        path_str(&source),
+        path_str(&rewritten),
+        "p1",
+        "Completely new heading",
+    ]);
+    assert!(output.status.success());
+    let payload: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(payload["changes"]["marks_dropped"], 1);
+    assert_eq!(payload["warnings"].as_array().unwrap().len(), 1);
+    assert!(read_doc(&rewritten).marks.is_empty());
+}
+
+#[test]
+fn read_warns_when_the_word_view_disagrees_with_embedded_json() {
+    let dir = temp_dir("dual");
+    let source = dir.join("source.angst");
+    let dual = dir.join("dual.angst");
+    let tampered = dir.join("tampered.angst");
+    ok(&["new", path_str(&source)]);
+    ok(&[
+        "edit",
+        path_str(&source),
+        path_str(&dir.join("b.angst")),
+        "p1",
+        "Original phrase here",
+    ]);
+    ok(&[
+        "export-angst",
+        path_str(&dir.join("b.angst")),
+        path_str(&dual),
+    ]);
+
+    // A fresh dual package reads without a warning.
+    let clean = run(&["read", path_str(&dual)]);
+    assert!(clean.status.success());
+    assert!(!String::from_utf8_lossy(&clean.stderr).contains("word/document.xml"));
+
+    // Rewrite the Word view with a changed phrase while keeping the JSON.
+    let native = ok(&["read", path_str(&dual)]);
+    let xml = "<w:document xmlns:w=\"w\"><w:body><w:p><w:r><w:t>Changed phrase here</w:t></w:r></w:p></w:body></w:document>";
+    let bytes = stored_zip(&[
+        ("word/document.xml", xml.as_bytes()),
+        ("angst/document.json", native.as_bytes()),
+    ]);
+    fs::write(&tampered, bytes).unwrap();
+    let output = run(&["read", path_str(&tampered)]);
+    assert!(output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("word/document.xml differs from the embedded Angstrom document"),
+        "{stderr}"
+    );
+    // stdout is still the untouched embedded document
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Original phrase here"));
+}
+
+#[test]
+fn outline_table_and_insert_paragraph_work_for_agents() {
+    let dir = temp_dir("outline");
+    let p = |name: &str| dir.join(name);
+    let source = p("a.angst");
+    let with_para = p("b.angst");
+    let with_table = p("c.angst");
+    let frozen = p("d.angst");
+    ok(&["new", path_str(&source)]);
+    ok(&[
+        "edit",
+        path_str(&source),
+        path_str(&with_para),
+        "p1",
+        "Report title",
+    ]);
+    let inserted = run(&[
+        "insert-paragraph",
+        "--json",
+        path_str(&with_para),
+        path_str(&p("b2.angst")),
+        "p1",
+        "Body",
+        "Intro paragraph",
+    ]);
+    assert!(inserted.status.success());
+    let payload: serde_json::Value = serde_json::from_slice(&inserted.stdout).unwrap();
+    assert_eq!(payload["changes"]["id"], "p2");
+
+    let tsv = p("t.tsv");
+    fs::write(&tsv, "Parameter\tValue\nFlow\t50 m3/d\n").unwrap();
+    ok(&[
+        "insert-table",
+        path_str(&p("b2.angst")),
+        path_str(&with_table),
+        "p2",
+        path_str(&tsv),
+    ]);
+
+    // Flat freeze form now sets the freeze instead of silently clearing it.
+    ok(&[
+        "grid",
+        path_str(&with_table),
+        path_str(&frozen),
+        "t1",
+        r#"{"type":"freeze","rows":1}"#,
+    ]);
+    let doc = read_doc(&frozen);
+    let angstrom_engine::Block::Table(table) = &doc.blocks[2] else {
+        panic!("expected table");
+    };
+    assert_eq!(table.freeze.as_ref().map(|f| f.rows), Some(1));
+
+    let outline = ok(&["outline", path_str(&frozen)]);
+    let lines: Vec<&str> = outline.lines().collect();
+    assert_eq!(lines[0], "ID\tROLE\tMARKER\tPAGE\tTEXT");
+    assert!(lines
+        .iter()
+        .any(|line| line.starts_with("p1\tTitle\t") && line.contains("Report title")));
+    assert!(lines.iter().any(|line| line.starts_with("t1\ttable 2x2\t")));
+
+    let outline_json: serde_json::Value =
+        serde_json::from_str(&ok(&["outline", "--json", path_str(&frozen)])).unwrap();
+    let table_entry = outline_json
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == "t1")
+        .unwrap();
+    assert_eq!(table_entry["kind"], "table");
+    assert_eq!(table_entry["rows"], 2);
+    assert_eq!(table_entry["columns"], 2);
+    assert_eq!(table_entry["freeze"]["rows"], 1);
+
+    let table_out = ok(&["table", path_str(&frozen), "t1"]);
+    assert!(table_out.lines().next().unwrap().starts_with("ROW\tCOLUMN"));
+    assert!(table_out.contains("50 m3/d"));
+
+    let table_json: serde_json::Value =
+        serde_json::from_str(&ok(&["table", "--json", path_str(&frozen), "t1"])).unwrap();
+    assert_eq!(table_json["id"], "t1");
+    assert_eq!(table_json["freeze"]["rows"], 1);
+
+    // Cell errors name the table, its dimensions and the requested cell.
+    let error = run(&[
+        "set-cell",
+        path_str(&frozen),
+        path_str(&p("e.angst")),
+        "t1",
+        "3",
+        "1",
+        "x",
+    ]);
+    assert!(!error.status.success());
+    let stderr = String::from_utf8_lossy(&error.stderr);
+    assert!(
+        stderr.contains("table 't1' has 2 rows x 2 columns"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("cell (row 3, column 1) is out of range"),
+        "{stderr}"
+    );
+    assert!(!p("e.angst").exists());
+}
+
+#[test]
+fn apply_batch_is_atomic_and_reports_failing_operation() {
+    let dir = temp_dir("apply");
+    let p = |name: &str| dir.join(name);
+    let source = p("a.angst");
+    ok(&["new", path_str(&source)]);
+    let good_ops = p("good.json");
+    fs::write(
+        &good_ops,
+        r#"[
+            {"op":"edit","id":"p1","text":"Batch title"},
+            {"op":"insert-paragraph","after":"p1","role":"Body","text":"Second paragraph"},
+            {"op":"insert-table","after":"p2","content":"A\tB\n1\t2\n","format":"tsv"},
+            {"op":"set-cell","table":"t1","row":2,"column":2,"text":"9"},
+            {"op":"grid","table":"t1","grid":{"type":"freeze","rows":1}}
+        ]"#,
+    )
+    .unwrap();
+    let good_out = p("good.angst");
+    let output = run(&[
+        "apply",
+        "--json",
+        path_str(&source),
+        path_str(&good_out),
+        path_str(&good_ops),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let payload: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(payload["changes"]["operations"], 5);
+    let doc = read_doc(&good_out);
+    assert_eq!(doc.blocks.len(), 3);
+    let angstrom_engine::Block::Table(table) = &doc.blocks[2] else {
+        panic!("expected table");
+    };
+    assert_eq!(table.freeze.as_ref().map(|f| f.rows), Some(1));
+    assert_eq!(table.rows[1][1].as_ref().unwrap().paragraphs[0].text, "9");
+
+    // A failure part-way through reports the operation index and target and
+    // writes nothing.
+    let bad_ops = p("bad.json");
+    fs::write(
+        &bad_ops,
+        r#"[
+            {"op":"edit","id":"p1","text":"Should not persist"},
+            {"op":"set-cell","table":"t1","row":9,"column":1,"text":"x"}
+        ]"#,
+    )
+    .unwrap();
+    let bad_out = p("bad.angst");
+    let output = run(&[
+        "apply",
+        path_str(&source),
+        path_str(&bad_out),
+        path_str(&bad_ops),
+    ]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("operation 2 of 2 (set-cell t1)"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("unknown table id 't1'"), "{stderr}");
+    assert!(!bad_out.exists());
+
+    // Operations can also arrive on stdin.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_angstrom"))
+        .args(["apply", path_str(&source), path_str(&p("stdin.angst")), "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write as _;
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(br#"[{"op":"edit","id":"p1","text":"From stdin"}]"#)
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+    assert!(read_doc(&p("stdin.angst"))
+        .to_json()
+        .unwrap()
+        .contains("From stdin"));
+}
+
+#[test]
+fn per_command_help_and_json_errors_are_structured() {
+    let dir = temp_dir("help");
+    let p = |name: &str| dir.join(name);
+    let grid_help = run(&["grid", "--help"]);
+    assert!(grid_help.status.success());
+    let text = String::from_utf8_lossy(&grid_help.stdout);
+    assert!(text.contains("\"type\":\"freeze\""), "{text}");
+    assert!(text.contains("\"type\":\"merge\""), "{text}");
+
+    let outline_help = run(&["outline", "--help"]);
+    assert!(outline_help.status.success());
+    assert!(String::from_utf8_lossy(&outline_help.stdout).contains("angstrom outline"));
+
+    // Usage errors exit 2; with --json they print a structured error on stdout.
+    let bad = run(&["grid", "--json", "only-one-arg"]);
+    assert_eq!(bad.status.code(), Some(2));
+    let payload: serde_json::Value = serde_json::from_slice(&bad.stdout).unwrap();
+    assert_eq!(payload["ok"], false);
+    assert_eq!(payload["error"]["code"], "usage");
+
+    // Content errors exit 1 and keep the message intact.
+    let missing = run(&["read", "--json", path_str(&p("missing.angst"))]);
+    assert_eq!(missing.status.code(), Some(1));
+    let payload: serde_json::Value = serde_json::from_slice(&missing.stdout).unwrap();
+    assert_eq!(payload["error"]["code"], "error");
+    assert!(payload["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("cannot read"));
+}

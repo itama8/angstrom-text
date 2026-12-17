@@ -22,7 +22,7 @@ pub mod table_style;
 pub mod tables;
 pub mod template;
 
-pub use angst::{export_angst, read_angst, NATIVE_PART};
+pub use angst::{dual_view_mismatch, export_angst, read_angst, NATIVE_PART};
 pub use assist::{
     check as check_rules, complete as complete_rule, move_rule, next_value as next_rule_value,
     press as press_rule_key, rule_blocks, tidy as tidy_rules, Edit as RuleEdit, Look as RuleLook,
@@ -33,8 +33,10 @@ pub use clipboard::{
     TableClipboard, MAX_CELLS, MAX_INPUT_CHARS,
 };
 pub use document::{
-    apply_template, set_page, set_paragraph_text, style_block, toggle_mark, validate, Block, Cell,
-    CellValue, Document, Freeze, Mark, MarkKind, MarkPoint, Paragraph, Table, TemplateContext,
+    apply_template, apply_template_with_report, insert_paragraph, set_page, set_paragraph_text,
+    set_paragraph_text_with_report, style_block, toggle_mark, validate, Block, Cell, CellValue,
+    Document, Freeze, Mark, MarkKind, MarkPoint, PageRename, PageReset, Paragraph, RoleFallback,
+    RoleRename, Table, TemplateContext, TemplateMigration, TextEditReport, MIGRATION_SAMPLE_LIMIT,
 };
 pub use docx::{export_docx, DocxExport, FontFace};
 pub use draft::{check as check_draft, check_all as check_draft_all, Diagnostic};

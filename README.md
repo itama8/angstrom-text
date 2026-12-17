@@ -158,7 +158,14 @@ cargo build --release                     # native binary: target/release/angstr
 ./target/release/angstrom --help          # headless CLI usage
 ```
 
-Implemented CLI commands: `version`, `new`, `read`, `numbers`, `edit`, `style`, `style-block`, `page`, `insert-table`, `set-cell`, `grid`, `template`, `export-docx`, `export-angst`, `bench`, `launch`, `serve`, plus `--help` (running `angstrom` with no command is equivalent to `serve`). `serve` accepts `[--port N] [--host H] [--workspace DIRECTORY | --file report.angst] [--no-open]`.
+Implemented CLI commands: `version`, `new`, `read`, `numbers`, `outline`, `table`, `edit`, `style`, `style-block`, `page`, `insert-paragraph`, `insert-table`, `set-cell`, `grid`, `apply`, `template`, `export-docx`, `export-angst`, `bench`, `launch`, `serve`, plus per-command `--help` (`angstrom grid --help`, etc.; running `angstrom` with no command is equivalent to `serve`). `serve` accepts `[--port N] [--host H] [--workspace DIRECTORY | --file report.angst] [--no-open]`.
+
+Built for both people and agents: stdout carries the result, stderr carries diagnostics (migration reports, warnings). Pass `--json` to any command to get one JSON object on stdout (`ok`, `output`, `changes`, `warnings`, or a structured `error`) with a clean stderr. Exit codes are `0` ok, `1` content error, `2` usage error, `3` refused by `--strict`.
+
+- **Template switches report what they changed.** `angstrom template` lists every role that fell back to `Body` (top-level and table-cell paragraphs, with sample IDs), roles renamed in place, and named pages reset; `--strict` refuses to write (exit 3) when any assignment would be lost.
+- **`edit` keeps inline marks honest.** When the old text survives once in the new text (prefix/suffix insertion) marks move with it; on a rewrite marks anchored in that paragraph are dropped with a warning instead of staying on unrelated words.
+- **Dual-format `.angst` has one source of truth.** The embedded `angst/document.json` is authoritative; Angstrom never reads `word/document.xml`, and `read` warns when the Word view disagrees with the embedded document.
+- **`outline`, `table`, `insert-paragraph`, and `apply`** cover inspection and editing without hand-writing JSON; `apply` runs a JSON array of operations atomically (on failure it reports the operation index and target and writes nothing).
 
 Example headless workflow (output files are never overwritten):
 

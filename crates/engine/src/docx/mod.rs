@@ -14,10 +14,11 @@
 mod body;
 mod deflate;
 mod fonts;
+pub(crate) mod inflate;
 mod props;
 mod styles;
 mod xml;
-mod zip;
+pub(crate) mod zip;
 
 #[cfg(test)]
 mod tests;

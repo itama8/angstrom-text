@@ -52,6 +52,8 @@ A `.angst` file saved from the editor (**Save `.angst`**), the CLI (`angstrom ex
 
 `[Content_Types].xml` declares the part as `application/json`; Word ignores parts it has no relationship to. The engine reads the JSON back byte-for-byte, so opening a saved `.angst` in Angstrom loses nothing to the Word view. `export_angst` and `read_angst` in `crates/engine/src/angst.rs` implement both directions.
 
+**Which copy wins:** the embedded `angst/document.json` is the source of truth. Angstrom never reads `word/document.xml` when opening a file, so edits made to the Word view (in Word or by another tool) are ignored on reopen. `angstrom read` performs a conservative text check and warns on stderr when `word/document.xml` no longer contains the embedded document's paragraphs; editing in Word is not a supported two-way workflow.
+
 - **Plain JSON `.angst` files** (written by earlier builds and by workspace storage) still open: `read_angst` treats any input that does not start with a zip header as UTF-8 JSON.
 - **Workspace files** under `--workspace` stay plain JSON with internal revision metadata; only downloaded/saved `.angst` files are dual-format.
 - **Word fidelity** matches DOCX export: the Word view is a formatting-faithful copy, and layout notes reported on export apply to it.
@@ -192,11 +194,21 @@ Everything not written into the file is **derived at read time**: page breaks, m
 ```bash
 angstrom new doc.angst                                  # starter document with default template
 angstrom read doc.angst                                 # validate and print the document
+angstrom outline doc.angst                              # ids, roles, markers, pages, previews
+angstrom table doc.angst t1                             # inspect one table cell by cell
 angstrom edit doc.angst a.angst p1 "Water Supply Proposal"
-angstrom template a.angst b.angst templates/essay.template
-angstrom numbers b.angst                                # derived heading numbers, not stored in the file
-angstrom export-docx b.angst report.docx                # editable Word export
-angstrom export-angst b.angst saved.angst               # dual-format .angst (opens in Word too)
+angstrom insert-paragraph a.angst b.angst p1 Body "Design basis"
+angstrom template b.angst c.angst templates/essay.template   # reports role/page migrations
+angstrom template --strict c.angst d.angst templates/essay.template  # refuses if assignments would be lost
+angstrom numbers c.angst                                # derived heading numbers, not stored in the file
+angstrom grid c.angst d.angst t1 '{"type":"freeze","rows":1}'
+angstrom apply c.angst e.angst ops.json                 # batch operations, all-or-nothing
+angstrom export-docx e.angst report.docx                # editable Word export
+angstrom export-angst e.angst saved.angst               # dual-format .angst (opens in Word too)
 ```
+
+`edit` remaps inline marks when the old paragraph text survives once in the new text (for example a prefix insertion) and drops marks anchored in the paragraph with a warning when the text is rewritten.
+
+Output contract: stdout carries the result (`wrote path`, or the document/listing); stderr carries diagnostics. `--json` makes mutating commands print one JSON object (`ok`, `output`, `changes`, `warnings`) and keeps stderr clean. Exit codes: `0` ok, `1` content error, `2` usage error, `3` refused by `--strict`. Run `angstrom <COMMAND> --help` for usage and examples (including every `grid` operation and the `apply` batch schema).
 
 The CLI, the WASM bridge used by the browser editor, and `.angst`/DOCX export all call the same pure engine functions in `crates/engine`.

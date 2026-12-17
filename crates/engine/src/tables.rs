@@ -84,13 +84,13 @@ fn block_page(block: &Block) -> Option<&str> {
     }
 }
 
-struct IdAllocator {
+pub(crate) struct IdAllocator {
     used: HashSet<String>,
     next: usize,
 }
 
 impl IdAllocator {
-    fn for_document(doc: &Document) -> Self {
+    pub(crate) fn for_document(doc: &Document) -> Self {
         let mut used = HashSet::new();
         for block in &doc.blocks {
             match block {
@@ -112,7 +112,7 @@ impl IdAllocator {
         Self { used, next: 0 }
     }
 
-    fn next(&mut self, prefix: &str) -> String {
+    pub(crate) fn next(&mut self, prefix: &str) -> String {
         loop {
             self.next += 1;
             let candidate = format!("{prefix}{}", self.next);
@@ -228,12 +228,36 @@ pub fn set_cell(
     let Block::Table(table) = &doc.blocks[table_index] else {
         unreachable!()
     };
+    let row_count = table.rows.len();
+    let column_count = table.rows.iter().map(Vec::len).max().unwrap_or(0);
     let cell = table
         .rows
         .get(row)
         .and_then(|line| line.get(column))
         .and_then(Option::as_ref)
-        .ok_or_else(|| table_error("unknown or covered cell"))?;
+        .ok_or_else(|| {
+            let dims = format!(
+                "table '{}' has {} row{} x {} column{}",
+                table.id,
+                row_count,
+                if row_count == 1 { "" } else { "s" },
+                column_count,
+                if column_count == 1 { "" } else { "s" },
+            );
+            if row < row_count && column < column_count {
+                table_error(format!(
+                    "{dims}; cell (row {}, column {}) is covered by a merged cell",
+                    row + 1,
+                    column + 1
+                ))
+            } else {
+                table_error(format!(
+                    "{dims}; cell (row {}, column {}) is out of range",
+                    row + 1,
+                    column + 1
+                ))
+            }
+        })?;
 
     let normalized = normalize_newlines(text);
     let existing = cell
@@ -345,6 +369,11 @@ pub fn apply_grid(
 
     let height = table.rows.len();
     let mut width = table.rows[0].len();
+    let dims = format!(
+        "table '{table_id}' has {height} row{} x {width} column{}",
+        if height == 1 { "" } else { "s" },
+        if width == 1 { "" } else { "s" }
+    );
     let mut grid: Vec<Vec<usize>> = vec![vec![usize::MAX; width]; height];
     let mut cells: Vec<Cell> = Vec::new();
     let mut old_paragraph_ids: HashSet<String> = HashSet::new();
@@ -384,7 +413,13 @@ pub fn apply_grid(
             right,
         } => {
             if row > bottom || column > right || *bottom >= height || *right >= width {
-                return Err(table_error("merge range out of bounds"));
+                return Err(table_error(format!(
+                    "{dims}; merge range (row {}, column {})..(row {}, column {}) is out of bounds or reversed",
+                    row + 1,
+                    column + 1,
+                    bottom + 1,
+                    right + 1
+                )));
             }
             let rects = cell_rects(&grid, cells.len());
             let mut unique: Vec<usize> = Vec::new();
@@ -424,7 +459,11 @@ pub fn apply_grid(
         }
         GridOp::Split { row, column } => {
             if *row >= height || *column >= width {
-                return Err(table_error("split target out of bounds"));
+                return Err(table_error(format!(
+                    "{dims}; split target (row {}, column {}) is out of range",
+                    row + 1,
+                    column + 1
+                )));
             }
             let id = grid[*row][*column];
             let rects = cell_rects(&grid, cells.len());
@@ -454,7 +493,11 @@ pub fn apply_grid(
             let mut unique: Vec<usize> = Vec::new();
             for &(row, column) in targets {
                 if row >= height || column >= width {
-                    return Err(table_error("clear target out of bounds"));
+                    return Err(table_error(format!(
+                        "{dims}; clear target (row {}, column {}) is out of range",
+                        row + 1,
+                        column + 1
+                    )));
                 }
                 let id = grid[row][column];
                 if !unique.contains(&id) {
@@ -783,12 +826,26 @@ fn parse_grid_op_value(value: &Value) -> Result<GridOp, String> {
             Ok(GridOp::SetWidths(widths))
         }
         "freeze" => {
+            // Both `{"type":"freeze","rows":1,"columns":0}` and the nested
+            // `{"type":"freeze","freeze":{"rows":1,"columns":0}}` are accepted;
+            // a missing axis defaults to 0 and `null` clears the freeze.
             let freeze = match value.get("freeze") {
-                None | Some(Value::Null) => None,
+                Some(Value::Null) => None,
                 Some(object) => Some(Freeze {
                     rows: value_usize(object, "rows")?,
                     columns: value_usize(object, "columns")?,
                 }),
+                None => {
+                    let rows = value.get("rows").and_then(Value::as_u64);
+                    let columns = value.get("columns").and_then(Value::as_u64);
+                    match (rows, columns) {
+                        (None, None) => None,
+                        (rows, columns) => Some(Freeze {
+                            rows: rows.unwrap_or(0) as usize,
+                            columns: columns.unwrap_or(0) as usize,
+                        }),
+                    }
+                }
             };
             Ok(GridOp::SetFreeze(freeze))
         }
@@ -1255,5 +1312,54 @@ mod tests {
         )
         .unwrap();
         assert!(deleted.marks.is_empty());
+    }
+
+    #[test]
+    fn freeze_accepts_flat_and_nested_forms_and_clears() {
+        let flat = parse_grid_op_json(r#"{"type":"freeze","rows":1}"#).unwrap();
+        assert!(matches!(
+            flat,
+            GridOp::SetFreeze(Some(Freeze {
+                rows: 1,
+                columns: 0
+            }))
+        ));
+        let nested =
+            parse_grid_op_json(r#"{"type":"freeze","freeze":{"rows":2,"columns":1}}"#).unwrap();
+        assert!(matches!(
+            nested,
+            GridOp::SetFreeze(Some(Freeze {
+                rows: 2,
+                columns: 1
+            }))
+        ));
+        let cleared = parse_grid_op_json(r#"{"type":"freeze","freeze":null}"#).unwrap();
+        assert!(matches!(cleared, GridOp::SetFreeze(None)));
+        let empty = parse_grid_op_json(r#"{"type":"freeze"}"#).unwrap();
+        assert!(matches!(empty, GridOp::SetFreeze(None)));
+        let missing_type = parse_grid_op_json(r#"{"op":"freeze","rows":1}"#);
+        assert!(missing_type.unwrap_err().to_string().contains("'type'"));
+    }
+
+    #[test]
+    fn set_cell_error_names_table_dimensions_and_cell() {
+        let doc = fixture();
+        let template = template();
+        let err = set_cell(&doc, &template, "t1", 3, 1, "x")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("table 't1' has 3 rows x 3 columns"), "{err}");
+        assert!(
+            err.contains("cell (row 4, column 2) is out of range"),
+            "{err}"
+        );
+        // (row 1, column 3) is covered by the header's colspan=2 merge.
+        let err = set_cell(&doc, &template, "t1", 0, 2, "x")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("cell (row 1, column 3) is covered by a merged cell"),
+            "{err}"
+        );
     }
 }
