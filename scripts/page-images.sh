@@ -214,14 +214,37 @@ if ! pdftoppm "${args[@]}" "$pdf" "$work/page" >"$work/pdftoppm.log" 2>&1; then
   fail "pdftoppm could not rasterise the PDF"
 fi
 
-page_files=()
+# Poppler zero-pads page numbers to the width of the total page count
+# (page-01.png for an 11-page document, page-001.png for 100+). Parse each
+# numeric suffix in base 10 inside the staging directory, reject missing or
+# duplicate pages, and rename to canonical page-N.png before publishing.
+canonical="$(python3 - "$work" "$first" "$last" 2>"$work/pdftoppm.log" <<'PY'
+import os, re, sys
+work, first, last = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+found = {}
+for name in sorted(os.listdir(work)):
+    match = re.fullmatch(r"page-0*([0-9]+)\.png", name)
+    if not match:
+        continue
+    number = int(match.group(1))
+    if number in found:
+        sys.exit(f"duplicate rendered page number {number} ({found[number]} and {name})")
+    found[number] = name
+expected = list(range(first, last + 1))
+missing = [n for n in expected if n not in found]
+extra = [n for n in sorted(found) if n not in expected]
+if missing:
+    sys.exit("missing rendered page(s): " + ", ".join(map(str, missing)))
+if extra:
+    sys.exit("unexpected rendered page(s): " + ", ".join(map(str, extra)))
+for number in expected:
+    os.replace(os.path.join(work, found[number]), os.path.join(work, f"page-{number}.png"))
+print("\n".join(f"page-{number}.png" for number in expected))
+PY
+)" || fail "page rasterisation produced unexpected page files: $(cat "$work/pdftoppm.log")"
+mapfile -t page_files <<<"$canonical"
 rendered=()
 for ((page = first; page <= last; page++)); do
-  file="page-$page.png"
-  if [[ ! -s "$work/$file" ]]; then
-    fail "expected $file was not produced (the preview was not published)"
-  fi
-  page_files+=("$file")
   rendered+=("$page")
 done
 

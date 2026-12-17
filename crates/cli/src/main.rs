@@ -32,6 +32,25 @@ use angstrom_engine::{
 };
 use serde_json::{json, Value};
 
+/// Write one line to stdout; exit quietly when the reader closed the pipe
+/// (for example `angstrom outline big.angst | head -5`).
+fn out_line(arguments: std::fmt::Arguments<'_>) {
+    use std::io::Write as _;
+    let mut stdout = std::io::stdout().lock();
+    if writeln!(stdout, "{arguments}").is_err() {
+        std::process::exit(0);
+    }
+}
+
+macro_rules! outln {
+    () => {
+        out_line(format_args!(""))
+    };
+    ($($arg:tt)*) => {
+        out_line(format_args!($($arg)*))
+    };
+}
+
 #[derive(Debug)]
 struct CliError {
     message: String,
@@ -143,7 +162,7 @@ fn main() -> ExitCode {
                 if let Some(details) = &err.details {
                     payload["details"] = details.clone();
                 }
-                println!(
+                outln!(
                     "{}",
                     serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string())
                 );
@@ -167,7 +186,7 @@ fn run(args: &[String]) -> CliResult {
         }
         "version" | "--version" => {
             if wants_json(&args[1..]) {
-                println!(
+                outln!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "ok": true,
@@ -179,7 +198,7 @@ fn run(args: &[String]) -> CliResult {
                     .unwrap_or_default()
                 );
             } else {
-                println!(
+                outln!(
                     "angstrom {} (.angst v{}, build {})",
                     env!("CARGO_PKG_VERSION"),
                     DOCUMENT_VERSION,
@@ -301,137 +320,133 @@ impl Invocation {
 }
 
 fn print_help() {
-    println!("angstrom — sub-millisecond typesetting engine");
-    println!();
-    println!("Usage: angstrom [COMMAND] [--json] [ARGS]");
-    println!();
-    println!("With no command, starts the editor and opens it in your browser (same as 'serve').");
-    println!();
-    println!("Commands:");
-    println!(
+    outln!("angstrom — sub-millisecond typesetting engine");
+    outln!();
+    outln!("Usage: angstrom [COMMAND] [--json] [ARGS]");
+    outln!();
+    outln!("With no command, starts the editor and opens it in your browser (same as 'serve').");
+    outln!();
+    outln!("Commands:");
+    outln!(
         "  version                                       Print engine, schema and build versions"
     );
-    println!("  new OUTPUT [TEMPLATE_FILE]                    Create a new .angst v2 document");
-    println!(
-        "  read INPUT                                    Validate and print a document as JSON"
-    );
-    println!("  numbers INPUT                                 Print derived markers (id<TAB>marker<TAB>text)");
-    println!(
+    outln!("  new OUTPUT [TEMPLATE_FILE]                    Create a new .angst v2 document");
+    outln!("  read INPUT                                    Validate and print a document as JSON");
+    outln!("  numbers INPUT                                 Print derived markers (id<TAB>marker<TAB>text)");
+    outln!(
         "  outline INPUT                                 List blocks: id, role, marker, page, text"
     );
-    println!("  table INPUT TABLE_ID                          Inspect one table cell by cell");
-    println!("  edit INPUT OUTPUT PARAGRAPH_ID TEXT           Replace a paragraph's text (marks follow or drop)");
-    println!("  replace INPUT OUTPUT PARAGRAPH_ID FROM TO TEXT");
-    println!("                                                Replace a UTF-16 text range in one paragraph");
-    println!("  style INPUT OUTPUT PARAGRAPH_NUMBER ROLE      Restyle the Nth top-level paragraph (1-based)");
-    println!("  style-block INPUT OUTPUT PARAGRAPH_ID ROLE    Restyle one paragraph by id");
-    println!(
+    outln!("  table INPUT TABLE_ID                          Inspect one table cell by cell");
+    outln!("  edit INPUT OUTPUT PARAGRAPH_ID TEXT           Replace a paragraph's text (marks follow or drop)");
+    outln!("  replace INPUT OUTPUT PARAGRAPH_ID FROM TO TEXT");
+    outln!("                                                Replace a UTF-16 text range in one paragraph");
+    outln!("  style INPUT OUTPUT PARAGRAPH_NUMBER ROLE      Restyle the Nth top-level paragraph (1-based)");
+    outln!("  style-block INPUT OUTPUT PARAGRAPH_ID ROLE    Restyle one paragraph by id");
+    outln!(
         "  page INPUT OUTPUT FIRST_ID LAST_ID [NAME]     Set or clear named page for a block range"
     );
-    println!("  insert-paragraph INPUT OUTPUT AFTER_ID ROLE TEXT");
-    println!("                                                Insert a top-level paragraph after a block");
-    println!("  insert-table INPUT OUTPUT AFTER_ID FILE [--html|--tsv]");
-    println!(
+    outln!("  insert-paragraph INPUT OUTPUT AFTER_ID ROLE TEXT");
+    outln!("                                                Insert a top-level paragraph after a block");
+    outln!("  insert-table INPUT OUTPUT AFTER_ID FILE [--html|--tsv]");
+    outln!(
         "                                                Insert a table from clipboard HTML/TSV"
     );
-    println!("  set-cell INPUT OUTPUT TABLE_ID ROW COLUMN TEXT");
-    println!(
+    outln!("  set-cell INPUT OUTPUT TABLE_ID ROW COLUMN TEXT");
+    outln!(
         "                                                Replace cell text (1-based row/column)"
     );
-    println!("  grid INPUT OUTPUT TABLE_ID OP_JSON            Apply a grid op (see 'grid --help')");
-    println!("  apply INPUT OUTPUT OPS.json                   Apply a batch of ops atomically (see 'apply --help')");
-    println!("  template INPUT OUTPUT RULES_FILE [--strict]   Apply a new template, reporting migrations");
-    println!("  export-docx INPUT OUTPUT.docx                 Export as a Word file (named styles, embedded fonts)");
-    println!("  export-angst INPUT OUTPUT.angst               Save a dual-format .angst (opens in Word, reopens here)");
-    println!("  bench [PARAGRAPHS]                            Measure edit + markers + reflow (default 1000)");
-    println!("  launch [--port N] [--no-open]                  Open a shared workspace with a starter report");
-    println!("  serve [--port N] [--host H] [--workspace DIR | --file FILE] [--no-open]");
-    println!("                                                Editor in your browser + LAN URL/QR for phones");
-    println!();
-    println!("Options:");
-    println!("  --json      Print one JSON object on stdout and keep stderr clean. Every command");
-    println!(
+    outln!("  grid INPUT OUTPUT TABLE_ID OP_JSON            Apply a grid op (see 'grid --help')");
+    outln!("  apply INPUT OUTPUT OPS.json                   Apply a batch of ops atomically (see 'apply --help')");
+    outln!("  template INPUT OUTPUT RULES_FILE [--strict]   Apply a new template, reporting migrations");
+    outln!("  export-docx INPUT OUTPUT.docx                 Export as a Word file (named styles, embedded fonts)");
+    outln!("  export-angst INPUT OUTPUT.angst               Save a dual-format .angst (opens in Word, reopens here)");
+    outln!("  bench [PARAGRAPHS]                            Measure edit + markers + reflow (default 1000)");
+    outln!("  launch [--port N] [--no-open]                  Open a shared workspace with a starter report");
+    outln!("  serve [--port N] [--host H] [--workspace DIR | --file FILE] [--no-open]");
+    outln!("                                                Editor in your browser + LAN URL/QR for phones");
+    outln!();
+    outln!("Options:");
+    outln!("  --json      Print one JSON object on stdout and keep stderr clean. Every command");
+    outln!(
         "              that accepts it returns {{\"ok\":true, <data>, \"warnings\":[...]}}; errors"
     );
-    println!("              return {{\"ok\":false, \"error\":{{\"code\",\"message\"}}, \"details\"?:...}}.");
-    println!(
+    outln!("              return {{\"ok\":false, \"error\":{{\"code\",\"message\"}}, \"details\"?:...}}.");
+    outln!(
         "              `read --json` returns {{\"ok\",\"document\",\"warnings\"}}; `read` without"
     );
-    println!("              --json prints the document JSON alone (warnings on stderr).");
-    println!(
+    outln!("              --json prints the document JSON alone (warnings on stderr).");
+    outln!(
         "  --strict    Refuse (exit 3, nothing written) instead of warning when the input's Word"
     );
-    println!(
-        "              view disagrees with its embedded document, a template switch would lose"
-    );
-    println!("              roles/pages, or an edit would drop inline marks. Supported by every");
-    println!("              command that reads an .angst file; rejected where it has no effect.");
-    println!("  --          End option parsing (for text arguments that start with '-')");
-    println!("  Run 'angstrom <COMMAND> --help' for usage and an example.");
-    println!();
-    println!(
+    outln!("              view disagrees with its embedded document, a template switch would lose");
+    outln!("              roles/pages, or an edit would drop inline marks. Supported by every");
+    outln!("              command that reads an .angst file; rejected where it has no effect.");
+    outln!("  --          End option parsing (for text arguments that start with '-')");
+    outln!("  Run 'angstrom <COMMAND> --help' for usage and an example.");
+    outln!();
+    outln!(
         "Output files must not already exist. Paragraph numbers and table coordinates are 1-based."
     );
-    println!("Exit codes: 0 ok, 1 content error, 2 usage error, 3 refused by --strict.");
+    outln!("Exit codes: 0 ok, 1 content error, 2 usage error, 3 refused by --strict.");
 }
 
 fn print_command_help(command: &str) {
     match command {
-        "new" => println!(
+        "new" => outln!(
             "angstrom new [--json] OUTPUT [TEMPLATE_FILE]\n  Create a new .angst v2 document with one empty Title paragraph (p1).\n\nExample:\n  angstrom new report.angst\n  angstrom new report.angst templates/essay.template"
         ),
-        "read" => println!(
+        "read" => outln!(
             "angstrom read [--json] [--strict] INPUT\n  Validate INPUT and print the document as JSON on stdout. Reads plain JSON\n  .angst files and dual-format packages; the embedded JSON is authoritative.\n  A warning goes to stderr when word/document.xml disagrees with it.\n  Without --json stdout is the document JSON alone (so it can be saved or\n  compared); with --json stdout is {{ok, document, warnings}} and stderr stays\n  clean. --strict refuses with exit 3 on divergence.\n\nExample:\n  angstrom read report.angst > report.json\n  angstrom read --json report.angst"
         ),
-        "numbers" => println!(
+        "numbers" => outln!(
             "angstrom numbers [--json] [--strict] INPUT\n  Print derived markers for top-level paragraphs that have one:\n  id<TAB>marker<TAB>text. Paragraphs without a marker are omitted.\n  --json returns {{ok, markers:[{{id, marker, text}}], warnings}}.\n\nExample:\n  angstrom numbers report.angst"
         ),
-        "outline" => println!(
+        "outline" => outln!(
             "angstrom outline [--json] [--strict] INPUT\n  List top-level blocks with stable IDs, role, derived marker, page and a\n  short text preview. Tables show their dimensions instead of cells.\n  Human output is compact TSV with a header row. --json returns\n  {{ok, blocks:[...], warnings}}.\n\nExample:\n  angstrom outline report.angst\n  angstrom outline --json report.angst"
         ),
-        "table" => println!(
+        "table" => outln!(
             "angstrom table [--json] [--strict] INPUT TABLE_ID\n  Inspect one table without reading the whole report. Human output is TSV\n  (one line per cell paragraph, 1-based row/column, spans, paragraph ID,\n  role, text); the summary goes to stderr. --json returns\n  {{ok, table:{{...}}, warnings}}.\n\nExample:\n  angstrom table report.angst t1\n  angstrom table --json report.angst t1"
         ),
-        "edit" => println!(
+        "edit" => outln!(
             "angstrom edit [--json] [--strict] INPUT OUTPUT PARAGRAPH_ID TEXT\n  Replace a whole paragraph's text. If the old text survives once in the new\n  text (prefix/suffix insertion), inline marks move with it; otherwise marks\n  anchored in the paragraph are dropped with a warning (and --strict refuses).\n  To change only part of a paragraph and keep emphasis, use 'angstrom replace'.\n\nExample:\n  angstrom edit report.angst next.angst p1 \"Design basis\""
         ),
-        "replace" => println!(
+        "replace" => outln!(
             "angstrom replace [--json] [--strict] INPUT OUTPUT PARAGRAPH_ID FROM TO TEXT\n  Replace the UTF-16 half-open range [FROM, TO) inside one paragraph with\n  TEXT. Offsets use the same units as inline marks; a range with FROM == TO\n  inserts. Marks outside the range stay put; marks overlapping it adjust as\n  if the text were retyped. Use this for small edits that must keep bold or\n  italic on the untouched words.\n\nExample:\n  # change 'Design basis' to 'Design criteria' and keep 'Design' bold\n  angstrom replace report.angst next.angst p1 7 12 criteria"
         ),
-        "style" => println!(
+        "style" => outln!(
             "angstrom style [--json] [--strict] INPUT OUTPUT PARAGRAPH_NUMBER ROLE\n  Restyle the Nth top-level paragraph (1-based).\n\nExample:\n  angstrom style report.angst next.angst 2 Heading"
         ),
-        "style-block" => println!(
+        "style-block" => outln!(
             "angstrom style-block [--json] [--strict] INPUT OUTPUT PARAGRAPH_ID ROLE\n  Restyle one paragraph (top-level or in a table cell) by ID.\n\nExample:\n  angstrom style-block report.angst next.angst p4 Finding"
         ),
-        "page" => println!(
+        "page" => outln!(
             "angstrom page [--json] [--strict] INPUT OUTPUT FIRST_ID LAST_ID [NAME]\n  Put a contiguous run of top-level blocks on a named page; omit NAME to\n  return them to the default page.\n\nExample:\n  angstrom page report.angst next.angst t1 t1 Landscape"
         ),
-        "insert-paragraph" => println!(
+        "insert-paragraph" => outln!(
             "angstrom insert-paragraph [--json] [--strict] INPUT OUTPUT AFTER_ID ROLE TEXT\n  Insert a new top-level paragraph after the block AFTER_ID. The new\n  paragraph inherits AFTER_ID's page and gets the first free pN ID, which\n  is reported in --json changes.id.\n\nExample:\n  angstrom insert-paragraph report.angst next.angst p1 Body \"Design basis\""
         ),
-        "insert-table" => println!(
+        "insert-table" => outln!(
             "angstrom insert-table [--json] [--strict] INPUT OUTPUT AFTER_ID FILE [--html|--tsv]\n  Insert a table after the top-level block AFTER_ID from clipboard HTML or\n  TSV. The format is auto-detected unless --html or --tsv is given.\n\nExample:\n  printf 'Parameter\\tValue\\nFlow\\t50 m3/d\\n' > t.tsv\n  angstrom insert-table report.angst next.angst p1 t.tsv"
         ),
-        "set-cell" => println!(
+        "set-cell" => outln!(
             "angstrom set-cell [--json] [--strict] INPUT OUTPUT TABLE_ID ROW COLUMN TEXT\n  Replace a cell's text (1-based row/column). The cell is rewritten as a\n  whole: paragraphs in TEXT are split on newlines and matched by position,\n  so a one-line TEXT removes any extra paragraphs (the report counts them\n  and lists their IDs in removed_paragraph_ids). Inline marks on surviving\n  text move with it when the old paragraph text appears exactly once in\n  the new text (for example 'Flow' -> 'Peak Flow' keeps 'Flow' bold);\n  marks on rewritten or removed paragraphs are dropped and reported with\n  their paragraph IDs. --strict refuses (exit 3, nothing written) instead\n  of dropping marks. Unchanged text is a no-op. To edit part of a cell\n  paragraph and keep every paragraph and mark, use 'angstrom replace'.\n\nExample:\n  angstrom set-cell report.angst next.angst t1 2 2 \"75 m3/d\"\n  # keep all nine paragraphs of a cell: edit one range instead\n  angstrom replace report.angst next.angst p0075 0 0 \"Revised \""
         ),
-        "grid" => println!(
+        "grid" => outln!(
             "angstrom grid [--json] [--strict] INPUT OUTPUT TABLE_ID OP_JSON\n  Apply one table grid operation. OP_JSON is an object with a \"type\" key.\n  Coordinates are 1-based.\n\n  insert   {{\"type\":\"insert\",\"axis\":\"row|column\",\"index\":2,\"count\":1}}\n  delete   {{\"type\":\"delete\",\"axis\":\"row|column\",\"index\":2,\"count\":1}}\n  move     {{\"type\":\"move\",\"axis\":\"row|column\",\"index\":2,\"delta\":-1}}\n  merge    {{\"type\":\"merge\",\"row\":1,\"column\":1,\"bottom\":1,\"right\":2}}\n  split    {{\"type\":\"split\",\"row\":1,\"column\":1}}\n  clear    {{\"type\":\"clear\",\"cells\":[[2,1],[2,2]]}}\n  widths   {{\"type\":\"widths\",\"widths\":[120,200]}}  (null restores automatic)\n  freeze   {{\"type\":\"freeze\",\"rows\":1}} or {{\"type\":\"freeze\",\"freeze\":{{\"rows\":1,\"columns\":0}}}}\n           (null or {{}} clears the freeze)\n\nExamples:\n  angstrom grid a.angst b.angst t1 '{{\"type\":\"freeze\",\"rows\":1}}'\n  angstrom grid b.angst c.angst t1 '{{\"type\":\"insert\",\"axis\":\"row\",\"index\":2}}'\n  angstrom grid c.angst d.angst t1 '{{\"type\":\"merge\",\"row\":1,\"column\":1,\"bottom\":1,\"right\":2}}'"
         ),
-        "apply" => println!(
+        "apply" => outln!(
             "angstrom apply [--json] [--strict] INPUT OUTPUT OPS.json\n  Apply a JSON array of operations atomically. Operations run in order on\n  an in-memory copy; if operation N fails, its index and target are reported\n  and OUTPUT is not written. Use '-' to read the operations from stdin.\n\n  {{\"op\":\"edit\",\"id\":\"p1\",\"text\":\"...\"}}\n  {{\"op\":\"replace\",\"id\":\"p1\",\"from\":7,\"to\":12,\"text\":\"criteria\"}}\n  {{\"op\":\"style\",\"id\":\"p1\",\"role\":\"Heading\"}}\n  {{\"op\":\"insert-paragraph\",\"after\":\"p1\",\"role\":\"Body\",\"text\":\"...\",\"as\":\"basis\"}}\n  {{\"op\":\"page\",\"first\":\"t1\",\"last\":\"t1\",\"name\":\"Landscape\"}}  (omit or null name to clear)\n  {{\"op\":\"insert-table\",\"after\":\"$basis\",\"file\":\"t.tsv\",\"as\":\"tbl\"}}  (or \"content\":\"...\", optional \"format\":\"tsv|html\")\n  {{\"op\":\"set-cell\",\"table\":\"$tbl\",\"row\":2,\"column\":2,\"text\":\"...\"}}\n  {{\"op\":\"grid\",\"table\":\"$tbl\",\"grid\":{{\"type\":\"freeze\",\"rows\":1}}}}\n  {{\"op\":\"template\",\"file\":\"templates/essay.template\",\"strict\":false}}  (or \"content\":\"...\")\n\n  Aliases: insert-paragraph and insert-table may carry \"as\":\"name\". Later\n  operations refer to that ID as \"$name\" in id, after, first, last, table\n  or target fields, so a section can be built in reading order.\n\n  Strictness: the command-level --strict applies to every operation in the\n  batch (template migrations and edits that would drop marks). A per-op\n  \"strict\" must be a JSON boolean; any other type is an error. A refusal\n  exits 3, writes nothing, and keeps the operation index and target in\n  the structured error details.\n\nExample:\n  angstrom apply report.angst next.angst ops.json\n  cat ops.json | angstrom apply --json report.angst next.angst -"
         ),
-        "template" => println!(
+        "template" => outln!(
             "angstrom template [--json] [--strict] INPUT OUTPUT RULES_FILE\n  Apply a new template, migrating roles missing from it to Body and removed\n  named pages to the default page. A migration report goes to stderr (or\n  into --json changes); roles renamed in place are reported as renames.\n  --strict refuses to write (exit code 3) when any role would fall back to\n  Body, any named page would reset, or the input's Word view disagrees with\n  its embedded document.\n\nExample:\n  angstrom template report.angst eng.angst templates/engineering-report.template\n  angstrom template --strict report.angst eng.angst templates/engineering-report.template"
         ),
-        "export-docx" => println!(
+        "export-docx" => outln!(
             "angstrom export-docx [--json] [--strict] INPUT OUTPUT.docx\n  Export a Word file with named styles, tables and embedded fonts. Fidelity\n  warnings (for example frozen-header continuation labels) go to stderr.\n\nExample:\n  angstrom export-docx report.angst report.docx"
         ),
-        "export-angst" => println!(
+        "export-angst" => outln!(
             "angstrom export-angst [--json] [--strict] INPUT OUTPUT.angst\n  Save a dual-format .angst: a Word package that also embeds the native\n  Angstrom JSON. The embedded JSON is authoritative when reopened here.\n\nExample:\n  angstrom export-angst report.angst saved.angst"
         ),
-        "bench" => println!(
+        "bench" => outln!(
             "angstrom bench [PARAGRAPHS]\n  Measure edit + marker recount + reflow (default 1000 paragraphs).\n\nExample:\n  angstrom bench 1000"
         ),
         _ => print_help(),
@@ -532,7 +547,7 @@ fn report_result(
             "changes": changes,
             "warnings": warnings,
         });
-        println!(
+        outln!(
             "{}",
             serde_json::to_string_pretty(&payload).map_err(|err| err.to_string())?
         );
@@ -543,7 +558,7 @@ fn report_result(
         for warning in warnings {
             eprintln!("angstrom: warning: {warning}");
         }
-        println!("wrote {path}");
+        outln!("wrote {path}");
     }
     Ok(())
 }
@@ -679,7 +694,7 @@ fn cmd_read(inv: &Invocation) -> CliResult {
             "warnings": loaded.warnings,
         }))?;
     } else {
-        println!("{json}");
+        outln!("{json}");
     }
     Ok(())
 }
@@ -708,7 +723,7 @@ fn cmd_numbers(inv: &Invocation) -> CliResult {
             if inv.json {
                 entries.push(json!({"id": paragraph.id, "marker": marker, "text": paragraph.text}));
             } else {
-                println!("{}\t{}\t{}", paragraph.id, marker, paragraph.text);
+                outln!("{}\t{}\t{}", paragraph.id, marker, paragraph.text);
             }
         }
         marker_index += 1;
@@ -728,7 +743,7 @@ fn cmd_numbers(inv: &Invocation) -> CliResult {
 }
 
 fn print_json(value: &Value) -> CliResult {
-    println!(
+    outln!(
         "{}",
         serde_json::to_string_pretty(value).map_err(|err| err.to_string())?
     );
@@ -807,7 +822,7 @@ fn cmd_outline(inv: &Invocation) -> CliResult {
     for warning in &loaded.warnings {
         eprintln!("angstrom: warning: {warning}");
     }
-    println!("ID\tROLE\tMARKER\tPAGE\tTEXT");
+    outln!("ID\tROLE\tMARKER\tPAGE\tTEXT");
     for block in &doc.blocks {
         match block {
             Block::Paragraph(paragraph) => {
@@ -817,7 +832,7 @@ fn cmd_outline(inv: &Invocation) -> CliResult {
                     .flatten()
                     .unwrap_or_else(|| "-".to_string());
                 marker_index += 1;
-                println!(
+                outln!(
                     "{}\t{}\t{}\t{}\t{}",
                     paragraph.id,
                     paragraph.role,
@@ -835,7 +850,7 @@ fn cmd_outline(inv: &Invocation) -> CliResult {
                     }
                     None => "-".to_string(),
                 };
-                println!(
+                outln!(
                     "{}\ttable {}x{}\t-\t{}\t{}",
                     table.id,
                     rows,
@@ -887,14 +902,14 @@ fn cmd_table(inv: &Invocation) -> CliResult {
         freeze,
         table.page.as_deref().unwrap_or("default")
     );
-    println!("ROW\tCOLUMN\tROW_SPAN\tCOL_SPAN\tPARAGRAPH_ID\tROLE\tTEXT");
+    outln!("ROW\tCOLUMN\tROW_SPAN\tCOL_SPAN\tPARAGRAPH_ID\tROLE\tTEXT");
     for (row_index, row) in table.rows.iter().enumerate() {
         for (column_index, slot) in row.iter().enumerate() {
             let Some(cell) = slot else {
                 continue;
             };
             for paragraph in &cell.paragraphs {
-                println!(
+                outln!(
                     "{}\t{}\t{}\t{}\t{}\t{}\t{}",
                     row_index + 1,
                     column_index + 1,
@@ -1318,7 +1333,7 @@ fn report_export(inv: &Invocation, path: &str, bytes: &[u8], warnings: &[String]
             "changes": {"bytes": bytes.len()},
             "warnings": warnings,
         });
-        println!(
+        outln!(
             "{}",
             serde_json::to_string_pretty(&payload).map_err(|err| err.to_string())?
         );
@@ -1326,7 +1341,7 @@ fn report_export(inv: &Invocation, path: &str, bytes: &[u8], warnings: &[String]
         for warning in warnings {
             eprintln!("angstrom: warning: {warning}");
         }
-        println!(
+        outln!(
             "wrote {} ({} KiB, {} warning{})",
             path,
             bytes.len() / 1024,
@@ -1903,8 +1918,8 @@ fn cmd_bench(inv: &Invocation) -> CliResult {
             "warnings": [],
         }));
     }
-    println!("angstrom bench: {count} paragraphs, {iterations} runs");
-    println!(
+    outln!("angstrom bench: {count} paragraphs, {iterations} runs");
+    outln!(
         "  edit + marker recount + reflow: avg {average:.3} ms, min {best:.3} ms (target < 1.000 ms) {verdict}"
     );
     Ok(())

@@ -945,6 +945,9 @@ main.building article {
   }
   article {
     width: auto !important;
+    /* Screen scrolling clips landscape sheets in print and leaves a blank
+       trailing page; the print view is not a scroll container. */
+    overflow: visible !important;
   }
   .sheets {
     display: block !important;
