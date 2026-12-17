@@ -26,7 +26,7 @@ Most document tools force a bad trade-off: word processors let ad-hoc formatting
 
 ## One-click templates
 
-All four starter templates share a **15-role core contract** (`Title`, `Subtitle`, `Meta`, `Heading`, `Heading2`, `Heading3`, `Body`, `Point`, `Callout`, `Finding`, `Quote`, `Caption`, `TableCaption`, `FigureCaption`, `Note`). Switch templates at any time and your entire document restyles — fonts, scale, rhythm, numbering, and table rules — without touching a word. Any role missing from a target template migrates cleanly to `Body`.
+All sixteen starter templates share a **15-role core contract** (`Title`, `Subtitle`, `Meta`, `Heading`, `Heading2`, `Heading3`, `Body`, `Point`, `Callout`, `Finding`, `Quote`, `Caption`, `TableCaption`, `FigureCaption`, `Note`). Switch templates at any time and your entire document restyles — fonts, scale, rhythm, numbering, and table rules — without touching a word. Any role missing from a target template migrates cleanly to `Body`.
 
 <p align="center">
   <img src="media/template-swap.gif" alt="Switching the same document live across Proposal, Engineering Report, Essay, and Notes templates" width="100%" />
@@ -38,6 +38,18 @@ All four starter templates share a **15-role core contract** (`Title`, `Subtitle
 | **Engineering Report** (`templates/engineering-report.template`) | Dense, sober navy hierarchy, 3 numbered heading levels (`1.` / `1.1.` / `1.1.1.`), rust `Finding 1:` callouts, `R1.` recommendations, `[1]` IEEE references, and `Page 1 of 1` folios. |
 | **Essay** (`templates/essay.template`) | Classic editorial serif (`12/18 pt`), justified book measure, first-line indents with no paragraph gap, unnumbered italic headings, old-style prose numerals, and `* * *` breaks. |
 | **Notes** (`templates/notes.template`) | Compact all-sans structure (`Source Sans 3`), `Heading → Point` Enter flow, nested `–` details, `☐` actions, `→` decisions, and monospace `Code` blocks. |
+| **APA Paper** (`templates/apa-paper.template`) | US Letter, 12 pt Source Serif 4 double-spaced with 0.5 in first-line indents, centred title page, five-level APA headings, hanging-indent references, and top-right folios. |
+| **MLA Paper** (`templates/mla-paper.template`) | US Letter, 12 pt double-spaced with no extra paragraph spacing, left heading block roles, centred title, `Works Cited` heading, `Fig. 1.` captions, and hanging-indent references. |
+| **IEEE Paper** (`templates/ieee-paper.template`) | Single-column IEEE-style approximation: US Letter, 10 pt justified serif, 24 pt title, 9 pt bold abstract and keywords, numbered sections, 8 pt captions and `[1]` references, `TABLE 1` above tables. |
+| **Exam Paper** (`templates/exam-paper.template`) | A4, clear Source Sans 3, centred institution/paper header, numbered instructions, `Section 1` headings, derived `Question 1` and `(1)` parts, and padded answer space. |
+| **Assignment** (`templates/assignment.template`) | A4 worksheet layout with student meta lines, unnumbered section headings, derived `Question 1` / `(1)` prompts, and generous answer space. |
+| **Formal Letter** (`templates/formal-letter.template`) | A4 block business letter: letterhead, sender and recipient blocks, date, bold subject, salutation, body, closing and signature, enclosures, and no folio. |
+| **DIN 5008 Letter** (`templates/din-5008-letter.template`) | A4 German business letter layout: compact sender block, recipient field, right-aligned date, bold subject, Arial-substitute Source Sans 3 body, signature and enclosure lines. |
+| **Memo** (`templates/memo.template`) | A4 internal memorandum with tracked uppercase title, `TO/FROM/DATE/SUBJECT` meta lines, numbered points, `☐` actions, attachments, and signature block. |
+| **Software Doc** (`templates/software-doc.template`) | A4 printable docs skeleton: unnumbered sentence-case headings, monospace `Code` and `Endpoint` roles, numbered `Step` procedures, `Callout`/`Warning` blocks, and parameter tables. |
+| **Resume** (`templates/resume.template`) | A4 single-column ATS-friendly CV: name and contact block, tracked uppercase section headings, role/date meta lines, bullet points, and no folio. |
+| **Meeting Minutes** (`templates/meeting-minutes.template`) | A4 minutes with title and meeting meta, numbered agenda items, `→` decisions, `☐` actions, signature lines, and action tables. |
+| **Invoice** (`templates/invoice.template`) | A4 invoice with right-aligned title and meta, party blocks, line-item table with tabular numerals, right-aligned `Total` role, payment notes, and no folio. |
 
 Every template can be edited in place. Modified starter templates gain a **compare / reset** button in the template menu; resetting the library copy does not alter documents already using an earlier copy. The template library is shared across devices under `--workspace`, and browser-only otherwise.
 
@@ -135,7 +147,7 @@ angstrom-text/
 │   ├── wasm/     # Thin wasm-bindgen JSON bridge over the engine
 │   └── cli/      # Single native binary: headless CLI, `serve`, and shared `workspace`
 ├── web/          # Plain ES modules + CSS + prebuilt WASM (`web/pkg/`) + SIL OFL fonts (`web/fonts/`)
-├── templates/    # Starter templates: proposal, engineering-report, essay, notes
+├── templates/    # 16 starter templates: proposal, report, essay, notes, papers, letters, exam, memo, docs, resume, minutes, invoice
 ├── docs/         # `.angst` format (format.md), typographic rationale (report-formatting.md), document standards wiki (document-conventions.md) & LAN storage model (storage.md)
 ├── scripts/      # DOCX pagination check (check-docx-pagination.sh) & storage smoke check (check-storage.cjs)
 └── RULES.md      # Governing buildathon rules, guardrails, and compliance checklist

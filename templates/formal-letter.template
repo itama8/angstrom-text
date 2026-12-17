@@ -1,0 +1,301 @@
+Page {
+  size: A4;
+  orientation: portrait;
+  folio: none;
+}
+Page Landscape {
+  orientation: landscape;
+}
+Title {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 15pt;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 2pt;
+  next: Subtitle;
+  keep: next together;
+}
+Subtitle {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.35;
+  color: #4b5563;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 16pt;
+  next: Meta;
+}
+Meta {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.4;
+  color: #374151;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 2pt;
+  next: Meta;
+}
+Sender {
+  font-family: "Source Serif 4", serif;
+  font-size: 10.5pt;
+  line-height: 1.35;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 2pt;
+  next: Sender;
+}
+Recipient {
+  font-family: "Source Serif 4", serif;
+  font-size: 11pt;
+  line-height: 1.35;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 2pt;
+  next: Recipient;
+}
+Date {
+  font-family: "Source Serif 4", serif;
+  font-size: 11pt;
+  line-height: 1.35;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 14pt;
+  padding-bottom: 16pt;
+  next: Subject;
+}
+Subject {
+  font-family: "Source Serif 4", serif;
+  font-size: 11pt;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 12pt;
+  next: Salutation;
+  keep: next together;
+}
+Salutation {
+  font-family: "Source Serif 4", serif;
+  font-size: 11pt;
+  line-height: 1.4;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 10pt;
+  next: Body;
+}
+Heading {
+  font-family: "Source Serif 4", serif;
+  font-size: 11pt;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 8pt;
+  padding-bottom: 4pt;
+  next: Body;
+  keep: next together;
+}
+Heading2 {
+  font-family: "Source Serif 4", serif;
+  font-size: 10.5pt;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 6pt;
+  padding-bottom: 2pt;
+  next: Body;
+  keep: next together;
+}
+Heading3 {
+  font-family: "Source Serif 4", serif;
+  font-size: 10.5pt;
+  font-style: italic;
+  line-height: 1.35;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 4pt;
+  padding-bottom: 2pt;
+  next: Body;
+  keep: next together;
+}
+Body {
+  font-family: "Source Serif 4", serif;
+  font-size: 11pt;
+  line-height: 1.4;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 10pt;
+}
+Point {
+  font-family: "Source Serif 4", serif;
+  font-size: 11pt;
+  line-height: 1.4;
+  color: #111827;
+  text-align: left;
+  padding-left: 18pt;
+  text-indent: -11pt;
+  padding-bottom: 3pt;
+  marker: "•";
+  next: Point;
+}
+Callout {
+  font-family: "Source Serif 4", serif;
+  font-size: 10.5pt;
+  line-height: 1.4;
+  color: #374151;
+  text-align: left;
+  padding-left: 18pt;
+  padding-right: 18pt;
+  padding-bottom: 8pt;
+  next: Body;
+}
+Finding {
+  font-family: "Source Serif 4", serif;
+  font-size: 11pt;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 8pt;
+  next: Body;
+}
+Quote {
+  font-family: "Source Serif 4", serif;
+  font-size: 10.5pt;
+  font-style: italic;
+  line-height: 1.4;
+  color: #374151;
+  text-align: left;
+  padding-left: 24pt;
+  padding-right: 24pt;
+  padding-bottom: 8pt;
+  next: Body;
+}
+Caption {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9pt;
+  line-height: 1.35;
+  color: #4b5563;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 6pt;
+  next: Body;
+  keep: previous;
+}
+TableCaption {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9.5pt;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 8pt;
+  padding-bottom: 3pt;
+  marker: "Table 1:";
+  next: Body;
+  keep: next together;
+}
+FigureCaption {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9pt;
+  line-height: 1.35;
+  color: #4b5563;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 3pt;
+  padding-bottom: 8pt;
+  marker: "Figure 1:";
+  next: Body;
+  keep: previous;
+}
+Note {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9pt;
+  line-height: 1.35;
+  color: #4b5563;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 4pt;
+  next: Body;
+}
+Closing {
+  font-family: "Source Serif 4", serif;
+  font-size: 11pt;
+  line-height: 1.4;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 12pt;
+  padding-bottom: 2pt;
+  next: Signature;
+  keep: next together;
+}
+Signature {
+  font-family: "Source Serif 4", serif;
+  font-size: 11pt;
+  line-height: 1.4;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 26pt;
+  padding-bottom: 2pt;
+  next: Meta;
+  keep: next together;
+}
+Enclosure {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.4;
+  color: #374151;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 10pt;
+  padding-bottom: 2pt;
+  next: Enclosure;
+}
+Reference {
+  font-family: "Source Serif 4", serif;
+  font-size: 10pt;
+  line-height: 1.35;
+  color: #111827;
+  text-align: left;
+  padding-left: 18pt;
+  text-indent: -18pt;
+  padding-bottom: 2pt;
+  marker: "[1]";
+  next: Reference;
+}
+Table {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.35;
+  color: #111827;
+  font-variant-numeric: lining-nums tabular-nums;
+  header-font-weight: 600;
+  header-fill: none;
+  rule-top: 0.75pt #111827;
+  rule-header: 0.5pt #111827;
+  rule-bottom: 0.75pt #111827;
+  rule-rows: 0.25pt #d1d5db;
+  cell-padding-x: 6pt;
+  cell-padding-y: 3pt;
+  numeric-align: right;
+  width: full;
+  continued: "(continued)";
+}

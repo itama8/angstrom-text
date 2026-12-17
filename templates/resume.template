@@ -1,0 +1,225 @@
+Page {
+  size: A4;
+  orientation: portrait;
+  folio: none;
+}
+Page Landscape {
+  orientation: landscape;
+}
+Title {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 20pt;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 2pt;
+  next: Subtitle;
+  keep: next together;
+}
+Subtitle {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 11pt;
+  line-height: 1.35;
+  color: #374151;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 4pt;
+  next: Meta;
+}
+Meta {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9pt;
+  line-height: 1.45;
+  color: #4b5563;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 1pt;
+  next: Meta;
+}
+Heading {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 10pt;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 12pt;
+  padding-bottom: 3pt;
+  next: Body;
+  keep: next together;
+}
+Heading2 {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 10.5pt;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 7pt;
+  padding-bottom: 1pt;
+  next: Meta;
+  keep: next together;
+}
+Heading3 {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 10pt;
+  font-style: italic;
+  line-height: 1.35;
+  color: #374151;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 5pt;
+  padding-bottom: 1pt;
+  next: Body;
+  keep: next together;
+}
+Body {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 10pt;
+  line-height: 1.4;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 4pt;
+}
+Point {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 10pt;
+  line-height: 1.4;
+  color: #111827;
+  text-align: left;
+  padding-left: 14pt;
+  text-indent: -10pt;
+  padding-bottom: 2pt;
+  marker: "•";
+  next: Point;
+}
+Date {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9pt;
+  line-height: 1.35;
+  color: #4b5563;
+  text-align: right;
+  text-indent: 0pt;
+  padding-bottom: 2pt;
+  next: Body;
+}
+Callout {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 10pt;
+  line-height: 1.45;
+  color: #374151;
+  text-align: left;
+  padding-left: 14pt;
+  padding-right: 14pt;
+  padding-bottom: 6pt;
+  next: Body;
+}
+Finding {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 10pt;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 3pt;
+  next: Body;
+}
+Quote {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 10pt;
+  font-style: italic;
+  line-height: 1.4;
+  color: #374151;
+  text-align: left;
+  padding-left: 16pt;
+  padding-right: 16pt;
+  padding-bottom: 4pt;
+  next: Body;
+}
+Caption {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9pt;
+  line-height: 1.35;
+  color: #4b5563;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 4pt;
+  next: Body;
+  keep: previous;
+}
+TableCaption {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9.5pt;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #111827;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 6pt;
+  padding-bottom: 2pt;
+  marker: "Table 1:";
+  next: Body;
+  keep: next together;
+}
+FigureCaption {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9pt;
+  line-height: 1.35;
+  color: #4b5563;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 2pt;
+  padding-bottom: 6pt;
+  marker: "Figure 1:";
+  next: Body;
+  keep: previous;
+}
+Note {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9pt;
+  line-height: 1.35;
+  color: #4b5563;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 3pt;
+  next: Body;
+}
+Reference {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.35;
+  color: #111827;
+  text-align: left;
+  padding-left: 16pt;
+  text-indent: -16pt;
+  padding-bottom: 2pt;
+  marker: "[1]";
+  next: Reference;
+}
+Table {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9pt;
+  line-height: 1.35;
+  color: #111827;
+  font-variant-numeric: lining-nums tabular-nums;
+  header-font-weight: 600;
+  header-fill: #f3f4f6;
+  rule-top: 0.75pt #111827;
+  rule-header: 0.5pt #111827;
+  rule-bottom: 0.75pt #111827;
+  rule-rows: 0.25pt #d1d5db;
+  cell-padding-x: 5pt;
+  cell-padding-y: 2.5pt;
+  numeric-align: right;
+  width: full;
+  continued: "(continued)";
+}

@@ -114,10 +114,10 @@ Use near-black body text (`#1a1d21`–`#222222`) and at most one structural acce
 
 ---
 
-## 3. Four starter templates (`templates/`)
+## 3. Starter templates (`templates/`)
 
 ### 3.1 Shared 15-role core contract
-All four starter templates define the same **15 core roles**, styled in each template’s voice:
+All sixteen starter templates define the same **15 core roles**, styled in each template’s voice:
 
 ```text
 Title  Subtitle  Meta
@@ -126,7 +126,7 @@ Body  Point  Callout  Finding  Quote
 Caption  TableCaption  FigureCaption  Note
 ```
 
-Each template also adds domain-specific extra roles. When switching templates, `apply_template` maps any role missing from the target template to `Body`, while documents written with only the 15 core roles swap losslessly across all four templates.
+Each template also adds domain-specific extra roles. When switching templates, `apply_template` maps any role missing from the target template to `Body`, while documents written with only the 15 core roles swap losslessly across all sixteen templates.
 
 ### 3.2 Starter template overview
 
@@ -139,7 +139,34 @@ Authoritative rule definitions live directly in `templates/` (so this doc never 
 | [`templates/essay.template`](../templates/essay.template) | Quiet bookish editorial; centered serif title, tracked sans byline, first-line indents, no paragraph gap. | Source Serif 4 `12 pt / 1.5`, justified, `15 pt` indent, `36 pt` side padding, `oldstyle-nums proportional-nums`; folio `"1"` bottom-center. | Unnumbered italic headings (`next: Lead`), Chicago captions (`Table 1.`, `Figure 1.`); extras: `Lead`, `Break` (`* * *`), `Footnote` (`1`). | `10.5 pt`, tabular lining numerals, no row rules (`rule-rows: none`), `width: auto`. |
 | [`templates/notes.template`](../templates/notes.template) | Compact, scannable all-sans notes with green accent (`#1f6f5c`) and `Heading → Point` flow. | Source Sans 3 `11 pt / 1.4`, ragged right, `5 pt` gap; folio `"1"` bottom-right. | `1.`, `1.1.`, static `Finding:`, `Table 1:`, `Figure 1:`; extras: `Detail` (`–`), `Action` (`☐`), `Decision` (`→`), `Code` (monospace, `keep: together`). | `10 pt`, tabular lining numerals, `#f3f4f6` header fill, `#1f2933` booktabs rules, `width: full`. |
 
-All four templates set `keep: next together` on titles/headings, `keep: next` on table/schedule captions, and `keep: previous` on figure/general captions.
+All four original templates set `keep: next together` on titles/headings, `keep: next` on table/schedule captions, and `keep: previous` on figure/general captions.
+
+### 3.3 Day-0 document templates
+
+Twelve format-specific templates implement the Tier 1 shortlist from
+[`docs/document-conventions.md`](document-conventions.md). They follow the same
+core contract and `keep` rules (APA places figure titles above figures, so its
+`FigureCaption` keeps `next`).
+
+| Template file | Format | Body & page | Numbering & extras |
+| --- | --- | --- | --- |
+| [`templates/apa-paper.template`](../templates/apa-paper.template) | APA 7 student paper | US Letter, Source Serif 4 `12 pt / 2.0`, `36 pt` first-line indent, folio top-right | `Table 1`, `Figure 1`; extras: `Abstract`, `Keywords`, `TableTitle`, `Reference` |
+| [`templates/mla-paper.template`](../templates/mla-paper.template) | MLA 9 paper | US Letter, Source Serif 4 `12 pt / 2.0`, `36 pt` indent, folio top-right | `Table 1`, `Fig. 1.`; extras: `WorksCitedHeading`, `Reference` |
+| [`templates/ieee-paper.template`](../templates/ieee-paper.template) | IEEE conference (single-column approximation) | US Letter, Source Serif 4 `10 pt / 1.15` justified, no folio | `1.`, `1.1.`, `TABLE 1`, `Fig. 1.`, `[1]`; extras: `Abstract`, `Keywords`, `Reference` |
+| [`templates/exam-paper.template`](../templates/exam-paper.template) | Exam / question paper | A4, Source Sans 3 `11 pt / 1.45`, `Page 1 of 1` bottom-centre | `Section 1`, `Question 1`, `(1)`; extras: `Instruction`, `Question`, `Part`, `Answer`, `Marks` |
+| [`templates/assignment.template`](../templates/assignment.template) | Assignment / worksheet | A4, Source Sans 3 `11 pt / 1.5`, `Page 1 of 1` bottom-centre | `Question 1`, `(1)`; extras: `Question`, `Part`, `Answer` |
+| [`templates/formal-letter.template`](../templates/formal-letter.template) | International block business letter | A4, Source Serif 4 `11 pt / 1.4`, no folio | no markers; extras: `Sender`, `Recipient`, `Date`, `Subject`, `Salutation`, `Closing`, `Signature`, `Enclosure` |
+| [`templates/din-5008-letter.template`](../templates/din-5008-letter.template) | DIN 5008 German business letter | A4, Source Sans 3 `11 pt / 1.4`, right-aligned date, no folio | no markers; extras: `Recipient`, `Date`, `Subject`, `Salutation`, `Closing`, `Signature`, `Enclosure` |
+| [`templates/memo.template`](../templates/memo.template) | Internal memo / briefing | A4, Source Serif 4 `11 pt / 1.45`, `Page 1 of 1` bottom-centre | `1.`, `1.1.`, `☐`; extras: `Action`, `Attachment`, `Signature` |
+| [`templates/software-doc.template`](../templates/software-doc.template) | Printable software / API docs | A4, Source Sans 3 `10.5 pt / 1.55`, `Page 1 of 1` bottom-centre | unnumbered headings, `1.` steps; extras: `Step`, `Code`, `Endpoint`, `Warning` |
+| [`templates/resume.template`](../templates/resume.template) | ATS-friendly resume / CV | A4, Source Sans 3 `10 pt / 1.4`, no folio | no markers; extra: `Date` |
+| [`templates/meeting-minutes.template`](../templates/meeting-minutes.template) | Meeting minutes | A4, Source Serif 4 `10.5 pt / 1.45`, `Page 1 of 1` bottom-centre | `1.`, `1.1.`, `☐`, `→`; extras: `Action`, `Decision`, `Signature` |
+| [`templates/invoice.template`](../templates/invoice.template) | Invoice / receipt | A4, Source Sans 3 `10 pt / 1.4`, no folio | no markers; extras: `PartyLabel`, `Party`, `Total`, `Signature` |
+
+Known approximations are documented in the templates wiki: fixed 24 mm margins,
+no two-column IEEE layout, no true footnotes, no running header beyond the
+folio, and system monospace for `Code`/`Endpoint` (not embedded in DOCX).
+
 
 ---
 

@@ -132,7 +132,23 @@ fn valid_catalog(data: &Value) -> bool {
         overrides.iter().all(|(id, source)| {
             matches!(
                 id.as_str(),
-                "default" | "proposal" | "engineering-report" | "essay" | "notes"
+                "default"
+                    | "proposal"
+                    | "engineering-report"
+                    | "essay"
+                    | "notes"
+                    | "apa-paper"
+                    | "mla-paper"
+                    | "ieee-paper"
+                    | "exam-paper"
+                    | "assignment"
+                    | "formal-letter"
+                    | "din-5008-letter"
+                    | "memo"
+                    | "software-doc"
+                    | "resume"
+                    | "meeting-minutes"
+                    | "invoice"
             ) && valid_source(source)
         })
     })

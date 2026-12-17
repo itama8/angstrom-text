@@ -3348,6 +3348,18 @@ const BUILT_IN_TEMPLATES = [
   { id: "engineering-report", label: "Engineering Report" },
   { id: "essay", label: "Essay" },
   { id: "notes", label: "Notes" },
+  { id: "apa-paper", label: "APA Paper" },
+  { id: "mla-paper", label: "MLA Paper" },
+  { id: "ieee-paper", label: "IEEE Paper" },
+  { id: "exam-paper", label: "Exam Paper" },
+  { id: "assignment", label: "Assignment" },
+  { id: "formal-letter", label: "Formal Letter" },
+  { id: "din-5008-letter", label: "DIN 5008 Letter" },
+  { id: "memo", label: "Memo" },
+  { id: "software-doc", label: "Software Doc" },
+  { id: "resume", label: "Resume" },
+  { id: "meeting-minutes", label: "Meeting Minutes" },
+  { id: "invoice", label: "Invoice" },
 ];
 
 function savedTemplates() {

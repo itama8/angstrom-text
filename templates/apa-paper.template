@@ -1,0 +1,251 @@
+Page {
+  size: Letter;
+  orientation: portrait;
+  folio: "1";
+  folio-position: top-right;
+}
+Page Landscape {
+  orientation: landscape;
+}
+Title {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  font-weight: 600;
+  line-height: 2;
+  color: #000000;
+  text-align: center;
+  text-indent: 0pt;
+  padding-top: 72pt;
+  padding-bottom: 0pt;
+  next: Subtitle;
+  keep: next together;
+}
+Subtitle {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  line-height: 2;
+  color: #000000;
+  text-align: center;
+  text-indent: 0pt;
+  padding-bottom: 0pt;
+  next: Meta;
+  keep: next together;
+}
+Meta {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  line-height: 2;
+  color: #000000;
+  text-align: center;
+  text-indent: 0pt;
+  padding-bottom: 0pt;
+  next: Meta;
+}
+Abstract {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  font-weight: 600;
+  line-height: 2;
+  color: #000000;
+  text-align: center;
+  text-indent: 0pt;
+  padding-bottom: 0pt;
+  next: Body;
+  keep: next together;
+}
+Keywords {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  font-style: italic;
+  line-height: 2;
+  color: #000000;
+  text-align: left;
+  text-indent: 36pt;
+  padding-bottom: 0pt;
+  next: Body;
+}
+Heading {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  font-weight: 600;
+  line-height: 2;
+  color: #000000;
+  text-align: center;
+  text-indent: 0pt;
+  padding-top: 0pt;
+  padding-bottom: 0pt;
+  next: Body;
+  keep: next together;
+}
+Heading2 {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  font-weight: 600;
+  line-height: 2;
+  color: #000000;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 0pt;
+  padding-bottom: 0pt;
+  next: Body;
+  keep: next together;
+}
+Heading3 {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  font-weight: 600;
+  font-style: italic;
+  line-height: 2;
+  color: #000000;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 0pt;
+  padding-bottom: 0pt;
+  next: Body;
+  keep: next together;
+}
+Body {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  line-height: 2;
+  color: #000000;
+  text-align: left;
+  text-indent: 36pt;
+  padding-bottom: 0pt;
+}
+Point {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  line-height: 2;
+  color: #000000;
+  text-align: left;
+  padding-left: 36pt;
+  text-indent: -18pt;
+  padding-bottom: 0pt;
+  marker: "•";
+  next: Point;
+}
+Callout {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  line-height: 2;
+  color: #000000;
+  text-align: left;
+  padding-left: 36pt;
+  text-indent: 0pt;
+  padding-bottom: 0pt;
+  next: Body;
+}
+Finding {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  font-weight: 600;
+  line-height: 2;
+  color: #000000;
+  text-align: left;
+  text-indent: 36pt;
+  padding-bottom: 0pt;
+  next: Body;
+}
+Quote {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  line-height: 2;
+  color: #000000;
+  text-align: left;
+  padding-left: 36pt;
+  text-indent: 0pt;
+  padding-bottom: 0pt;
+  next: Body;
+}
+Caption {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  line-height: 1.5;
+  color: #000000;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 6pt;
+  next: Body;
+  keep: previous;
+}
+TableCaption {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #000000;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 12pt;
+  padding-bottom: 2pt;
+  marker: "Table 1";
+  next: Body;
+  keep: next together;
+}
+TableTitle {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  font-style: italic;
+  line-height: 1.5;
+  color: #000000;
+  text-align: left;
+  text-indent: 0pt;
+  padding-bottom: 6pt;
+  next: Body;
+  keep: next;
+}
+FigureCaption {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #000000;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 6pt;
+  padding-bottom: 2pt;
+  marker: "Figure 1";
+  next: Body;
+  keep: next;
+}
+Note {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  line-height: 1.5;
+  color: #000000;
+  text-align: left;
+  text-indent: 0pt;
+  padding-top: 4pt;
+  padding-bottom: 6pt;
+  next: Body;
+}
+Reference {
+  font-family: "Source Serif 4", serif;
+  font-size: 12pt;
+  line-height: 2;
+  color: #000000;
+  text-align: left;
+  padding-left: 36pt;
+  text-indent: -36pt;
+  padding-bottom: 0pt;
+  next: Reference;
+}
+Table {
+  font-family: "Source Serif 4", serif;
+  font-size: 11pt;
+  line-height: 1.3;
+  color: #000000;
+  font-variant-numeric: lining-nums tabular-nums;
+  header-font-weight: 600;
+  header-fill: none;
+  rule-top: 0.5pt #000000;
+  rule-header: 0.5pt #000000;
+  rule-bottom: 0.5pt #000000;
+  rule-rows: none;
+  cell-padding-x: 6pt;
+  cell-padding-y: 3pt;
+  numeric-align: right;
+  width: full;
+  continued: "(continued)";
+}

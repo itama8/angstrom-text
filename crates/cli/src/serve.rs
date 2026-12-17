@@ -23,10 +23,72 @@ use crate::fonts::{
     SANS_REGULAR, SANS_SEMIBOLD, SERIF_ITALIC, SERIF_REGULAR, SERIF_SEMIBOLD, SERIF_SEMIBOLD_ITALIC,
 };
 
-const TEMPLATE_PROPOSAL: &str = include_str!("../../../templates/proposal.template");
-const TEMPLATE_REPORT: &str = include_str!("../../../templates/engineering-report.template");
-const TEMPLATE_ESSAY: &str = include_str!("../../../templates/essay.template");
-const TEMPLATE_NOTES: &str = include_str!("../../../templates/notes.template");
+const TEMPLATES: [(&str, &str); 16] = [
+    (
+        "/templates/proposal.template",
+        include_str!("../../../templates/proposal.template"),
+    ),
+    (
+        "/templates/engineering-report.template",
+        include_str!("../../../templates/engineering-report.template"),
+    ),
+    (
+        "/templates/essay.template",
+        include_str!("../../../templates/essay.template"),
+    ),
+    (
+        "/templates/notes.template",
+        include_str!("../../../templates/notes.template"),
+    ),
+    (
+        "/templates/apa-paper.template",
+        include_str!("../../../templates/apa-paper.template"),
+    ),
+    (
+        "/templates/mla-paper.template",
+        include_str!("../../../templates/mla-paper.template"),
+    ),
+    (
+        "/templates/ieee-paper.template",
+        include_str!("../../../templates/ieee-paper.template"),
+    ),
+    (
+        "/templates/exam-paper.template",
+        include_str!("../../../templates/exam-paper.template"),
+    ),
+    (
+        "/templates/assignment.template",
+        include_str!("../../../templates/assignment.template"),
+    ),
+    (
+        "/templates/formal-letter.template",
+        include_str!("../../../templates/formal-letter.template"),
+    ),
+    (
+        "/templates/din-5008-letter.template",
+        include_str!("../../../templates/din-5008-letter.template"),
+    ),
+    (
+        "/templates/memo.template",
+        include_str!("../../../templates/memo.template"),
+    ),
+    (
+        "/templates/software-doc.template",
+        include_str!("../../../templates/software-doc.template"),
+    ),
+    (
+        "/templates/resume.template",
+        include_str!("../../../templates/resume.template"),
+    ),
+    (
+        "/templates/meeting-minutes.template",
+        include_str!("../../../templates/meeting-minutes.template"),
+    ),
+    (
+        "/templates/invoice.template",
+        include_str!("../../../templates/invoice.template"),
+    ),
+];
 
 struct ServerState {
     file: Option<PathBuf>,
@@ -53,14 +115,13 @@ fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/fonts/SourceSerif4-SemiboldIt.ttf" => ("font/ttf", SERIF_SEMIBOLD_ITALIC),
         "/fonts/SourceSans3-Regular.ttf" => ("font/ttf", SANS_REGULAR),
         "/fonts/SourceSans3-Semibold.ttf" => ("font/ttf", SANS_SEMIBOLD),
-        "/templates/proposal.template" => {
-            ("text/plain; charset=utf-8", TEMPLATE_PROPOSAL.as_bytes())
+        _ if TEMPLATES.iter().any(|(route, _)| *route == path) => {
+            let (_, source) = TEMPLATES
+                .iter()
+                .find(|(route, _)| *route == path)
+                .expect("matched above");
+            ("text/plain; charset=utf-8", source.as_bytes())
         }
-        "/templates/engineering-report.template" => {
-            ("text/plain; charset=utf-8", TEMPLATE_REPORT.as_bytes())
-        }
-        "/templates/essay.template" => ("text/plain; charset=utf-8", TEMPLATE_ESSAY.as_bytes()),
-        "/templates/notes.template" => ("text/plain; charset=utf-8", TEMPLATE_NOTES.as_bytes()),
         _ => return None,
     })
 }
@@ -448,7 +509,13 @@ fn run_server(args: &[String], launch_path: Option<PathBuf>) -> Result<(), Strin
         .map_err(|err| format!("Cannot open workspace: {err}"))?;
     if guided {
         if let Some(workspace) = &workspace {
-            workspace.seed_sample(TEMPLATE_PROPOSAL)?;
+            workspace.seed_sample(
+                TEMPLATES
+                    .iter()
+                    .find(|(route, _)| *route == "/templates/proposal.template")
+                    .map(|(_, source)| *source)
+                    .expect("proposal template is embedded"),
+            )?;
         }
         println!("Keep this window open while you write. Only use on a trusted network.");
     }
