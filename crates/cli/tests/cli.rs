@@ -1544,7 +1544,12 @@ fn set_cell_reports_removed_paragraphs_for_whole_cell_writes() {
         serde_json::json!([first_id])
     );
     let warnings = payload["warnings"].as_array().unwrap();
-    assert!(warnings[0].as_str().unwrap().contains(&first_id));
+    assert_eq!(warnings.len(), 2);
+    assert!(warnings[0]
+        .as_str()
+        .unwrap()
+        .contains("removed 2 paragraph(s) from the cell: cell-b, cell-c"));
+    assert!(warnings[1].as_str().unwrap().contains(&first_id));
 
     // Human mode reports the removed paragraphs on stderr.
     let human = run(&[

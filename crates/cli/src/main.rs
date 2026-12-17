@@ -1152,6 +1152,14 @@ fn cmd_insert_table(inv: &Invocation) -> CliResult {
 
 fn cell_edit_warnings(report: &CellEditReport, suggestion: &str) -> Vec<String> {
     let mut warnings = Vec::new();
+    if report.paragraphs_removed > 0 {
+        warnings.push(format!(
+            "removed {} paragraph(s) from the cell: {} (the cell now has {} paragraph(s))",
+            report.paragraphs_removed,
+            report.removed_paragraph_ids.join(", "),
+            report.paragraphs_after
+        ));
+    }
     if report.marks_dropped > 0 {
         warnings.push(format!(
             "dropped {} inline mark(s) anchored in {} because the cell text was rewritten; {suggestion}",
@@ -1173,13 +1181,6 @@ fn cell_edit_notes(report: &CellEditReport) -> Vec<String> {
         notes.push(format!(
             "moved {} inline mark(s) to follow surviving cell text",
             report.marks_moved
-        ));
-    }
-    if report.paragraphs_removed > 0 {
-        notes.push(format!(
-            "removed {} paragraph(s) from the cell: {}",
-            report.paragraphs_removed,
-            report.removed_paragraph_ids.join(", ")
         ));
     }
     notes
