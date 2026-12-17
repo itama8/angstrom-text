@@ -50,7 +50,7 @@ fn read_doc(path: &Path) -> Document {
 fn version_and_help_work() {
     let version = ok(&["version"]);
     assert!(version.contains("angstrom "));
-    assert!(version.contains(".omakase v2"));
+    assert!(version.contains(".angst v2"));
     let help = ok(&["--help"]);
     assert!(help.contains("insert-table"));
     assert!(help.contains("bench"));
@@ -286,6 +286,7 @@ fn serve_embeds_web_and_shares_document_file() {
             &port.to_string(),
             "--file",
             path_str(&doc_path),
+            "--no-open",
         ])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

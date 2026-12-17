@@ -6,6 +6,8 @@ const phoneLayout = window.matchMedia("screen and (max-width: 720px)");
 
 let doc = null;
 let templateInfo = null;
+let activeTemplateId = null;
+let documentId = "legacy";
 let markers = new Map();
 let flowState = null;
 let activeParaId = null;
@@ -30,14 +32,33 @@ function callWasm(fn) {
   }
 }
 
-function showError(message) {
+function isNetworkError(err) {
+  if (err instanceof TypeError) return true;
+  const text = String(err?.message ?? err ?? "");
+  return /Failed to fetch|NetworkError|Load failed|network request failed|timed out|TimeoutError|AbortError/i.test(text);
+}
+
+// Turn browser/network exceptions into something a writer can act on.
+function friendlyError(err, fallback = "Something went wrong. Try again.") {
+  if (isNetworkError(err)) {
+    return "Couldn’t reach the computer running Angstrom. Check it’s still running and you’re on the same Wi-Fi, then try again.";
+  }
+  const message = typeof err === "string" ? err : err?.message;
+  return message && message !== "undefined" ? message : fallback;
+}
+
+function hideError() {
+  clearTimeout(showErrorTimer);
+  showErrorTimer = null;
+  $("#error-bar").hidden = true;
+}
+
+function showError(message, { timeout = 6000 } = {}) {
   const bar = $("#error-bar");
-  bar.textContent = String(message);
+  $("#error-bar-message").textContent = String(message);
   bar.hidden = false;
   clearTimeout(showErrorTimer);
-  showErrorTimer = setTimeout(() => {
-    bar.hidden = true;
-  }, 5000);
+  showErrorTimer = setTimeout(hideError, timeout);
 }
 
 function validateDocJson(text) {
@@ -203,8 +224,12 @@ function applyPreviewCss(source, info) {
 }
 
 function derivedDocJson() {
-  if (!previewTemplate) return JSON.stringify(doc);
+  if (!previewTemplate && !(rulesOpen && previewRoles.size)) return JSON.stringify(doc);
   const clone = JSON.parse(JSON.stringify(doc));
+  if (!previewTemplate) {
+    for (const block of clone.blocks) if (block.type === "paragraph") block.role = previewRoleFor(block);
+    return JSON.stringify(clone);
+  }
   clone.template = previewTemplate.source;
   const info = previewTemplate.info;
   const names = new Set(info.styles.map((style) => style.name));
@@ -213,7 +238,7 @@ function derivedDocJson() {
   const mapRole = (role) =>
     names.has(role) ? role : (moves.get(role) ?? fallback);
   for (const block of clone.blocks) {
-    if (block.type === "paragraph") block.role = mapRole(block.role);
+    if (block.type === "paragraph") block.role = mapRole(previewRoleFor(block));
     else {
       for (const row of block.rows) {
         for (const cell of row) {
@@ -234,7 +259,7 @@ function activeParaRole() {
 }
 
 function updateActiveStyle() {
-  const role = activeParaRole();
+  const role = formatBarRole();
   const list = $("#styles");
   let active;
   for (const button of list.querySelectorAll("button")) {
@@ -252,11 +277,22 @@ function updateActiveStyle() {
 
 // When a paragraph's style changes, a ghost dot stays on the style it came
 // from. Leaving the paragraph sends the dot to the new style, where it fades.
+// On a phone the bar is one scrolling row, so the dot rides in a clear strip
+// above it, over the middle of its style.
 let styleTrail = null;
 let styleDot = null;
 
+function dotHost() {
+  return phoneLayout.matches ? $(".style-dot-row") : $("#styles");
+}
+
 function dotPlace(button) {
-  return { x: button.offsetLeft + 4, y: button.offsetTop + button.offsetHeight / 2 - 3 };
+  if (!phoneLayout.matches) {
+    return { x: button.offsetLeft + 4, y: button.offsetTop + button.offsetHeight / 2 - 3 };
+  }
+  const rect = button.getBoundingClientRect();
+  const host = dotHost().getBoundingClientRect();
+  return { x: rect.left - host.left + rect.width / 2 - 3, y: 3 };
 }
 
 function styleButton(role) {
@@ -276,7 +312,7 @@ function placeStyleDot() {
     styleDot.className = "style-dot";
     styleDot.setAttribute("aria-hidden", "true");
   }
-  if (styleDot.parentElement !== $("#styles")) $("#styles").appendChild(styleDot);
+  if (styleDot.parentElement !== dotHost()) dotHost().appendChild(styleDot);
   const { x, y } = dotPlace(button);
   styleDot.style.left = `${x}px`;
   styleDot.style.top = `${y}px`;
@@ -309,12 +345,12 @@ function settleStyleTrail() {
   motion.onfinish = () => dot.remove();
 }
 
-function noteStyleChange(ids, role) {
+/** `ids` are report paragraph ids, or playground paragraph elements. */
+function noteStyleChange(ids, role, origin = findTopParagraph(ids[0])?.role) {
   const sameIds =
     styleTrail && styleTrail.ids.length === ids.length && styleTrail.ids.every((id, i) => id === ids[i]);
   if (!sameIds) {
     if (styleTrail) settleStyleTrail();
-    const origin = findTopParagraph(ids[0])?.role;
     styleTrail = { ids, origin, role };
   } else {
     styleTrail.role = role;
@@ -325,7 +361,7 @@ function renderStyleButtons() {
   const container = $("#styles");
   const keep = [...container.querySelectorAll(".style-dot.travelling")];
   container.innerHTML = "";
-  templateInfo.styles.forEach((style, index) => {
+  formatBarInfo().styles.forEach((style, index) => {
     const button = document.createElement("button");
     const label = document.createElement("span");
     label.textContent = style.name;
@@ -349,7 +385,7 @@ function renderStyleButtons() {
     button.addEventListener("click", () => {
       if (suppressStyleClick) return;
       clearStylePreview();
-      applyStyle(style.name);
+      chooseFormat(style.name);
     });
     container.appendChild(button);
   });
@@ -367,44 +403,197 @@ function refreshMarkers() {
   }
 }
 
+const LOCAL_DOCUMENTS = "angstrom.documents.v1:";
+let workspaceReady = false;
+let workspaceId = null;
+let workspaceDocuments = [];
+let currentRecord = null;
+let lastSavedPayload = null;
+let savingDocument = null;
+let documentBusy = false;
+let saveConflict = false;
+let saveState = "";
+let fileMode = false;
+let fileRevision = null;
+
+function browserRecord(id) {
+  try { return JSON.parse(localStorage.getItem(LOCAL_DOCUMENTS + id)); } catch { return null; }
+}
+function storeRecord(record, history = false) {
+  try {
+    const previous = browserRecord(record.id);
+    const entries = previous?.history ?? [];
+    if (history && previous && JSON.stringify(previous.data) !== JSON.stringify(record.data)) {
+      const before = {};
+      for (const key of Object.keys(previous.data)) {
+        const a = previous.data[key], b = record.data[key];
+        if (JSON.stringify(a) === JSON.stringify(b)) continue;
+        if (Array.isArray(a) && Array.isArray(b)) {
+          let start = 0, end = 0;
+          const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+          while (start < Math.min(a.length, b.length) && same(a[start], b[start])) start++;
+          while (end < Math.min(a.length, b.length) - start && same(a[a.length - 1 - end], b[b.length - 1 - end])) end++;
+          before[key] = { start, remove: b.length - start - end, insert: a.slice(start, a.length - end) };
+        } else before[key] = { value: a };
+      }
+      for (const key of Object.keys(record.data)) if (!Object.hasOwn(previous.data, key)) before[key] = { absent: true };
+      entries.push({ at: Date.now(), before });
+      while (entries.length > 30 || JSON.stringify(entries).length > 200_000) entries.shift();
+    }
+    localStorage.setItem(LOCAL_DOCUMENTS + record.id, JSON.stringify({ ...record, ...(entries.length ? { history: entries } : {}) }));
+    return true;
+  } catch {
+    try { localStorage.setItem(LOCAL_DOCUMENTS + record.id, JSON.stringify(record)); return true; }
+    catch { return false; }
+  }
+}
+function documentData() {
+  return { ...doc, ...(activeTemplateId ? { templateId: activeTemplateId } : {}) };
+}
+function nativeDocument(data) {
+  const { version, template, blocks, marks, templateId } = data;
+  return { version, template, blocks, marks, ...(typeof templateId === "string" ? { templateId } : {}) };
+}
+function validDocumentId(id) { return typeof id === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(id); }
+function newDocumentId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
+}
+function blankDocument(source) {
+  return { version: 2, template: source, blocks: [{ type: "paragraph", id: "p1", role: "Body", text: "" }], marks: [] };
+}
+function docEndpoint(id) { return `/api/workspace/doc/${id}`; }
+async function getSharedDocument(id) {
+  const response = await fetch(docEndpoint(id));
+  if (!response.ok) throw new Error("Could not open that document on the computer running Angstrom.");
+  const record = await response.json();
+  validateDocJson(JSON.stringify(record.data));
+  return { ...record, id, shared: true, workspace: workspaceId, pending: false, data: nativeDocument(record.data) };
+}
+
 function scheduleSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveNow, 350);
+  saveTimer = setTimeout(() => { saveTimer = null; void saveNow(); }, 350);
 }
 
 let saveStatusTimer = null;
-function setSaveStatus(message, failed = false) {
-  const element = $("#save-status");
-  if (!element) return;
-  element.textContent = message;
-  element.classList.toggle("failure", failed);
+let catalogNoticeState = { message: "", conflict: false };
+const SAVE_STATES = {
+  saved: { label: "Saved", tone: "" },
+  browser: { label: "This browser only", tone: "" },
+  offline: {
+    label: "Saved in this browser",
+    tone: "warning",
+    title: "Couldn’t reach the computer running Angstrom",
+    detail: "Your edits are saved in this browser. Reconnect on the same Wi-Fi, then retry before switching devices.",
+  },
+  browserBackup: {
+    label: "Saved in this browser",
+    tone: "warning",
+    title: "Couldn’t save to the computer running Angstrom",
+    detail: "Your edits are saved in this browser. Retry before switching devices.",
+  },
+  conflict: {
+    label: "Two drafts",
+    tone: "warning",
+    title: "Two drafts — not overwritten",
+    detail: "This document changed elsewhere. Your version hasn’t replaced it.",
+  },
+  conflictMemory: {
+    label: "Two drafts",
+    tone: "failure",
+    title: "Two drafts — not overwritten",
+    detail: "Your edits are only in this tab. Download them before closing it.",
+  },
+  failed: {
+    label: "Not saved",
+    tone: "failure",
+    title: "Not saved",
+    detail: "Angstrom couldn’t save your edits. Download an .angst copy before closing this tab.",
+  },
+};
+function setSaveStatus(state) {
+  const status = $("#save-status");
+  const alert = $("#save-attention");
+  const info = SAVE_STATES[state] ?? { label: "", tone: "" };
+  if (saveState !== state || state === "saved") status.textContent = info.label;
+  status.classList.toggle("warning", info.tone === "warning");
+  status.classList.toggle("failure", info.tone === "failure");
+  alert.hidden = !info.detail;
+  alert.classList.toggle("notice-error", info.tone === "failure");
+  alert.classList.toggle("notice-conflict", state.startsWith("conflict"));
+  $("#save-attention-title").textContent = info.title ?? "";
+  $("#save-attention-message").textContent = info.detail ?? "";
+  const conflict = state.startsWith("conflict");
+  $("#save-retry").hidden = conflict;
+  $("#save-copy").hidden = !conflict;
+  $("#save-open-newer").hidden = !conflict;
   clearTimeout(saveStatusTimer);
-  if (!failed) {
-    saveStatusTimer = setTimeout(() => {
-      element.textContent = "";
-    }, 1600);
-  }
+  if (state === "saved") saveStatusTimer = setTimeout(() => { status.textContent = ""; }, 1600);
+  saveState = state;
+  syncCatalogNotice();
 }
 
 async function saveNow() {
-  const json = JSON.stringify(doc);
-  let storedLocally = false;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  if (!currentRecord) return false;
+  if (savingDocument) { await savingDocument; return saveNow(); }
+  const record = { ...currentRecord, data: documentData() };
+  const payload = JSON.stringify(record.data);
+  if (payload === lastSavedPayload && !record.pending && saveState !== "failed") return true;
+  const job = persistDocument(record, payload);
+  savingDocument = job;
+  try { return await job; }
+  finally { if (savingDocument === job) savingDocument = null; }
+}
+
+async function persistDocument(record, payload) {
+  const legacyFile = fileMode && record.id === "legacy";
+  if (!record.shared && !legacyFile) {
+    const stored = storeRecord({ ...record, pending: false }, true);
+    if (stored) {
+      lastSavedPayload = payload;
+      currentRecord.pending = false;
+    }
+    setSaveStatus(stored ? "browser" : "failed");
+    return stored;
+  }
+  const draft = { ...record, pending: true, ...(legacyFile ? { etag: fileRevision } : {}) };
+  const stored = storeRecord(draft);
+  currentRecord.pending = true;
+  if (saveConflict) {
+    setSaveStatus(stored ? "conflict" : "conflictMemory");
+    return stored;
+  }
   try {
-    localStorage.setItem("angstrom.doc.v1", json);
-    storedLocally = true;
-  } catch {}
-  let storedOnServer = false;
-  try {
-    const response = await fetch("/api/doc", {
+    const response = await fetch(legacyFile ? "/api/doc" : docEndpoint(record.id), {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: json,
+      headers: { "Content-Type": "application/json", ...(legacyFile && fileRevision ? { "If-Match": fileRevision } : {}) },
+      body: legacyFile ? payload : JSON.stringify({ workspace: record.workspace, revision: record.revision, title: record.title, data: record.data }),
+      signal: AbortSignal.timeout(5000),
     });
-    storedOnServer = response.ok;
-  } catch {}
-  if (storedOnServer) setSaveStatus("Saved");
-  else if (storedLocally) setSaveStatus("Saved locally");
-  else setSaveStatus("Save failed", true);
+    if (response.status === 409) {
+      saveConflict = true;
+      setSaveStatus(stored ? "conflict" : "conflictMemory");
+      return stored;
+    }
+    if (!response.ok) {
+      setSaveStatus(stored ? "browserBackup" : "failed");
+      return stored;
+    }
+    const firstSharedSave = record.shared && !record.revision;
+    if (legacyFile) fileRevision = response.headers.get("ETag");
+    else currentRecord.revision = (await response.json()).revision;
+    if (firstSharedSave) { delete currentRecord.pristine; updateDocumentUrl(); updateShare(); }
+    currentRecord.pending = false;
+    lastSavedPayload = payload;
+    storeRecord({ ...currentRecord, data: record.data, etag: legacyFile ? fileRevision : undefined });
+    setSaveStatus("saved");
+    return true;
+  } catch {
+    setSaveStatus(stored ? "offline" : "failed");
+    return stored;
+  }
 }
 
 async function fetchTemplate(name) {
@@ -413,23 +602,82 @@ async function fetchTemplate(name) {
   return await response.text();
 }
 
-async function loadInitialDoc() {
+async function getLegacyFile() {
+  const response = await fetch("/api/doc");
+  fileMode = response.headers.get("X-Angstrom-File") === "1" || response.status === 200;
+  if (!fileMode) return null;
+  fileRevision = response.headers.get("ETag");
+  if (response.status !== 200) return null;
+  const text = await response.text();
+  try { validateDocJson(text); } catch {
+    fileMode = false;
+    fileRevision = null;
+    showError("The shared file isn’t a valid Angstrom document. It hasn’t been changed.");
+    return null;
+  }
+  return { id: "legacy", title: "Document file", revision: 0, shared: false, pending: false, data: nativeDocument(JSON.parse(text)) };
+}
+
+async function startRecord() {
   try {
-    const response = await fetch("/api/doc");
-    if (response.status === 200) {
-      const text = await response.text();
-      validateDocJson(text);
-      return text;
+    const response = await fetch("/api/workspace");
+    if (response.ok) {
+      const listing = await response.json();
+      workspaceDocuments = listing.documents;
+      workspaceId = listing.workspace;
+      workspaceReady = true;
+      await loadCatalog();
     }
   } catch {}
+  if (!browserRecord("legacy")) {
+    try {
+      const original = localStorage.getItem("angstrom.doc.v1");
+      if (original) {
+        validateDocJson(original);
+        storeRecord({ id: "legacy", title: "Previous draft", data: nativeDocument(JSON.parse(original)) });
+      }
+    } catch {}
+  }
+  const requested = new URL(location.href).searchParams.get("doc");
+  let recent;
+  try { recent = localStorage.getItem("angstrom.last-document"); } catch {}
+  for (const id of [requested, recent, workspaceDocuments[0]?.id].filter(validDocumentId)) {
+    if (id === "legacy") continue;
+    try { return await openRecord(id); }
+    catch (err) { if (id === requested) { showError(friendlyError(err, "Could not open the document.")); break; } }
+  }
+  const backup = browserRecord("legacy");
+  if (!workspaceReady) {
+    try {
+      const file = await getLegacyFile();
+      if (backup?.pending) {
+        if (backup.etag) fileRevision = backup.etag;
+        // A previously shared file stays pending, even if the server is unreachable.
+        fileMode ||= Boolean(backup.etag);
+        return backup;
+      }
+      if (file) return file;
+    } catch { if (backup?.etag) { fileMode = true; fileRevision = backup.etag; return backup; } }
+  }
+  if (backup) return backup;
   try {
     const saved = localStorage.getItem("angstrom.doc.v1");
     if (saved) {
       validateDocJson(saved);
-      return saved;
+      return { id: "legacy", title: "Previous draft", data: nativeDocument(JSON.parse(saved)), pending: fileMode };
     }
   } catch {}
-  return await sampleDocument();
+  const source = workspaceReady ? wasm.default_template() : null;
+  return { id: workspaceReady ? newDocumentId() : "legacy", title: workspaceReady ? "Untitled" : "Example document",
+    shared: workspaceReady, workspace: workspaceId, revision: 0, pending: fileMode, pristine: workspaceReady,
+    data: source ? blankDocument(source) : JSON.parse(await sampleDocument()) };
+}
+
+async function openRecord(id) {
+  const backup = browserRecord(id);
+  if (backup && (!backup.shared || (backup.pending && (!workspaceId || backup.workspace === workspaceId)))) return backup;
+  try { return await getSharedDocument(id); }
+  catch (err) { if (backup && (!workspaceId || backup.workspace === workspaceId)) return backup; throw err; }
 }
 
 async function sampleDocument() {
@@ -439,74 +687,10 @@ async function sampleDocument() {
   } catch {
     template = wasm.default_template();
   }
-  let idCounter = 17;
-  const cell = (text) => ({
-    rowSpan: 1,
-    colSpan: 1,
-    paragraphs: [{ type: "paragraph", id: `p${idCounter++}`, role: "Body", text }],
-  });
-  const paragraph = (id, role, text) => ({ type: "paragraph", id, role, text });
-  const documentObject = {
-    version: 2,
-    template,
-    blocks: [
-      paragraph("p1", "Title", "Rainwater Harvesting Retrofit"),
-      paragraph("p2", "Subtitle", "Alder Street School — Feasibility & Outline Design"),
-      paragraph("p3", "Meta", "Prepared for the Alder Street School Board · December 2026"),
-      paragraph("p4", "Heading", "Context and objectives"),
-      paragraph(
-        "p5",
-        "Body",
-        "Alder Street School draws most of its non-potable water from the municipal network. A modest roof-capture retrofit can cut irrigation demand and give science classes a live demonstration of water reuse.",
-      ),
-      paragraph("p6", "Point", "Reduce potable water demand by at least 35% during the irrigation season."),
-      paragraph("p7", "Point", "Provide a measurable teaching resource for the science curriculum."),
-      paragraph("p8", "Heading2", "Design basis"),
-      paragraph(
-        "p9",
-        "Body",
-        "The scheme captures roof runoff from the gymnasium and west wing and stores it in two underground tanks beside the sports court.",
-      ),
-      paragraph(
-        "p10",
-        "Finding",
-        "Peak monthly demand exceeds harvested supply in July and August, so a small top-up connection remains necessary.",
-      ),
-      { ...paragraph("p11", "TableCaption", "Projected demand and harvested supply by stage"), page: "Landscape" },
-      {
-        type: "table",
-        id: "t1",
-        page: "Landscape",
-        freeze: { rows: 1, columns: 0 },
-        rows: [
-          [cell("Stage"), cell("Roof area (m²)"), cell("Demand (kL/yr)"), cell("Harvest (kL/yr)"), cell("Coverage (%)")],
-          [cell("Gymnasium"), cell("1,240"), cell("310"), cell("285"), cell("92")],
-          [cell("West wing"), cell("860"), cell("190"), cell("160"), cell("84")],
-          [cell("Combined"), cell("2,100"), cell("500"), cell("445"), cell("89")],
-        ],
-      },
-      paragraph(
-        "p12",
-        "Note",
-        "Assumptions: 620 mm mean annual rainfall, runoff coefficient 0.85, and current irrigation demand.",
-      ),
-      paragraph("p13", "Heading", "Recommendations"),
-      paragraph(
-        "p14",
-        "Body",
-        "Proceed to detailed design with a phased construction schedule that keeps the sports court open through term time.",
-      ),
-      paragraph("p15", "Quote", "“A small, well-instrumented system teaches more than a large one nobody can see.”"),
-      paragraph(
-        "p16",
-        "Callout",
-        "Next step: confirm roof condition and tank siting with the facilities team before March.",
-      ),
-    ],
-    marks: [],
-  };
-  const json = JSON.stringify(documentObject);
   try {
+    const response = await fetch("/starter.json");
+    if (!response.ok) throw new Error("Could not load the example document");
+    const json = JSON.stringify({ ...await response.json(), template });
     validateDocJson(json);
     return json;
   } catch (err) {
@@ -664,10 +848,11 @@ function modelSignature(block, element = null) {
 
 function buildParagraphElement(block, piece = null) {
   const element = document.createElement("div");
-  element.className = `para role-${block.role}`;
+  const role = previewRoleFor(block);
+  element.className = `para role-${role}`;
   element.dataset.id = block.id;
   element.dataset.block = block.id;
-  element.dataset.role = block.role;
+  element.dataset.role = role;
   const from = piece?.from ?? 0;
   const to = piece?.to ?? null;
   if (from > 0) {
@@ -1134,6 +1319,70 @@ function fitScale() {
     const sheet = frame.querySelector(".sheet");
     sheet.style.transform = scale < 1 ? `scale(${scale})` : "";
   }
+  syncTemplatePlacement();
+}
+
+let templatePlacementFrame = null;
+function requestTemplatePlacement() {
+  if (templatePlacementFrame) return;
+  templatePlacementFrame = requestAnimationFrame(() => {
+    templatePlacementFrame = null;
+    syncTemplatePlacement();
+  });
+}
+
+/** The sheet in the current reading band, so mixed portrait/landscape pages
+    move the template control with the page you are actually looking at. */
+function visibleSheetFrame() {
+  const frames = [...sheetsRoot().querySelectorAll(".sheet-frame")];
+  if (!frames.length) return null;
+  const anchor = Math.min(window.innerHeight * 0.32, window.innerHeight - 1);
+  const visible = frames.filter((frame) => {
+    const rect = frame.getBoundingClientRect();
+    return rect.bottom > 0 && rect.top < window.innerHeight;
+  });
+  if (!visible.length) return null;
+  return (
+    visible.find((frame) => {
+      const rect = frame.getBoundingClientRect();
+      return rect.top <= anchor && rect.bottom > anchor;
+    }) ?? visible[0]
+  );
+}
+
+function syncTemplatePlacement() {
+  const panel = $("#template-panel");
+  const share = $("#share");
+  if (!panel) return;
+  panel.classList.remove("template-panel--left");
+  share?.classList.remove("share--left");
+  panel.style.removeProperty("--template-left");
+  panel.style.removeProperty("--template-top");
+  panel.style.removeProperty("--template-menu-width");
+  if (phoneLayout.matches || rulesOpen || building) return;
+  const frame = visibleSheetFrame();
+  if (!frame) return;
+  const home = panel.getBoundingClientRect();
+  const sheet = frame.getBoundingClientRect();
+  const buttonWidth = $("#template-btn").getBoundingClientRect().width || home.width;
+  // The menu is wider than the closed button, so reserve its full width when
+  // checking whether the sheet reaches the control.
+  const width = Math.max(home.width, 190);
+  const homeLeft = home.right - width;
+  if (sheet.right <= homeLeft - 12) return;
+  const toolsRect = $("#editor-tools").getBoundingClientRect();
+  const outsideMenuLeft = toolsRect.left - width - 16;
+  const left = outsideMenuLeft >= 8
+    ? outsideMenuLeft
+    : 8;
+  const clampedLeft = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+  const available = Math.max(0, toolsRect.left - clampedLeft - 8);
+  const menuWidth = Math.max(150, Math.min(width, available));
+  panel.style.setProperty("--template-left", `${clampedLeft}px`);
+  panel.style.setProperty("--template-top", `${Math.max(12, Math.min(32, sheet.top))}px`);
+  panel.style.setProperty("--template-menu-width", `${menuWidth}px`);
+  panel.classList.add("template-panel--left");
+  share?.classList.add("share--left");
 }
 
 // ---------------------------------------------------------------------------
@@ -1144,6 +1393,11 @@ function closestPara(node) {
   if (!node) return null;
   const element = node.nodeType === 1 ? node : node.parentElement;
   return element?.closest(".para[data-id]") ?? null;
+}
+
+function closestPlaygroundPara(node) {
+  const element = node && (node.nodeType === 1 ? node : node.parentElement);
+  return element?.closest("#playground-sheet > .para") ?? null;
 }
 
 function closestCell(node) {
@@ -1439,24 +1693,25 @@ let idleTimer = null;
 const dirtyParagraphs = new Set();
 
 function pushHistory(json = JSON.stringify(doc), selection = selectionSnapshot()) {
-  undoStack.push({ json, selection });
+  undoStack.push({ json, selection, templateId: activeTemplateId });
   if (undoStack.length > 100) undoStack.shift();
   redoStack = [];
 }
 
-function applyResult(json, { history = true, selection = undefined } = {}) {
+function applyResult(json, { history = true, selection = undefined, templateId = activeTemplateId } = {}) {
   if (history) pushHistory();
   typingGroup = null;
   doc = JSON.parse(json);
+  activeTemplateId = templateId;
   if (selection !== undefined) pendingSelection = selection;
   afterChange();
 }
 
-function afterChange() {
+function afterChange({ save = true } = {}) {
   refreshTemplate();
   render();
   updateActiveTemplate();
-  scheduleSave();
+  if (save) scheduleSave();
   if (!rulesOpen) $("#rules-input").value = doc.template;
 }
 
@@ -1464,8 +1719,9 @@ function undo() {
   if (!undoStack.length) return;
   flushNativeEdits();
   const entry = undoStack.pop();
-  redoStack.push({ json: JSON.stringify(doc), selection: selectionSnapshot() });
+  redoStack.push({ json: JSON.stringify(doc), selection: selectionSnapshot(), templateId: activeTemplateId });
   doc = JSON.parse(entry.json);
+  activeTemplateId = entry.templateId;
   typingGroup = null;
   pendingSelection = entry.selection;
   afterChange();
@@ -1475,8 +1731,9 @@ function redo() {
   if (!redoStack.length) return;
   flushNativeEdits();
   const entry = redoStack.pop();
-  undoStack.push({ json: JSON.stringify(doc), selection: selectionSnapshot() });
+  undoStack.push({ json: JSON.stringify(doc), selection: selectionSnapshot(), templateId: activeTemplateId });
   doc = JSON.parse(entry.json);
+  activeTemplateId = entry.templateId;
   typingGroup = null;
   pendingSelection = entry.selection;
   afterChange();
@@ -1919,7 +2176,7 @@ function clearStylePreview() {
 
 function scheduleStylePreview(role) {
   clearTimeout(stylePreviewTimer);
-  if (styleDrag || suppressStyleClick) return;
+  if (styleDrag || suppressStyleClick || rulesOpen) return;
   stylePreviewTimer = setTimeout(() => {
     const ids = selectedTopParagraphIds();
     if (!ids.length) return;
@@ -1965,10 +2222,108 @@ function applyStyle(role) {
     }
     activeParaId = ids[0];
     noteStyleChange(ids, role);
-    applyResult(json, { selection: selectionSnapshot() });
+    // With the phone keyboard down, putting the caret back would raise it.
+    const selection = phoneKeyboardDown() ? null : selectionSnapshot();
+    applyResult(json, { selection, templateId: activeTemplateId });
   } catch (err) {
     showError(String(err));
   }
+}
+
+// ---------------------------------------------------------------------------
+// The phone format bar also works in the template builder's playground and in
+// the typesetting preview. There it lists the draft's styles and restyles a
+// paragraph only on screen: the playground is sample text, and a preview
+// restyle lasts until typesetting closes. Neither touches the report.
+// ---------------------------------------------------------------------------
+
+const previewRoles = new Map();
+let previewTargetId = null;
+let playgroundTarget = null;
+
+/** "editor", "playground", "preview", or null when the phone shows no format bar. */
+function formatBarContext() {
+  if (!phoneLayout.matches) return null;
+  if (!rulesOpen) return "editor";
+  const view = $("#app").dataset.phoneView;
+  if (building && view === "sample") return "playground";
+  if (!building && view === "preview") return "preview";
+  return null;
+}
+
+function formatBarInfo() {
+  return phoneLayout.matches && rulesOpen ? activeTemplateInfo() : templateInfo;
+}
+
+/** The style a report paragraph shows on a phone while typesetting is open. */
+function previewRoleFor(block) {
+  if (!rulesOpen || !phoneLayout.matches) return block.role;
+  const info = activeTemplateInfo();
+  const names = info.styles.map((style) => style.name);
+  const role = previewRoles.get(block.id);
+  if (role && names.includes(role)) return role;
+  if (names.includes(block.role)) return block.role;
+  return styleMoves(templateInfo, info).get(block.role) ?? block.role;
+}
+
+function formatBarRole() {
+  const context = formatBarContext();
+  if (context === "playground") return playgroundTarget?.isConnected ? playgroundTarget.dataset.role : null;
+  if (context === "preview") {
+    const element = previewTargetId ? paraElement(previewTargetId) : null;
+    return element?.dataset.role ?? null;
+  }
+  return activeParaRole();
+}
+
+function chooseFormat(role) {
+  const context = formatBarContext();
+  if (context === "playground") stylePlayground(role);
+  else if (context === "preview") stylePreview(role);
+  else if (!rulesOpen) applyStyle(role);
+}
+
+function stylePlayground(role) {
+  const element = playgroundTarget?.isConnected ? playgroundTarget : null;
+  if (!element || element.dataset.role === role) return;
+  noteStyleChange([element], role, element.dataset.role);
+  element.dataset.role = role;
+  fillPlayground();
+  updateActiveStyle();
+  placeStyleDot();
+}
+
+function stylePreview(role) {
+  const element = previewTargetId ? paraElement(previewTargetId) : null;
+  if (!element || element.dataset.role === role) return;
+  noteStyleChange([previewTargetId], role, element.dataset.role);
+  previewRoles.set(previewTargetId, role);
+  render();
+  updateActiveStyle();
+  placeStyleDot();
+}
+
+/** A tap in the read-only preview picks the paragraph the format bar acts on. */
+function pickPreviewTarget(id) {
+  if (styleTrail && !styleTrail.ids.includes(id)) settleStyleTrail();
+  previewTargetId = id;
+  markPreviewTarget();
+  updateActiveStyle();
+}
+
+function markPreviewTarget() {
+  const id = formatBarContext() === "preview" ? previewTargetId : null;
+  $("#preview-target-css").textContent = id
+    ? `#sheets .para[data-id="${cssEscape(id)}"] { background: rgb(67 108 102 / 9%); box-shadow: 0 0 0 5px rgb(67 108 102 / 9%); border-radius: 2px; }`
+    : "";
+}
+
+function clearFormatTrials() {
+  previewRoles.clear();
+  previewTargetId = null;
+  playgroundTarget = null;
+  if (styleTrail) settleStyleTrail();
+  markPreviewTarget();
 }
 
 /** First block of the sheet holding the caret (or the active block). */
@@ -1988,9 +2343,13 @@ function currentPageName() {
   return findBlock(currentSheetStart())?.page ?? null;
 }
 
+function basePageLabel(info) {
+  return info?.page.all.orientation === "landscape" ? "Landscape" : "Portrait";
+}
+
 function updatePageLabel() {
   const label = $("#page-kind");
-  if (label) label.textContent = currentPageName() ?? "Standard";
+  if (label) label.textContent = currentPageName() ?? basePageLabel(templateInfo);
 }
 
 /** Change the kind of page from the current page to the end; earlier pages keep theirs. */
@@ -2007,7 +2366,7 @@ function cyclePage() {
     const json = callWasm(() =>
       wasm.set_page(JSON.stringify(doc), firstId, lastId, next === null ? undefined : next),
     );
-    applyResult(json, { selection: selectionSnapshot() });
+    applyResult(json, { selection: selectionSnapshot(), templateId: activeTemplateId });
   } catch (err) {
     showError(String(err));
   }
@@ -2512,6 +2871,12 @@ function takeOffer(index = 0) {
   return runRulesEdit({ from: offer.from, to: offer.to, insert, anchor, head: anchor });
 }
 
+/** A phone has no Tab, so there Enter takes the ghost first. */
+function rulesEnter() {
+  if (phoneLayout.matches && takeOffer()) return;
+  pressRules("Enter");
+}
+
 /** Tab takes the offer, or moves to the next value to fill in. */
 function rulesTab() {
   if (takeOffer()) return true;
@@ -2543,6 +2908,7 @@ function rulesPreview() {
     applyPreviewCss(source, info);
     render();
     fillPlayground();
+    if (phoneLayout.matches) renderStyleButtons();
     return true;
   } catch (err) {
     $("#rules-diagnostics").textContent = String(err);
@@ -2564,16 +2930,20 @@ function applyRules() {
   }
   const source = callWasm(() => wasm.rules_tidy(input.value));
   try {
-    const json = callWasm(() => wasm.apply_template(JSON.stringify(doc), source));
+    const json = rulesLibraryOnly ? null : callWasm(() => wasm.apply_template(JSON.stringify(doc), source));
+    const id = rulesEntryId;
+    if (id && !updateTemplateEntry(id, source)) return;
+    stashRulesDraft(null);
     previewTemplate = null;
-    applyResult(json);
-    toggleRules(false);
+    if (json) applyResult(json, { templateId: id });
+    toggleRules(false, { keepDraft: false });
+    updateActiveTemplate();
   } catch (err) {
     showError(String(err));
   }
 }
 
-function toggleRules(force) {
+function toggleRules(force, { keepDraft = true, libraryEntry = null } = {}) {
   const open = force ?? !rulesOpen;
   if (open === rulesOpen) return;
   flushNativeEdits();
@@ -2581,6 +2951,7 @@ function toggleRules(force) {
     toggleTemplateMenu(false);
     if (phoneLayout.matches) phoneReportScroll = window.scrollY;
   }
+  clearFormatTrials();
   rulesOpen = open;
   $("#rules-panel").hidden = !rulesOpen;
   $("#app").classList.toggle("editing", rulesOpen);
@@ -2590,7 +2961,14 @@ function toggleRules(force) {
     syncReportPreview();
     clearStylePreview();
     const input = rulesInput();
-    input.value = doc.template;
+    const entry = libraryEntry ?? activeTemplateEntry();
+    rulesEntryId = entry?.id ?? null;
+    rulesLibraryOnly = libraryEntry !== null;
+    ruleDraftBase = libraryEntry?.source ?? doc.template;
+    $("#rules-heading").textContent = entry
+      ? `Editing ${entry.label}${rulesLibraryOnly ? " · Library" : ""}` : "Document typesetting";
+    $("#rules-apply").textContent = rulesLibraryOnly ? "Save template" : "Apply";
+    input.value = getRuleDraft() ?? ruleDraftBase;
     previewTemplate = null;
     lastPreviewSource = null;
     rulesLookText = null;
@@ -2612,12 +2990,14 @@ function toggleRules(force) {
     rulesPreview();
     renderRulesView();
   } else {
+    if (keepDraft) stashRulesDraft(rulesInput().value);
     closeBuilder({ focus: false });
     syncReportPreview();
     previewTemplate = null;
     $("#rules-hint").replaceChildren();
     $("#rules-diagnostics").textContent = "";
     refreshTemplate();
+    syncFormatBar();
     if (!phoneLayout.matches && activeParaId) {
       const block = findTopParagraph(activeParaId);
       if (block) setCaret({ id: activeParaId, offset: block.text.length });
@@ -2634,7 +3014,10 @@ function toggleRules(force) {
 
 function bindRules() {
   const input = rulesInput();
-  input.addEventListener("input", () => rulesPreview());
+  input.addEventListener("input", () => {
+    stashRulesDraft(input.value);
+    rulesPreview();
+  });
   input.addEventListener("focus", () => {
     rulesFocused = true;
     scheduleRulesView();
@@ -2651,6 +3034,12 @@ function bindRules() {
     if (rulesOpen && document.activeElement === input) scheduleRulesView();
   });
   input.addEventListener("beforeinput", (event) => {
+    // Some phone keyboards send Enter only as an input, never as a key.
+    if (event.inputType === "insertLineBreak" || event.inputType === "insertParagraph") {
+      event.preventDefault();
+      rulesEnter();
+      return;
+    }
     if (event.isComposing || event.inputType !== "insertText") return;
     const data = event.data ?? "";
     if ([...data].length !== 1) return;
@@ -2670,7 +3059,7 @@ function bindRules() {
       applyRules();
     } else if (event.key === "Enter" && !event.altKey) {
       event.preventDefault();
-      pressRules("Enter");
+      rulesEnter();
     } else if (event.key === "Backspace" && !mod && !event.altKey) {
       if (pressRules("Backspace")) event.preventDefault();
     } else if (event.key === "Tab" && !event.shiftKey && !mod && !event.altKey) {
@@ -2683,13 +3072,27 @@ function bindRules() {
     const button = event.target.closest("button[data-index]");
     if (button) takeOffer(Number(button.dataset.index));
   });
+  // On a phone, a swipe to the right across the rules takes the ghost.
+  let swipe = null;
+  for (const surface of [$(".rules-editor"), hint]) {
+    surface.addEventListener("touchstart", (event) => {
+      const touch = event.touches[0];
+      swipe = phoneLayout.matches && event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : null;
+    }, { passive: true });
+    surface.addEventListener("touchend", (event) => {
+      const start = swipe;
+      swipe = null;
+      const touch = event.changedTouches[0];
+      if (!start || !touch || !rulesFocused) return;
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+      if (dx > 56 && Math.abs(dy) < dx / 2) takeOffer();
+    });
+  }
   new ResizeObserver(() => scheduleRulesView()).observe(input);
   $("#rules-apply").addEventListener("click", applyRules);
   $("#rules-cancel").addEventListener("click", () => toggleRules(false));
-  $("#rules-defaults").addEventListener("click", () => {
-    replaceInRules(0, input.value.length, wasm.default_template(), 0);
-    rulesPreview();
-  });
+
 }
 
 // ---------------------------------------------------------------------------
@@ -2867,7 +3270,7 @@ function endStyleDrag(commit) {
     const moved = JSON.parse(callWasm(() => wasm.rules_move(doc.template, drag.name, before)));
     if (!moved) return;
     const json = callWasm(() => wasm.apply_template(JSON.stringify(doc), moved));
-    applyResult(json, { selection: selectionSnapshot() });
+    applyResult(json, { selection: selectionSnapshot(), templateId: activeTemplateId });
   } catch (err) {
     showError(String(err));
   }
@@ -2897,6 +3300,48 @@ function bindStyleDrag() {
 let building = false;
 let libraryTemplate = null;
 const SAVED_TEMPLATES_KEY = "angstrom.templates.v1";
+const OVERRIDES_KEY = "angstrom.template-overrides.v1";
+let rulesEntryId = null;
+let rulesLibraryOnly = false;
+let ruleDraftBase = "";
+const ruleDrafts = new Map();
+function ruleDraftKey() {
+  return `angstrom.rules-draft.${rulesLibraryOnly ? `library-${workspaceId ?? "browser"}` : documentId}.${rulesEntryId ?? "document"}`;
+}
+function getRuleDraft() {
+  if (ruleDrafts.has(ruleDraftKey())) return ruleDrafts.get(ruleDraftKey());
+  try { return localStorage.getItem(ruleDraftKey()); } catch { return null; }
+}
+function stashRulesDraft(source) {
+  const key = ruleDraftKey();
+  const value = source === ruleDraftBase ? null : source;
+  ruleDrafts.set(key, value);
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {}
+}
+function templateOverrides() {
+  try { return JSON.parse(localStorage.getItem(catalogKey(OVERRIDES_KEY))) ?? {}; } catch { return {}; }
+}
+function updateTemplateEntry(id, source) {
+  try {
+    if (id.startsWith("saved:")) {
+      const list = savedTemplates().map((t) => `saved:${t.name}` === id ? { ...t, source } : t);
+      localStorage.setItem(catalogKey(SAVED_TEMPLATES_KEY), JSON.stringify(list));
+    } else {
+      const overrides = templateOverrides();
+      if (source === null || wasm.rules_tidy(source) === knownTemplates.get(id)?.tidy) delete overrides[id];
+      else overrides[id] = source;
+      localStorage.setItem(catalogKey(OVERRIDES_KEY), JSON.stringify(overrides));
+    }
+    queueCatalogSave();
+    return true;
+  } catch {
+    showError("Could not save the template. Your rules are still open.");
+    return false;
+  }
+}
 const BUILT_IN_TEMPLATES = [
   { id: "default", label: "Default" },
   { id: "proposal", label: "Proposal" },
@@ -2907,7 +3352,7 @@ const BUILT_IN_TEMPLATES = [
 
 function savedTemplates() {
   try {
-    const list = JSON.parse(localStorage.getItem(SAVED_TEMPLATES_KEY) || "[]");
+    const list = JSON.parse(localStorage.getItem(catalogKey(SAVED_TEMPLATES_KEY)) || "[]");
     return Array.isArray(list) ? list.filter((t) => t && t.name && t.source) : [];
   } catch {
     return [];
@@ -2918,7 +3363,12 @@ function previewSource() {
   return previewTemplate ? previewTemplate.source : doc.template;
 }
 
-/** Keep one paragraph per declared style; text the writer typed stays. */
+/**
+ * Keep a paragraph for every declared style; text the writer typed stays. A
+ * style gets a sample paragraph when it first appears, so restyling the
+ * playground's paragraphs doesn't bring the old style back.
+ */
+let playgroundStyles = new Set();
 function fillPlayground() {
   if (!building) return;
   const sheet = $("#playground-sheet");
@@ -2927,8 +3377,10 @@ function fillPlayground() {
   for (const element of [...sheet.children]) {
     if (!element.classList.contains("para") || !names.includes(element.dataset.role)) element.remove();
   }
+  const seen = sheet.querySelector(".para") ? playgroundStyles : new Set();
+  playgroundStyles = new Set(names);
   names.forEach((name, index) => {
-    if (sheet.querySelector(`.para[data-role="${cssEscape(name)}"]`)) return;
+    if (seen.has(name) || sheet.querySelector(`.para[data-role="${cssEscape(name)}"]`)) return;
     const element = document.createElement("div");
     element.className = `para role-${name}`;
     element.dataset.role = name;
@@ -2982,10 +3434,7 @@ function renderLibrary() {
   $("#library-title").textContent = libraryTemplate ? libraryTemplate.label : "Templates";
   updatePhoneBackLabel();
   if (!libraryTemplate) {
-    const entries = [
-      ...BUILT_IN_TEMPLATES.map((t) => ({ ...t, kind: "starter" })),
-      ...savedTemplates().map((t) => ({ id: `saved:${t.name}`, label: t.name, kind: "saved", source: t.source })),
-    ];
+    const entries = templateEntries().map((entry) => ({ ...entry, kind: entry.saved ? "saved" : entry.modified ? "edited" : "starter" }));
     for (const entry of entries) {
       const button = document.createElement("button");
       button.type = "button";
@@ -3097,12 +3546,21 @@ function saveLibraryTemplate(event) {
   event.preventDefault();
   const field = $("#library-name");
   const name = field.value.trim();
-  if (!name) return;
+  if (!name || [...name].length > 120) return;
+  if (lookAtRules().problems.length) {
+    libraryStatus("Fix the rules before saving them as a template.");
+    return;
+  }
   const source = callWasm(() => wasm.rules_tidy(rulesInput().value));
-  const list = savedTemplates().filter((t) => t.name !== name);
+  if (savedTemplates().some((t) => t.name === name)) {
+    libraryStatus("That name already exists. Open that template to edit it, or choose a new name.");
+    return;
+  }
+  const list = savedTemplates();
   list.push({ name, source });
   try {
-    localStorage.setItem(SAVED_TEMPLATES_KEY, JSON.stringify(list));
+    localStorage.setItem(catalogKey(SAVED_TEMPLATES_KEY), JSON.stringify(list));
+    queueCatalogSave();
     libraryStatus(`Saved ${name}`);
   } catch {
     showError("Could not save the template in this browser.");
@@ -3121,6 +3579,7 @@ function openBuilder() {
   $("#playground").hidden = false;
   $("#library").hidden = false;
   buildGuide();
+  playgroundStyles = new Set();
   fillPlayground();
   renderLibrary();
   setPhoneView("sample", { focus: true });
@@ -3186,10 +3645,12 @@ async function loadKnownTemplates() {
 }
 
 function templateEntries() {
-  const entries = BUILT_IN_TEMPLATES.filter((entry) => knownTemplates.has(entry.id)).map((entry) => ({
-    id: entry.id,
-    ...knownTemplates.get(entry.id),
-  }));
+  const overrides = templateOverrides();
+  const entries = BUILT_IN_TEMPLATES.filter((entry) => knownTemplates.has(entry.id)).map(({ id }) => {
+    const original = knownTemplates.get(id);
+    const source = overrides[id] ?? original.source;
+    return { id, label: original.label, source, original: original.source, modified: source !== original.source };
+  });
   for (const saved of savedTemplates()) {
     entries.push({ id: `saved:${saved.name}`, label: saved.name, source: saved.source, tidy: null, saved: true });
   }
@@ -3197,6 +3658,8 @@ function templateEntries() {
 }
 
 function activeTemplateEntry() {
+  const entries = templateEntries();
+  if (activeTemplateId) return entries.find((entry) => entry.id === activeTemplateId) ?? null;
   let mine;
   try {
     mine = wasm.rules_tidy(doc.template);
@@ -3204,7 +3667,7 @@ function activeTemplateEntry() {
     return null;
   }
   return (
-    templateEntries().find((entry) => (entry.tidy ?? wasm.rules_tidy(entry.source)) === mine) ?? null
+    entries.find((entry) => wasm.rules_tidy(entry.source) === mine || (entry.original && wasm.rules_tidy(entry.original) === mine)) ?? null
   );
 }
 
@@ -3227,13 +3690,35 @@ function renderTemplateMenu() {
     item.setAttribute("role", "menuitemradio");
     item.setAttribute("aria-checked", String(active?.id === entry.id));
     item.innerHTML = `<span>${escapeHtml(entry.label)}</span>${entry.saved ? "<small>saved</small>" : ""}`;
-    // The menu stays open so templates can be tried one after another.
-    item.addEventListener("click", async () => {
-      await swapTemplateSource(entry.source);
-      renderTemplateMenu();
+    const row = document.createElement("div");
+    row.className = "template-option";
+    row.setAttribute("role", "none");
+    item.addEventListener("click", () => {
+      applyTemplateChoice(entry);
       if (!menu.hidden) menu.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
     });
-    menu.appendChild(item);
+    row.appendChild(item);
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "template-compare";
+    edit.setAttribute("role", "menuitem");
+    edit.title = `Edit ${entry.label}`;
+    edit.setAttribute("aria-label", edit.title);
+    edit.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6 4 4M5 15 16 4a2.8 2.8 0 0 1 4 4L9 19l-5 1z"/></svg>';
+    edit.addEventListener("click", () => toggleRules(true, { libraryEntry: entry }));
+    row.appendChild(edit);
+    if (entry.modified) {
+      const compare = document.createElement("button");
+      compare.type = "button";
+      compare.className = "template-compare";
+      compare.setAttribute("role", "menuitem");
+      compare.setAttribute("aria-label", `Compare ${entry.label} with original`);
+      compare.title = `Compare ${entry.label} with original`;
+      compare.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6M4 5v6h6"/></svg>';
+      compare.addEventListener("click", () => compareTemplateOriginal(entry));
+      row.appendChild(compare);
+    }
+    menu.appendChild(row);
   }
 }
 
@@ -3253,19 +3738,51 @@ function toggleTemplateMenu(force) {
   }
 }
 
-async function swapTemplateSource(source) {
+function showTemplateDialog(title, message, content, action, commit) {
+  const dialog = $("#template-dialog");
+  $("#template-dialog-title").textContent = title;
+  $("#template-dialog-message").textContent = message;
+  $("#template-dialog-content").replaceChildren(content);
+  const button = $("#template-dialog-apply");
+  button.textContent = action;
+  button.onclick = () => { if (commit() !== false) dialog.close(); };
+  dialog.showModal();
+}
+
+function applyTemplateChoice(entry) {
   flushNativeEdits();
   try {
-    const json = callWasm(() => wasm.apply_template(JSON.stringify(doc), source));
-    applyResult(json);
+    const json = callWasm(() => wasm.apply_template(JSON.stringify(doc), entry.source));
+    applyResult(json, { templateId: entry.id });
   } catch (err) {
     showError(String(err));
   }
 }
 
+function compareTemplateOriginal(entry) {
+  const compare = document.createElement("div");
+  compare.className = "template-originals";
+  for (const [label, text] of [["Your version", entry.source], ["Original", entry.original]]) {
+    const section = document.createElement("section");
+    const heading = document.createElement("strong");
+    heading.textContent = label;
+    const pre = document.createElement("pre");
+    pre.textContent = text;
+    section.append(heading, pre);
+    compare.append(section);
+  }
+  showTemplateDialog(`${entry.label}: compare with original`, "Restoring changes the library copy only. Documents keep their own rules.", compare, "Restore original", () => {
+    if (!updateTemplateEntry(entry.id, null)) return false;
+    renderTemplateMenu();
+  });
+}
+
 function bindTemplatePanel() {
   $("#template-btn").addEventListener("mousedown", (event) => event.preventDefault());
-  $("#template-btn").addEventListener("click", () => toggleTemplateMenu());
+  $("#template-btn").addEventListener("click", () => {
+    toggleTemplateMenu();
+    requestTemplatePlacement();
+  });
   $("#template-menu").addEventListener("mousedown", (event) => event.preventDefault());
   $("#template-menu").addEventListener("keydown", (event) => {
     const items = [...$("#template-menu").querySelectorAll("button")];
@@ -3285,7 +3802,13 @@ function bindTemplatePanel() {
     if ($("#template-menu").hidden) return;
     if (!event.target.closest("#template-panel, #phone-templates")) toggleTemplateMenu(false);
   });
-  loadKnownTemplates();
+  $("#template-dialog-close").addEventListener("click", () => $("#template-dialog").close());
+  $("#template-dialog").addEventListener("close", () => {
+    const button = $("#template-menu").hidden
+      ? $(phoneLayout.matches ? "#phone-templates" : "#template-btn")
+      : $("#template-menu [aria-checked='true']") ?? $("#template-menu button");
+    button?.focus({ preventScroll: true });
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -3564,6 +4087,7 @@ function setPhoneView(view, { focus = false } = {}) {
   }
   if (phoneLayout.matches) window.scrollTo({ top: 0 });
   if (view === "rules") scheduleRulesView();
+  syncFormatBar();
 }
 
 function phoneLibraryDetailOpen() {
@@ -3582,7 +4106,134 @@ function phoneWorkspaceBack() {
   else toggleRules(false);
 }
 
+let phoneKeyboardOpen = false;
+const BOOKMARK_SIDE_KEY = "angstrom.phone-bookmark-side";
+
+function phoneKeyboardDown() {
+  return phoneLayout.matches && !phoneKeyboardOpen;
+}
+
+/** Which bar the phone shows, and what the format bar acts on there. */
+function syncFormatBar() {
+  const app = $("#app");
+  const context = formatBarContext();
+  if (context) app.dataset.formatBar = context;
+  else delete app.dataset.formatBar;
+  markPreviewTarget();
+  if (templateInfo) renderStyleButtons();
+  requestAnimationFrame(placeStyleDot);
+}
+
+/**
+ * While the keyboard is up the format bar tucks into a bookmark on the left
+ * or right edge, just above the keyboard. Its chevron points the way the bar
+ * comes out.
+ */
+function setBarCollapsed(collapsed, side = null) {
+  const app = $("#app");
+  if (side) {
+    app.dataset.bookmarkSide = side;
+    try {
+      localStorage.setItem(BOOKMARK_SIDE_KEY, side);
+    } catch {}
+  }
+  app.classList.toggle("bar-collapsed", collapsed);
+  $("#phone-bookmark").setAttribute("aria-expanded", String(!collapsed));
+  $("#phone-bar-collapse").setAttribute("aria-label", `Tuck styles to the ${app.dataset.bookmarkSide}`);
+  if (!collapsed) {
+    requestAnimationFrame(() => {
+      updateActiveStyle();
+      placeStyleDot();
+    });
+  }
+}
+
+/** Swipe the open bar off either edge to tuck it there. */
+function bindBarSwipe() {
+  const tools = $("#editor-tools");
+  const list = $("#styles");
+  let swipe = null;
+  const settle = () => {
+    tools.classList.remove("swiping");
+    tools.style.transform = "";
+    tools.style.opacity = "";
+  };
+  tools.addEventListener("touchstart", (event) => {
+    swipe = null;
+    if (!phoneKeyboardOpen || !$("#app").dataset.formatBar || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    const max = list.scrollWidth - list.clientWidth;
+    swipe = {
+      x: touch.clientX,
+      y: touch.clientY,
+      dx: 0,
+      dragging: null,
+      // A swipe on the list moves the bar only once the list can't scroll that way.
+      free: !list.contains(event.target),
+      atStart: list.scrollLeft <= 1,
+      atEnd: list.scrollLeft >= max - 1,
+    };
+  }, { passive: true });
+  tools.addEventListener("touchmove", (event) => {
+    if (!swipe) return;
+    const touch = event.touches[0];
+    const dx = touch.clientX - swipe.x;
+    const dy = touch.clientY - swipe.y;
+    if (swipe.dragging === null) {
+      if (Math.hypot(dx, dy) < 10) return;
+      swipe.dragging = Math.abs(dx) > Math.abs(dy) * 1.2 && (swipe.free || (dx > 0 ? swipe.atStart : swipe.atEnd));
+      if (!swipe.dragging) {
+        swipe = null;
+        return;
+      }
+      tools.classList.add("swiping");
+    }
+    swipe.dx = dx;
+    tools.style.transform = `translateX(${dx}px)`;
+    tools.style.opacity = String(Math.max(0.3, 1 - Math.abs(dx) / tools.offsetWidth));
+  }, { passive: true });
+  const end = () => {
+    const done = swipe;
+    swipe = null;
+    if (!done?.dragging) return;
+    settle();
+    if (Math.abs(done.dx) > Math.min(88, tools.offsetWidth * 0.25)) {
+      setBarCollapsed(true, done.dx > 0 ? "right" : "left");
+    }
+  };
+  tools.addEventListener("touchend", end);
+  tools.addEventListener("touchcancel", end);
+}
+
 function bindPhoneLayout() {
+  let side = "right";
+  try {
+    if (localStorage.getItem(BOOKMARK_SIDE_KEY) === "left") side = "left";
+  } catch {}
+  $("#app").dataset.bookmarkSide = side;
+  const bookmark = $("#phone-bookmark");
+  bookmark.addEventListener("mousedown", (event) => event.preventDefault());
+  bookmark.addEventListener("click", () => setBarCollapsed(false));
+  $("#phone-bar-collapse").addEventListener("click", () => setBarCollapsed(true));
+  bindBarSwipe();
+  // With the keyboard down, a tap on the tools must not raise it again: the
+  // text field is let go, and the tools act on the paragraph it was in.
+  const keepKeyboardDown = (event) => {
+    if (!phoneKeyboardDown() || event.target.closest("textarea, input, [contenteditable='true']")) return;
+    const active = document.activeElement;
+    if (active?.matches("textarea, input, [contenteditable='true']")) active.blur();
+  };
+  for (const tools of [$("#editor-tools"), $("#phone-workspace-nav"), $("#template-panel")]) {
+    tools.addEventListener("pointerdown", keepKeyboardDown);
+  }
+  $("#styles").addEventListener("scroll", () => {
+    if (phoneLayout.matches && styleDot) placeStyleDot();
+  }, { passive: true });
+  sheetsRoot().addEventListener("click", (event) => {
+    if (formatBarContext() !== "preview") return;
+    const element = closestPara(event.target);
+    if (element) pickPreviewTarget(element.dataset.id);
+  });
   const drawer = $("#phone-drawer-toggle");
   drawer.addEventListener("mousedown", (event) => event.preventDefault());
   drawer.addEventListener("click", () => setPhoneDrawer(drawer.getAttribute("aria-expanded") !== "true"));
@@ -3603,6 +4254,8 @@ function bindPhoneLayout() {
       ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
       : 0;
     const keyboard = inset > 90;
+    if (keyboard && !phoneKeyboardOpen) setBarCollapsed(true);
+    phoneKeyboardOpen = keyboard;
     document.documentElement.classList.toggle("phone-keyboard-open", keyboard);
     document.documentElement.style.setProperty("--phone-keyboard", `${keyboard ? inset : 0}px`);
     scheduleSelectionBar();
@@ -3614,12 +4267,331 @@ function bindPhoneLayout() {
   phoneLayout.addEventListener("change", () => {
     syncViewport();
     syncReportPreview();
-    updateActiveStyle();
+    syncFormatBar();
   });
+  window.addEventListener("resize", () => {
+    if (phoneLayout.matches && styleDot) placeStyleDot();
+  });
+  syncFormatBar();
 }
 
 // Phone share popover: the server exposes the LAN URL and a QR SVG; the button
 // stays hidden when there is no LAN address (or no server at all).
+let catalogRevision = 0;
+let catalogPending = false;
+let catalogConflict = false;
+let catalogSaving = false;
+let catalogTimer;
+function catalogKey(key) { return workspaceId ? `${key}:${workspaceId}` : key; }
+function readStoredJson(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+function writeCatalog(data, meta) {
+  localStorage.setItem(catalogKey(SAVED_TEMPLATES_KEY), JSON.stringify(data.saved));
+  localStorage.setItem(catalogKey(OVERRIDES_KEY), JSON.stringify(data.overrides));
+  localStorage.setItem(catalogKey("angstrom.catalog-status"), JSON.stringify(meta));
+}
+async function loadCatalog() {
+  if (catalogSaving || catalogPending) return;
+  const cached = readStoredJson(catalogKey("angstrom.catalog-status"), {});
+  if (cached.pending) {
+    catalogRevision = cached.revision;
+    catalogPending = true;
+    queueCatalogSave();
+    return;
+  }
+  try {
+    const response = await fetch("/api/workspace/templates", { signal: AbortSignal.timeout(4000) });
+    if (catalogPending || catalogSaving) return;
+    if (response.status === 404 && !cached.revision) {
+      // First workspace: seed the library without deleting the old browser library.
+      if (!localStorage.getItem(catalogKey(SAVED_TEMPLATES_KEY))) {
+        writeCatalog({ saved: readStoredJson(SAVED_TEMPLATES_KEY, []), overrides: readStoredJson(OVERRIDES_KEY, {}) }, { revision: 0 });
+      }
+      return;
+    }
+    if (!response.ok) return;
+    const result = await response.json();
+    if (catalogPending || catalogSaving) return;
+    if (result.revision !== catalogRevision) {
+      writeCatalog(result.data, { revision: result.revision });
+      catalogRevision = result.revision;
+      updateActiveTemplate();
+      if (building && !libraryTemplate) renderLibrary();
+    }
+  } catch {}
+}
+function queueCatalogSave() {
+  if (!workspaceReady) return;
+  catalogPending = true;
+  try { localStorage.setItem(catalogKey("angstrom.catalog-status"), JSON.stringify({ revision: catalogRevision, pending: true })); } catch {}
+  clearTimeout(catalogTimer);
+  catalogTimer = setTimeout(saveCatalog, 150);
+}
+function syncCatalogNotice() {
+  const { message, conflict } = catalogNoticeState;
+  // A connection notice already explains that browser-only saves are pending.
+  const coveredByConnectionNotice = !conflict && ["offline", "browserBackup"].includes(saveState);
+  const alert = $("#catalog-attention");
+  alert.hidden = !message || coveredByConnectionNotice;
+  alert.classList.toggle("notice-conflict", conflict);
+  $("#catalog-title").textContent = conflict
+    ? "Two template drafts — not overwritten"
+    : "Templates saved in this browser";
+  $("#catalog-message").textContent = message;
+  $("#catalog-retry").hidden = conflict;
+  $("#catalog-reload").hidden = !conflict;
+  $("#catalog-copy").hidden = !conflict;
+}
+function catalogNotice(message = "", conflict = false) {
+  catalogNoticeState = { message, conflict };
+  syncCatalogNotice();
+}
+async function saveCatalog() {
+  if (!catalogPending || catalogSaving || catalogConflict) return;
+  catalogSaving = true;
+  const data = { saved: savedTemplates(), overrides: templateOverrides() };
+  try {
+    const response = await fetch("/api/workspace/templates", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workspace: workspaceId, revision: catalogRevision, data }), signal: AbortSignal.timeout(5000) });
+    if (response.status === 409) {
+      catalogConflict = true;
+      catalogNotice("Templates changed elsewhere. Your library edits are still in this browser.", true);
+      return;
+    }
+    if (!response.ok) throw new Error("template save failed");
+    catalogRevision = (await response.json()).revision;
+    catalogPending = JSON.stringify(data) !== JSON.stringify({ saved: savedTemplates(), overrides: templateOverrides() });
+    localStorage.setItem(catalogKey("angstrom.catalog-status"), JSON.stringify({ revision: catalogRevision, pending: catalogPending }));
+    catalogNotice();
+    if (catalogPending) queueCatalogSave();
+  } catch {
+    catalogNotice("Template changes are saved in this browser. Reconnect to use them on your other device.");
+  } finally { catalogSaving = false; }
+}
+function downloadBlob(filename, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function selectRecord(record, { writeUrl = true } = {}) {
+  const { history: _history, data, ...meta } = record;
+  currentRecord = meta;
+  documentId = meta.id;
+  doc = nativeDocument(data);
+  activeTemplateId = doc.templateId ?? null;
+  delete doc.templateId;
+  lastSavedPayload = meta.pending || (!meta.revision && meta.shared && !meta.pristine) ? null : JSON.stringify(documentData());
+  saveConflict = false;
+  undoStack = [];
+  redoStack = [];
+  activeParaId = null;
+  activeBlockId = null;
+  pendingSelection = null;
+  typingGroup = null;
+  clearStylePreview();
+  flowState = null;
+  const documentName = $("#document-name");
+  documentName.textContent = meta.title;
+  documentName.title = meta.title;
+  documentName.setAttribute("aria-label", `Current document: ${meta.title}`);
+  document.title = `${meta.title} · Angstrom Text`;
+  if (writeUrl && !meta.pristine) updateDocumentUrl();
+  setSaveStatus(meta.pending ? "offline" : meta.shared || (fileMode && meta.id === "legacy") ? "" : "browser");
+}
+function updateDocumentUrl() {
+  const url = new URL(location.href);
+  if (documentId === "legacy") url.searchParams.delete("doc");
+  else url.searchParams.set("doc", documentId);
+  history.replaceState(null, "", url);
+  try { localStorage.setItem("angstrom.last-document", documentId); } catch {}
+}
+function visibleDocumentList() {
+  const list = new Map(workspaceDocuments.map((record) => [record.id, { ...record, shared: true }]));
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(LOCAL_DOCUMENTS)) continue;
+      const record = browserRecord(key.slice(LOCAL_DOCUMENTS.length));
+      if (record?.id && !list.has(record.id) && (!workspaceId || !record.shared || record.workspace === workspaceId)) list.set(record.id, record);
+    }
+  } catch {}
+  if (currentRecord) list.set(currentRecord.id, currentRecord);
+  return [...list.values()].sort((a, b) => a.title.localeCompare(b.title));
+}
+async function refreshWorkspaceList() {
+  if (!workspaceReady) return;
+  try {
+    const response = await fetch("/api/workspace", { signal: AbortSignal.timeout(3000) });
+    if (response.ok) {
+      const listing = await response.json();
+      if (listing.workspace === workspaceId) workspaceDocuments = listing.documents;
+    }
+  } catch {}
+}
+async function changeDocument(load, { preserve = true, saveNew = false } = {}) {
+  if (documentBusy) return;
+  documentBusy = true;
+  try {
+    if (rulesOpen) toggleRules(false);
+    flushNativeEdits();
+    if (savingDocument) await savingDocument;
+    if (preserve && !(await saveNow())) throw new Error("Download your current document before leaving it.");
+    const record = await load();
+    if (!record) return;
+    selectRecord(record);
+    afterChange({ save: false });
+    if (record.pending || saveNew) await saveNow();
+    else if (record.shared) storeRecord(record);
+    window.scrollTo(0, 0);
+    updateShare();
+    $("#document-dialog").close();
+  } catch (err) { showError(friendlyError(err)); }
+  finally { documentBusy = false; }
+}
+function createDocument(title, data) {
+  return { id: newDocumentId(), title: title || "Untitled", revision: 0, shared: workspaceReady, workspace: workspaceId,
+    pending: true, data };
+}
+function showDocumentPicker(mode) {
+  const dialog = $("#document-dialog");
+  $("#document-dialog-title").textContent = mode === "new" ? "New document" : "Open document";
+  $("#new-document-form").hidden = mode !== "new";
+  $("#open-document-pane").hidden = mode !== "open";
+  if (mode === "new") {
+    const select = $("#new-document-template");
+    select.replaceChildren();
+    for (const entry of templateEntries()) select.add(new Option(entry.label, entry.id));
+    $("#new-document-title").value = "";
+    dialog.showModal();
+    if (!phoneLayout.matches) $("#new-document-title").focus();
+    return;
+  }
+  const renderList = () => {
+    const list = $("#document-list");
+    const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.docId : null;
+    list.replaceChildren();
+    for (const record of visibleDocumentList()) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.docId = record.id;
+      const label = document.createElement("span");
+      label.textContent = record.title;
+      const note = document.createElement("small");
+      note.textContent = record.id === documentId ? "Current" : record.shared ? "Shared" : "This browser only";
+      if (record.id === documentId) button.setAttribute("aria-current", "true");
+      button.append(label, note);
+      button.addEventListener("click", () => {
+        if (record.id === documentId) { dialog.close(); return; }
+        if (record.id === "legacy" && fileMode && !browserRecord("legacy")?.pending) {
+          changeDocument(async () => await getLegacyFile() ?? openRecord("legacy"));
+        } else changeDocument(() => openRecord(record.id));
+      });
+      list.append(button);
+      if (record.id === focusedId) button.focus({ preventScroll: true });
+    }
+  };
+  renderList();
+  dialog.showModal();
+  void refreshWorkspaceList().then(() => { if (dialog.open && !$("#open-document-pane").hidden) renderList(); });
+}
+
+let pollingDocument = false;
+async function checkSharedDocument() {
+  if (pollingDocument || document.hidden || !currentRecord || documentBusy) return;
+  pollingDocument = true;
+  try {
+    if (workspaceReady) { if (catalogPending) void saveCatalog(); else if (!rulesOpen) void loadCatalog(); }
+    if (!currentRecord.shared || savingDocument || saveTimer || rulesOpen || composing || dirtyParagraphs.size ||
+        document.querySelector("dialog[open]") || document.activeElement?.closest?.(".cell-edit")) return;
+    if (currentRecord.pending) { if (!saveConflict) await saveNow(); return; }
+    if (JSON.stringify(documentData()) !== lastSavedPayload || !currentRecord.revision) return;
+    const id = documentId;
+    const base = lastSavedPayload;
+    const next = await getSharedDocument(id);
+    if (id !== documentId || documentBusy || rulesOpen || saveTimer || savingDocument || dirtyParagraphs.size || composing ||
+        document.querySelector("dialog[open]") || document.activeElement?.closest?.(".cell-edit") ||
+        base !== lastSavedPayload || JSON.stringify(documentData()) !== base || next.revision <= currentRecord.revision) return;
+    const selection = editorHasFocus() ? selectionSnapshot() : null;
+    selectRecord(next, { writeUrl: false });
+    pendingSelection = selection;
+    afterChange({ save: false });
+    storeRecord(next);
+    updateShare();
+  } catch {} finally { pollingDocument = false; }
+}
+function bindDocuments() {
+  $("#new-document").onclick = () => showDocumentPicker("new");
+  $("#open-document").onclick = () => showDocumentPicker("open");
+  $("#document-dialog-close").onclick = () => $("#document-dialog").close();
+  $("#new-document-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const title = $("#new-document-title").value.trim();
+    const entry = templateEntries().find((entry) => entry.id === $("#new-document-template").value);
+    const data = blankDocument(entry?.source ?? wasm.default_template());
+    if (entry) data.templateId = entry.id;
+    void changeDocument(() => createDocument(title, data), { saveNew: true });
+  });
+  $("#document-browse").onclick = () => $("#document-import").click();
+  $("#document-import").onchange = (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    event.target.value = "";
+    void changeDocument(async () => {
+      const text = await file.text();
+      validateDocJson(text);
+      return createDocument(file.name.replace(/\.(angst|omakase|json)$/i, "").slice(0, 120), nativeDocument(JSON.parse(text)));
+    }, { saveNew: true });
+  };
+  const download = () => {
+    flushNativeEdits();
+    downloadBlob(`${currentRecord.title.replace(/[\\/:*?"<>|]/g, "-")}.angst`, JSON.stringify(documentData(), null, 2));
+  };
+  $("#document-download").onclick = download;
+  $("#save-download").onclick = download;
+  $("#save-retry").onclick = () => { flushNativeEdits(); void saveNow(); };
+  $("#save-copy").onclick = () => {
+    void changeDocument(() => createDocument(`${currentRecord.title.slice(0, 108)} (my copy)`, documentData()), { preserve: false, saveNew: true });
+  };
+  $("#save-open-newer").onclick = () => {
+    if (!window.confirm("Open the saved version and discard your edits here? Save a copy first if you want to keep them.")) return;
+    void changeDocument(async () => {
+      if (fileMode && documentId === "legacy") {
+        const next = await getLegacyFile();
+        if (!next) throw new Error("Could not open the saved file.");
+        storeRecord(next);
+        return next;
+      }
+      return getSharedDocument(documentId);
+    }, { preserve: false });
+  };
+  $("#error-bar-close").onclick = hideError;
+  $("#catalog-retry").onclick = () => void saveCatalog();
+  $("#catalog-copy").onclick = () => downloadBlob("angstrom-template-library.json", JSON.stringify({ saved: savedTemplates(), overrides: templateOverrides() }, null, 2));
+  $("#catalog-reload").onclick = () => {
+    if (!window.confirm("Replace your template library edits here with the saved library? Download a copy first to keep them.")) return;
+    catalogPending = catalogConflict = false;
+    catalogRevision = -1;
+    try { localStorage.removeItem(catalogKey("angstrom.catalog-status")); } catch {}
+    void loadCatalog().then(() => { if (catalogRevision >= 0) catalogNotice(); });
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) { void checkSharedDocument(); return; }
+    if (!composing) flushNativeEdits();
+    if (saveTimer || (currentRecord?.pending && !saveConflict)) void saveNow();
+  });
+  window.addEventListener("focus", checkSharedDocument);
+  setInterval(checkSharedDocument, 5000);
+  window.addEventListener("beforeunload", (event) => {
+    if (saveState === "failed" || saveState === "conflictMemory" || dirtyParagraphs.size || saveTimer) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+  });
+}
+
 function bindShare() {
   const wrap = $("#share");
   const button = $("#share-btn");
@@ -3646,15 +4618,29 @@ function bindShare() {
       button.focus();
     }
   });
-  fetch("/api/network")
-    .then((response) => (response.ok ? response.json() : null))
+  updateShare();
+}
+
+function updateShare() {
+  const id = documentId;
+  const shared = (currentRecord?.shared && currentRecord.revision > 0) || (fileMode && id === "legacy");
+  const query = shared && id !== "legacy" ? `?doc=${id}` : "";
+  $("#share-pop").hidden = true;
+  $("#share-btn").setAttribute("aria-expanded", "false");
+  $("#share-btn").disabled = true;
+  fetch(`/api/network${query}`)
+    .then((response) => response.ok ? response.json() : null)
     .then((info) => {
-      if (!info?.url || !info?.qr) return;
+      if (id !== documentId) return;
+      const available = Boolean(info?.url && info?.qr);
+      $("#share-btn").hidden = !available;
+      if (!available) return;
       $("#share-qr").innerHTML = info.qr;
       $("#share-url").textContent = info.url;
-      button.hidden = false;
-    })
-    .catch(() => {});
+      $("#share-btn").disabled = false;
+    }).catch(() => {
+      if (id === documentId) $("#share-btn").hidden = true;
+    });
 }
 
 async function downloadDocx() {
@@ -3698,7 +4684,10 @@ async function downloadDocx() {
     notes.hidden = warnings.length === 0;
     status.textContent = warnings.length ? "DOCX ready with layout notes." : "DOCX ready.";
   } catch (err) {
-    status.textContent = `DOCX export failed: ${err.message ?? String(err)}`;
+    status.textContent = "";
+    showError(isNetworkError(err)
+      ? "Couldn’t download the DOCX while Angstrom is unreachable."
+      : friendlyError(err, "Couldn’t make the DOCX. Try again."));
   } finally {
     button.disabled = false;
   }
@@ -3778,6 +4767,12 @@ function bindControls() {
       const caret = getModelSelection();
       if (!caret || !caret.collapsed || !samePoint(caret.from, pendingMarks.point)) pendingMarks = null;
     }
+    const playPara = closestPlaygroundPara(window.getSelection()?.focusNode);
+    if (playPara && playPara !== playgroundTarget) {
+      if (styleTrail && !styleTrail.ids.includes(playPara)) settleStyleTrail();
+      playgroundTarget = playPara;
+      updateActiveStyle();
+    }
     if (styleTrail && !rulesOpen) {
       const focus = closestPara(window.getSelection()?.focusNode);
       if (focus && sheetsRoot().contains(focus) && !styleTrail.ids.includes(focus.dataset.id)) {
@@ -3806,6 +4801,7 @@ function bindControls() {
   });
   window.addEventListener("blur", () => peek(false));
   document.addEventListener("keydown", (event) => {
+    if (document.querySelector("dialog[open]")) return;
     const inLocalInput = Boolean(event.target?.closest?.("textarea, input, #playground-sheet"));
     const mod = event.ctrlKey || event.metaKey;
     if (event.key === "Alt") peek(true);
@@ -3866,6 +4862,8 @@ function bindControls() {
   });
 
   window.addEventListener("resize", fitScale);
+  window.addEventListener("scroll", requestTemplatePlacement, { passive: true });
+  document.querySelector("article")?.addEventListener("scroll", requestTemplatePlacement, { passive: true });
   phoneLayout.addEventListener("change", () => requestAnimationFrame(sizePlayground));
   window.addEventListener("beforeprint", () => {
     flushNativeEdits();
@@ -3915,30 +4913,29 @@ async function start() {
   const libraryStyle = document.createElement("style");
   libraryStyle.id = "library-css";
   document.head.appendChild(libraryStyle);
+  const previewTargetStyle = document.createElement("style");
+  previewTargetStyle.id = "preview-target-css";
+  document.head.appendChild(previewTargetStyle);
 
   try {
-    const json = await loadInitialDoc();
-    validateDocJson(json);
-    doc = JSON.parse(json);
+    const record = await startRecord();
+    validateDocJson(JSON.stringify(record.data));
+    selectRecord(record);
   } catch (err) {
-    const template = wasm.default_template();
-    doc = {
-      version: 2,
-      template,
-      blocks: [
-        { type: "paragraph", id: "p1", role: "Title", text: "Untitled report" },
-        { type: "paragraph", id: "p2", role: "Body", text: "Start writing…" },
-      ],
-      marks: [],
-    };
+    showError(isNetworkError(err) ? friendlyError(err) : `Could not open the document: ${err?.message ?? err}`);
+    selectRecord({ id: newDocumentId(), title: "Untitled", shared: false, data: blankDocument(wasm.default_template()) });
   }
+  await loadKnownTemplates();
   bindControls();
+  bindDocuments();
   bindShare();
   // Put the template's faces in use, then wait for them before the first
   // pagination: a cold open must break pages exactly as a warm reload does.
   refreshTemplate();
   await loadBundledFonts();
-  afterChange();
+  afterChange({ save: false });
+  if (currentRecord.shared && !currentRecord.pending && currentRecord.revision) storeRecord({ ...currentRecord, data: documentData() });
+  if (currentRecord.pending) void saveNow();
   // A face that arrives later (for example an italic first used after a
   // style change) changes line breaks, so measure again once it has loaded.
   document.fonts?.addEventListener("loadingdone", () => {

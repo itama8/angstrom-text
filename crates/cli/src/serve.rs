@@ -1,10 +1,11 @@
 //! Embedded static HTTP server + LAN URL/QR + optional shared document file.
 
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -15,6 +16,8 @@ const STYLES_CSS: &str = include_str!("../../../web/styles.css");
 const APP_JS: &str = include_str!("../../../web/app.js");
 const WASM_JS: &str = include_str!("../../../web/pkg/angstrom_wasm.js");
 const WASM_BIN: &[u8] = include_bytes!("../../../web/pkg/angstrom_wasm_bg.wasm");
+
+use crate::workspace::Workspace;
 
 use crate::fonts::{
     SANS_REGULAR, SANS_SEMIBOLD, SERIF_ITALIC, SERIF_REGULAR, SERIF_SEMIBOLD, SERIF_SEMIBOLD_ITALIC,
@@ -27,6 +30,8 @@ const TEMPLATE_NOTES: &str = include_str!("../../../templates/notes.template");
 
 struct ServerState {
     file: Option<PathBuf>,
+    file_guard: Mutex<()>,
+    workspace: Option<Workspace>,
     lan_url: Option<String>,
     qr_svg: Option<String>,
 }
@@ -35,6 +40,10 @@ fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
     Some(match path {
         "/" | "/index.html" => ("text/html; charset=utf-8", INDEX_HTML.as_bytes()),
         "/styles.css" => ("text/css; charset=utf-8", STYLES_CSS.as_bytes()),
+        "/starter.json" => (
+            "application/json",
+            include_bytes!("../../../web/starter.json"),
+        ),
         "/app.js" => ("text/javascript; charset=utf-8", APP_JS.as_bytes()),
         "/pkg/angstrom_wasm.js" => ("text/javascript; charset=utf-8", WASM_JS.as_bytes()),
         "/pkg/angstrom_wasm_bg.wasm" => ("application/wasm", WASM_BIN),
@@ -80,18 +89,29 @@ fn write_response(
     content_type: &str,
     body: &[u8],
 ) -> std::io::Result<()> {
+    write_response_headers(stream, status, content_type, body, "")
+}
+
+fn write_response_headers(
+    stream: &mut TcpStream,
+    status: u16,
+    content_type: &str,
+    body: &[u8],
+    headers: &str,
+) -> std::io::Result<()> {
     let reason = match status {
         200 => "OK",
         204 => "No Content",
         400 => "Bad Request",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        409 => "Conflict",
         413 => "Payload Too Large",
         500 => "Internal Server Error",
         _ => "OK",
     };
     let head = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{headers}Connection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(head.as_bytes())?;
@@ -99,6 +119,12 @@ fn write_response(
         stream.write_all(body)?;
     }
     stream.flush()
+}
+
+fn file_tag(content: Option<&[u8]>) -> String {
+    let mut hash = DefaultHasher::new();
+    content.hash(&mut hash);
+    format!("\"{:016x}\"", hash.finish())
 }
 
 fn handle_connection(mut stream: TcpStream, state: &ServerState) -> std::io::Result<()> {
@@ -134,6 +160,9 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> std::io::Res
                 .flatten()
         })
         .unwrap_or(0);
+    if content_length > 16 * 1024 * 1024 {
+        return write_response(&mut stream, 413, "text/plain", b"request too large");
+    }
     let mut body = buffer[header_end..].to_vec();
     if body.len() > content_length {
         body.truncate(content_length);
@@ -148,12 +177,37 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> std::io::Res
         body.extend_from_slice(&temp[..take]);
     }
 
+    if path == "/api/workspace" || path.starts_with("/api/workspace/") {
+        let (status, data) = match &state.workspace {
+            Some(workspace) => workspace.handle(method, path, &body),
+            None => (404, serde_json::json!({"error":"No shared workspace"})),
+        };
+        return write_response(
+            &mut stream,
+            status,
+            "application/json",
+            data.to_string().as_bytes(),
+        );
+    }
+
     match (method, path) {
         ("GET", "/api/health") => {
             write_response(&mut stream, 200, "application/json", br#"{"ok":true}"#)
         }
         ("GET", "/api/network") => {
-            let body = match (&state.lan_url, &state.qr_svg) {
+            let link = state.lan_url.as_ref().map(|url| {
+                target
+                    .split_once("?doc=")
+                    .map(|(_, id)| id)
+                    .filter(|id| state.workspace.is_some() && crate::workspace::valid_id(id))
+                    .map_or_else(|| url.clone(), |id| format!("{url}?doc={id}"))
+            });
+            let qr = if target.contains("?doc=") {
+                link.as_deref().and_then(qr_svg)
+            } else {
+                state.qr_svg.clone()
+            };
+            let body = match (link.as_ref(), qr.as_ref()) {
                 (Some(url), Some(qr)) => format!(
                     r#"{{"url":"{}","qr":"{}"}}"#,
                     escape_json(url),
@@ -163,38 +217,76 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> std::io::Res
             };
             write_response(&mut stream, 200, "application/json", body.as_bytes())
         }
-        ("GET", "/api/doc") => match &state.file {
-            Some(file) => match fs::read(file) {
-                Ok(bytes) => write_response(&mut stream, 200, "application/json", &bytes),
-                Err(_) => write_response(&mut stream, 204, "application/json", b""),
-            },
-            None => write_response(&mut stream, 204, "application/json", b""),
-        },
-        ("PUT", "/api/doc") => {
+        ("GET" | "PUT", "/api/doc") => {
             let Some(file) = &state.file else {
-                return write_response(
-                    &mut stream,
-                    400,
-                    "application/json",
-                    br#"{"error":"start serve with --file to save a document"}"#,
-                );
+                return if method == "GET" {
+                    write_response(&mut stream, 204, "application/json", b"")
+                } else {
+                    write_response(
+                        &mut stream,
+                        400,
+                        "application/json",
+                        br#"{"error":"start serve with --file to save a document"}"#,
+                    )
+                };
             };
-            let text = String::from_utf8_lossy(&body);
-            match validate_document_json(&text) {
-                Ok(()) => match fs::write(file, &body) {
-                    Ok(()) => {
-                        write_response(&mut stream, 200, "application/json", br#"{"ok":true}"#)
-                    }
-                    Err(err) => {
-                        let message = format!(r#"{{"error":"{}"}}"#, escape_json(&err.to_string()));
-                        write_response(&mut stream, 500, "application/json", message.as_bytes())
-                    }
-                },
-                Err(message) => {
-                    let message = format!(r#"{{"error":"{}"}}"#, escape_json(&message));
-                    write_response(&mut stream, 400, "application/json", message.as_bytes())
+            let _guard = state
+                .file_guard
+                .lock()
+                .map_err(|_| std::io::Error::other("file save lock failed"))?;
+            let previous = match fs::read(file) {
+                Ok(bytes) => Some(bytes),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+                Err(_) => {
+                    return write_response(
+                        &mut stream,
+                        500,
+                        "application/json",
+                        br#"{"error":"could not read the shared file"}"#,
+                    )
+                }
+            };
+            let etag = file_tag(previous.as_deref());
+            let headers = format!("X-Angstrom-File: 1\r\nETag: {etag}\r\n");
+            if method == "GET" {
+                return write_response_headers(
+                    &mut stream,
+                    if previous.is_some() { 200 } else { 204 },
+                    "application/json",
+                    previous.as_deref().unwrap_or_default(),
+                    &headers,
+                );
+            }
+            if let Some(expected) = header_text
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .find_map(|(key, value)| key.eq_ignore_ascii_case("If-Match").then(|| value.trim()))
+            {
+                if expected != etag && previous.as_deref() != Some(body.as_slice()) {
+                    return write_response(
+                        &mut stream,
+                        409,
+                        "application/json",
+                        br#"{"error":"a newer version already exists"}"#,
+                    );
                 }
             }
+            let text = String::from_utf8_lossy(&body);
+            if let Err(message) = validate_document_json(&text) {
+                let message = serde_json::json!({"error":message}).to_string();
+                return write_response(&mut stream, 400, "application/json", message.as_bytes());
+            }
+            if let Err(err) = crate::workspace::atomic_write(file, &body) {
+                let message = serde_json::json!({"error":err.to_string()}).to_string();
+                return write_response(&mut stream, 500, "application/json", message.as_bytes());
+            }
+            write_response_headers(
+                &mut stream,
+                200,
+                "application/json",
+                br#"{"ok":true}"#,
+                &format!("ETag: {}\r\n", file_tag(Some(&body))),
+            )
         }
         ("GET", _) => {
             if let Some((content_type, bytes)) = static_file(path) {
@@ -225,10 +317,51 @@ fn lan_ip() -> Option<String> {
     }
 }
 
+pub fn launch(args: &[String]) -> Result<(), String> {
+    if args == ["--help"] || args == ["-h"] {
+        println!("Usage: angstrom launch [--no-open] [--port N]");
+        println!("Opens the shared Angstrom Text folder in your home directory. Use on trusted Wi-Fi only.");
+        return Ok(());
+    }
+    let mut options = Vec::new();
+    let mut port_set = false;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--no-open" => options.push(arg.clone()),
+            "--port" if !port_set => {
+                options.push(arg.clone());
+                options.push(args.next().ok_or("--port needs a value")?.clone());
+                port_set = true;
+            }
+            _ => {
+                return Err(format!(
+                    "unknown launch option '{arg}' (see angstrom launch --help)"
+                ))
+            }
+        }
+    }
+    if !port_set {
+        options.extend(["--port".into(), DEFAULT_PORT.to_string()]);
+    }
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .ok_or("Could not find your home folder")?;
+    run_server(&options, Some(home.join("Angstrom Text")))
+}
+
 pub fn serve(args: &[String]) -> Result<(), String> {
+    run_server(args, None)
+}
+
+fn run_server(args: &[String], launch_path: Option<PathBuf>) -> Result<(), String> {
     let mut host = "0.0.0.0".to_string();
     let mut port: Option<u16> = None;
     let mut file: Option<PathBuf> = None;
+    let guided = launch_path.is_some();
+    let mut workspace_path = launch_path;
     let mut open = true;
     let mut index = 0usize;
     while index < args.len() {
@@ -247,13 +380,19 @@ pub fn serve(args: &[String]) -> Result<(), String> {
                 index += 1;
                 host = args.get(index).cloned().ok_or("--host needs a value")?;
             }
+            "--workspace" => {
+                index += 1;
+                workspace_path = Some(PathBuf::from(
+                    args.get(index).ok_or("--workspace needs a directory")?,
+                ));
+            }
             "--file" => {
                 index += 1;
                 file = Some(PathBuf::from(args.get(index).ok_or("--file needs a path")?));
             }
             "-h" | "--help" => {
                 println!(
-                    "Usage: angstrom serve [--port 3000] [--host 0.0.0.0] [--file report.omakase] [--no-open]"
+                    "Usage: angstrom serve [--port 3000] [--host 0.0.0.0] [--workspace DIRECTORY | --file report.angst] [--no-open]"
                 );
                 return Ok(());
             }
@@ -262,7 +401,21 @@ pub fn serve(args: &[String]) -> Result<(), String> {
         index += 1;
     }
 
+    if file.is_some() && workspace_path.is_some() {
+        return Err("Use --workspace or --file, not both".into());
+    }
     let listener = bind(&host, port)?;
+    let workspace = workspace_path
+        .as_ref()
+        .map(|path| Workspace::open(path.clone()))
+        .transpose()
+        .map_err(|err| format!("Cannot open workspace: {err}"))?;
+    if guided {
+        if let Some(workspace) = &workspace {
+            workspace.seed_sample(TEMPLATE_PROPOSAL)?;
+        }
+        println!("Keep this window open while you write. Only use on a trusted network.");
+    }
     let actual_port = listener
         .local_addr()
         .map(|address| address.port())
@@ -278,6 +431,8 @@ pub fn serve(args: &[String]) -> Result<(), String> {
     let qr_svg = lan_url.as_deref().and_then(qr_svg);
     let state = Arc::new(ServerState {
         file,
+        file_guard: Mutex::new(()),
+        workspace,
         lan_url,
         qr_svg,
     });
@@ -289,6 +444,9 @@ pub fn serve(args: &[String]) -> Result<(), String> {
         println!("  LAN:    {url}");
         println!("  Scan the QR code with a phone on the same network:");
         let_ok_qr(url);
+    }
+    if let Some(path) = workspace_path {
+        println!("  Shared workspace: {}", path.display());
     }
     if let Some(file) = &state.file {
         println!("  Shared document file: {}", file.display());

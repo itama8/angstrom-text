@@ -4,3 +4,5 @@ dist/
 *.omakase
 !templates/*.template
 .DS_Store
+
+*.angst

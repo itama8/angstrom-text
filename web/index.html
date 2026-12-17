@@ -15,14 +15,24 @@
       <aside id="editor-tools" aria-label="Styles and typesetting">
         <div id="styles" class="styles" aria-label="Paragraph styles"></div>
         <div class="peek-hint" aria-hidden="true"><kbd>Alt ↑ ↓</kbd> step style</div>
+        <div class="style-dot-row phone-only" aria-hidden="true"></div>
+        <button id="phone-bar-collapse" class="phone-only phone-chevron" type="button" aria-label="Tuck the styles away">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>
+        </button>
         <button id="phone-drawer-toggle" class="phone-only" type="button" aria-label="More tools" aria-expanded="false" aria-controls="editor-actions">
           <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
         </button>
         <div id="editor-actions">
+          <div class="document-tools" aria-label="Document controls">
+            <span id="document-name"></span>
+            <button id="new-document" type="button" title="New document" aria-label="New document"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5"/><path d="M13 3v5a1 1 0 0 0 1 1h5"/><circle cx="17.5" cy="17.5" r="4.5" fill="var(--desk)"/><path d="M17.5 15.2v4.6m-2.3-2.3h4.6"/></svg></button>
+            <button id="open-document" type="button" title="Open document" aria-label="Open document"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19V6a2 2 0 0 1 2-2h4l2 3h7a2 2 0 0 1 2 2v2M3 19l4-8h15l-4 8z"/></svg></button>
+            <button id="document-download" type="button" title="Download .angst" aria-label="Download .angst"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg></button>
+          </div>
           <div class="aside-tools">
             <button id="rules-btn" aria-expanded="false">Typesetting</button>
             <div class="tool-row">
-              <button id="page-btn" title="Change the kind of page from this page on (Alt+P)">Page <span id="page-kind" class="page-kind">Standard</span> <kbd>Alt P</kbd></button>
+              <button id="page-btn" title="Change the kind of page from this page on (Alt+P)">Page <span id="page-kind" class="page-kind">Portrait</span> <kbd>Alt P</kbd></button>
               <button id="print-btn" title="Print / Save PDF (Ctrl+P)">Print</button>
               <button id="docx-btn" type="button">Download DOCX</button>
               <button id="phone-templates" class="phone-only" type="button" aria-expanded="false" aria-controls="template-menu">Templates</button>
@@ -39,6 +49,7 @@
           </footer>
         </div>
         <section id="rules-panel" class="rules-panel" hidden>
+          <div id="rules-heading" class="rules-heading"></div>
           <div class="rules-editor">
             <pre id="rules-view" class="rules-view" aria-hidden="true"></pre>
             <textarea
@@ -55,8 +66,7 @@
           <p id="phone-library-result" class="phone-only" role="status"></p>
           <div class="rules-actions">
             <button id="rules-apply" class="primary">Apply</button>
-            <button id="rules-cancel">Cancel</button>
-            <button id="rules-defaults">Defaults</button>
+            <button id="rules-cancel">Close</button>
           </div>
           <button id="builder-btn" class="builder-btn" type="button" aria-pressed="false">
             Template builder
@@ -117,12 +127,80 @@
         <div class="phone-workspace-views" role="group" aria-label="View">
           <button type="button" data-phone-view="rules" aria-pressed="true">Rules</button>
           <button type="button" data-phone-view="preview" aria-pressed="false">Preview</button>
-          <button type="button" data-phone-view="sample" aria-pressed="false">Sample</button>
+          <button type="button" data-phone-view="sample" aria-pressed="false">Playground</button>
           <button type="button" data-phone-view="guide" aria-pressed="false">Guide</button>
           <button type="button" data-phone-view="library" aria-pressed="false">Library</button>
         </div>
       </nav>
+      <button id="phone-bookmark" class="phone-only phone-chevron" type="button" aria-label="Show styles" aria-controls="editor-tools">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 4-4 4 4 4" /></svg>
+      </button>
     </main>
+    <dialog id="template-dialog" class="editor-dialog editor-dialog--template" aria-labelledby="template-dialog-title" aria-describedby="template-dialog-message">
+      <header class="dialog-header">
+        <h2 id="template-dialog-title"></h2>
+        <button id="template-dialog-close" class="dialog-close" type="button" aria-label="Close" title="Close" autofocus><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m6 6 8 8m0-8-8 8"/></svg></button>
+      </header>
+      <div class="dialog-body">
+        <p id="template-dialog-message" class="dialog-note"></p>
+        <div id="template-dialog-content"></div>
+      </div>
+      <footer class="dialog-actions"><button id="template-dialog-apply" class="primary" type="button"></button></footer>
+    </dialog>
+    <dialog id="document-dialog" class="editor-dialog" aria-labelledby="document-dialog-title">
+      <header class="dialog-header">
+        <h2 id="document-dialog-title"></h2>
+        <button id="document-dialog-close" class="dialog-close" type="button" aria-label="Close" title="Close"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m6 6 8 8m0-8-8 8"/></svg></button>
+      </header>
+      <form id="new-document-form" class="new-document-form" hidden>
+        <div class="dialog-fields">
+          <label>Name <input id="new-document-title" maxlength="120" placeholder="Untitled" autocomplete="off"></label>
+          <label>Template <select id="new-document-template"></select></label>
+        </div>
+        <footer class="dialog-actions"><button class="primary" type="submit">Create document</button></footer>
+      </form>
+      <div id="open-document-pane" hidden>
+        <div id="document-list" class="document-list" aria-label="Documents"></div>
+        <div class="dialog-actions">
+          <button id="document-browse" class="dialog-file" type="button">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19V6a2 2 0 0 1 2-2h4l2 3h7a2 2 0 0 1 2 2v2M3 19l4-8h15l-4 8z"/></svg>
+            Open a file…
+          </button>
+          <input id="document-import" type="file" accept=".angst,.omakase,.json" hidden>
+        </div>
+      </div>
+    </dialog>
+    <section class="save-alerts" aria-label="Saving notices">
+      <div id="save-attention" class="save-attention notice" hidden>
+        <div class="notice-head">
+          <span class="notice-icon" aria-hidden="true"></span>
+          <div class="notice-copy">
+            <p id="save-attention-title" class="notice-title" role="status"></p>
+            <p id="save-attention-message" class="notice-detail"></p>
+          </div>
+        </div>
+        <div class="notice-actions">
+          <button id="save-retry" class="notice-primary" type="button">Retry</button>
+          <button id="save-copy" type="button">Save a copy</button>
+          <button id="save-open-newer" type="button">Open saved version</button>
+          <button id="save-download" type="button">Download .angst</button>
+        </div>
+      </div>
+      <div id="catalog-attention" class="save-attention notice" hidden>
+        <div class="notice-head">
+          <span class="notice-icon" aria-hidden="true"></span>
+          <div class="notice-copy">
+            <p id="catalog-title" class="notice-title" role="status"></p>
+            <p id="catalog-message" class="notice-detail"></p>
+          </div>
+        </div>
+        <div class="notice-actions">
+          <button id="catalog-retry" class="notice-primary" type="button">Retry</button>
+          <button id="catalog-copy" type="button">Download library</button>
+          <button id="catalog-reload" type="button">Open saved library</button>
+        </div>
+      </div>
+    </section>
     <div id="share" class="share">
       <button
         id="share-btn"
@@ -150,7 +228,11 @@
       <button type="button" data-mark="italic" title="Italic (Ctrl+I)" aria-label="Italic"><i>I</i></button>
       <button type="button" data-mark="underline" title="Underline (Ctrl+U)" aria-label="Underline"><u>U</u></button>
     </div>
-    <div id="error-bar" class="error-bar" hidden></div>
+    <div id="error-bar" class="error-bar toast" role="alert" hidden>
+      <span class="toast-icon" aria-hidden="true"></span>
+      <span id="error-bar-message" class="toast-message"></span>
+      <button id="error-bar-close" class="toast-close" type="button" aria-label="Dismiss">×</button>
+    </div>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

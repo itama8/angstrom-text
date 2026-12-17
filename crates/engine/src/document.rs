@@ -25,7 +25,7 @@ pub trait TemplateContext {
     fn has_named_page(&self, page: &str) -> bool;
 }
 
-/// A validated `.omakase` v2 document.
+/// A validated `.angst` v2 document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Document {
     pub version: u32,

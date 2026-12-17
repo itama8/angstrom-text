@@ -10,6 +10,7 @@ use std::time::Instant;
 
 mod fonts;
 mod serve;
+mod workspace;
 
 use angstrom_engine::{
     apply_grid, apply_template, export_docx, insert_table, number_blocks, parse_grid_op_json,
@@ -41,7 +42,7 @@ fn run(args: &[String]) -> CliResult {
         }
         Some("version") | Some("--version") => {
             println!(
-                "angstrom {} (.omakase v{})",
+                "angstrom {} (.angst v{})",
                 env!("CARGO_PKG_VERSION"),
                 DOCUMENT_VERSION
             );
@@ -60,6 +61,7 @@ fn run(args: &[String]) -> CliResult {
         Some("template") => cmd_template(&args[1..]),
         Some("export-docx") => cmd_export_docx(&args[1..]),
         Some("bench") => cmd_bench(&args[1..]),
+        Some("launch") => serve::launch(&args[1..]),
         Some("serve") => serve::serve(&args[1..]),
         Some(command) => Err(format!(
             "unknown command '{command}' (run 'angstrom --help')"
@@ -76,7 +78,7 @@ fn print_help() {
     println!();
     println!("Commands:");
     println!("  version                                       Print engine and schema versions");
-    println!("  new OUTPUT [TEMPLATE_FILE]                    Create a new .omakase v2 document");
+    println!("  new OUTPUT [TEMPLATE_FILE]                    Create a new .angst v2 document");
     println!(
         "  read INPUT                                    Validate and print a document as JSON"
     );
@@ -99,7 +101,8 @@ fn print_help() {
     println!("  template INPUT OUTPUT RULES_FILE              Apply a new template, migrating roles/pages");
     println!("  export-docx INPUT OUTPUT.docx                 Export as a Word file (named styles, embedded fonts)");
     println!("  bench [PARAGRAPHS]                            Measure edit + markers + reflow (default 1000)");
-    println!("  serve [--port N] [--host H] [--file FILE] [--no-open]");
+    println!("  launch [--port N] [--no-open]                  Open a shared workspace with a starter report");
+    println!("  serve [--port N] [--host H] [--workspace DIR | --file FILE] [--no-open]");
     println!("                                                Editor in your browser + LAN URL/QR for phones");
     println!();
     println!(

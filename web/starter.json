@@ -1,0 +1,362 @@
+{
+  "version": 2,
+  "blocks": [
+    {
+      "type": "paragraph",
+      "id": "p1",
+      "role": "Title",
+      "text": "Rainwater Harvesting Retrofit"
+    },
+    {
+      "type": "paragraph",
+      "id": "p2",
+      "role": "Subtitle",
+      "text": "Alder Street School — Feasibility & Outline Design"
+    },
+    {
+      "type": "paragraph",
+      "id": "p3",
+      "role": "Meta",
+      "text": "Prepared for the Alder Street School Board · December 2026"
+    },
+    {
+      "type": "paragraph",
+      "id": "p4",
+      "role": "Heading",
+      "text": "Context and objectives"
+    },
+    {
+      "type": "paragraph",
+      "id": "p5",
+      "role": "Body",
+      "text": "Alder Street School draws most of its non-potable water from the municipal network. A modest roof-capture retrofit can cut irrigation demand and give science classes a live demonstration of water reuse."
+    },
+    {
+      "type": "paragraph",
+      "id": "p6",
+      "role": "Point",
+      "text": "Reduce potable water demand by at least 35% during the irrigation season."
+    },
+    {
+      "type": "paragraph",
+      "id": "p7",
+      "role": "Point",
+      "text": "Provide a measurable teaching resource for the science curriculum."
+    },
+    {
+      "type": "paragraph",
+      "id": "p8",
+      "role": "Heading2",
+      "text": "Design basis"
+    },
+    {
+      "type": "paragraph",
+      "id": "p9",
+      "role": "Body",
+      "text": "The scheme captures roof runoff from the gymnasium and west wing and stores it in two underground tanks beside the sports court."
+    },
+    {
+      "type": "paragraph",
+      "id": "p10",
+      "role": "Finding",
+      "text": "Peak monthly demand exceeds harvested supply in July and August, so a small top-up connection remains necessary."
+    },
+    {
+      "type": "paragraph",
+      "id": "p11",
+      "role": "TableCaption",
+      "text": "Projected demand and harvested supply by stage",
+      "page": "Landscape"
+    },
+    {
+      "type": "table",
+      "id": "t1",
+      "page": "Landscape",
+      "freeze": {
+        "rows": 1,
+        "columns": 0
+      },
+      "rows": [
+        [
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p17",
+                "role": "Body",
+                "text": "Stage"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p18",
+                "role": "Body",
+                "text": "Roof area (m²)"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p19",
+                "role": "Body",
+                "text": "Demand (kL/yr)"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p20",
+                "role": "Body",
+                "text": "Harvest (kL/yr)"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p21",
+                "role": "Body",
+                "text": "Coverage (%)"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p22",
+                "role": "Body",
+                "text": "Gymnasium"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p23",
+                "role": "Body",
+                "text": "1,240"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p24",
+                "role": "Body",
+                "text": "310"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p25",
+                "role": "Body",
+                "text": "285"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p26",
+                "role": "Body",
+                "text": "92"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p27",
+                "role": "Body",
+                "text": "West wing"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p28",
+                "role": "Body",
+                "text": "860"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p29",
+                "role": "Body",
+                "text": "190"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p30",
+                "role": "Body",
+                "text": "160"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p31",
+                "role": "Body",
+                "text": "84"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p32",
+                "role": "Body",
+                "text": "Combined"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p33",
+                "role": "Body",
+                "text": "2,100"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p34",
+                "role": "Body",
+                "text": "500"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p35",
+                "role": "Body",
+                "text": "445"
+              }
+            ]
+          },
+          {
+            "rowSpan": 1,
+            "colSpan": 1,
+            "paragraphs": [
+              {
+                "type": "paragraph",
+                "id": "p36",
+                "role": "Body",
+                "text": "89"
+              }
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "type": "paragraph",
+      "id": "p12",
+      "role": "Note",
+      "text": "Assumptions: 620 mm mean annual rainfall, runoff coefficient 0.85, and current irrigation demand."
+    },
+    {
+      "type": "paragraph",
+      "id": "p13",
+      "role": "Heading",
+      "text": "Recommendations"
+    },
+    {
+      "type": "paragraph",
+      "id": "p14",
+      "role": "Body",
+      "text": "Proceed to detailed design with a phased construction schedule that keeps the sports court open through term time."
+    },
+    {
+      "type": "paragraph",
+      "id": "p15",
+      "role": "Quote",
+      "text": "“A small, well-instrumented system teaches more than a large one nobody can see.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p16",
+      "role": "Callout",
+      "text": "Next step: confirm roof condition and tank siting with the facilities team before March."
+    }
+  ],
+  "marks": []
+}

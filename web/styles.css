@@ -481,6 +481,20 @@ footer {
 #save-status {
   font-size: 12px;
 }
+#save-status:not(:empty)::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .55;
+  vertical-align: 1px;
+}
+#save-status.warning {
+  color: #7a5316;
+}
 #save-status.failure {
   color: #90361f;
 }
@@ -825,17 +839,49 @@ main.building article {
 .error-bar {
   position: fixed;
   left: 50%;
-  bottom: 16px;
+  bottom: 18px;
   transform: translateX(-50%);
-  background: #90361f;
-  color: #fff;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  background: #2c3432;
+  color: #f7f8f4;
   font-size: 13px;
-  padding: 8px 14px;
-  border-radius: 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
-  max-width: min(90vw, 640px);
+  line-height: 1.4;
+  padding: 9px 8px 9px 11px;
+  border-radius: 10px;
+  box-shadow: 0 8px 26px rgba(18, 26, 24, 0.28);
+  max-width: min(92vw, 560px);
   z-index: 40;
 }
+.error-bar[hidden] { display: none; }
+.toast-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: #e2b56a;
+  color: #3a2910;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+.toast-icon::before { content: "!"; }
+.toast-message { min-width: 0; padding-top: 1px; }
+.toast-close {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -2px;
+  color: #f7f8f4b3;
+  font-size: 18px;
+  line-height: 1;
+  border-radius: 6px;
+}
+.toast-close:hover { background: #ffffff1c; box-shadow: none; color: #fff; }
 
 @media (max-width: 1190px) {
   main,
@@ -1097,6 +1143,14 @@ aside.library[hidden] {
   color: var(--ink);
   border-color: var(--focus);
 }
+.share.share--left {
+  right: auto;
+  left: 20px;
+}
+.share.share--left .share-pop {
+  right: auto;
+  left: 0;
+}
 .share-btn[hidden],
 .share-pop[hidden] {
   display: none;
@@ -1302,6 +1356,32 @@ main.editing .template-panel {
     top: 12px;
     right: 12px;
   }
+}
+/* When the current sheet reaches the right-hand template control, park the
+   control to the left of the sheet (and, when there is room, left of the
+   left sidepanel menu). */
+.template-panel.template-panel--left {
+  position: fixed;
+  top: var(--template-top, 32px);
+  left: var(--template-left, 20px);
+  right: auto;
+  justify-self: start;
+  align-items: flex-start;
+  z-index: 6;
+}
+.template-panel.template-panel--left .template-menu {
+  width: var(--template-menu-width, 190px);
+  min-width: 0;
+}
+.template-panel.template-panel--left .template-menu button {
+  gap: 4px;
+  padding-left: 16px;
+  padding-right: 6px;
+  font-size: 13px;
+}
+.template-panel.template-panel--left .template-menu .template-compare {
+  padding-left: 4px;
+  padding-right: 4px;
 }
 @media print {
   .template-panel,
@@ -1669,7 +1749,262 @@ main.editing .template-panel {
     font-size: 14px;
   }
   .error-bar {
-    top: max(8px, env(safe-area-inset-top));
-    bottom: auto;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    width: max-content;
+    max-width: calc(100% - 24px);
+  }
+}
+
+.rules-heading { font-size: .82rem; font-weight: 600; margin-block-end: .35rem; }
+.template-option { display: flex; }
+.template-option > button:first-child { flex: 1; }
+.template-menu .template-compare { align-items: center; padding: 6px 10px; }
+/* Quiet desktop panels; the same controls become a sheet on a phone. */
+.editor-dialog {
+  --dialog-surface: #f1f3ee;
+  --dialog-line: rgb(45 61 54 / 12%);
+  width: min(374px, calc(100% - 32px));
+  max-height: min(720px, calc(100dvh - 48px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  color: var(--ink);
+  background: var(--dialog-surface);
+  border: 1px solid rgb(65 83 73 / 16%);
+  border-radius: 15px;
+  box-shadow: inset 0 1px 0 #fffc, 0 15px 45px -20px #26382f66, 0 3px 10px #26382f15;
+}
+.editor-dialog--template { width: min(556px, calc(100% - 32px)); }
+.editor-dialog::backdrop { background: rgb(31 42 37 / 16%); }
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 14px 8px 21px;
+}
+.dialog-header h2 { margin: 0; font-size: 18px; line-height: 1.2; font-weight: 600; }
+.dialog-close { display: grid; flex: none; place-items: center; width: 36px; height: 36px; color: var(--muted); }
+.dialog-close:enabled:hover { background: var(--wash); box-shadow: none; color: var(--ink); }
+.dialog-fields, .dialog-body { padding: 6px 21px 17px; }
+.dialog-fields { display: grid; gap: 13px; }
+.dialog-fields label { display: grid; gap: 5px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.dialog-fields input, .dialog-fields select {
+  min-width: 0;
+  min-height: 40px;
+  width: 100%;
+  border: 1px solid var(--dialog-line);
+  border-radius: 7px;
+  padding: 8px 11px;
+  color: var(--ink);
+  background: #fbfcf8;
+  box-shadow: inset 0 1px 3px #2739300a;
+  font: 400 16px/1.2 "Source Sans 3", system-ui, sans-serif;
+}
+.dialog-fields select {
+  appearance: none;
+  padding-right: 34px;
+  background: #fbfcf8 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2358635f' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") right 11px center / 15px no-repeat;
+}
+.dialog-fields input::placeholder { color: var(--muted); opacity: .82; }
+.dialog-fields input:focus-visible, .dialog-fields select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.dialog-actions { display: flex; justify-content: flex-end; margin: 0; padding: 13px 21px 16px; border-top: 1px solid var(--dialog-line); }
+.dialog-actions button { min-height: 38px; padding: 7px 13px; }
+.dialog-actions button.primary { border: 1px solid #cad9d1; background: #dce9e2; box-shadow: inset 0 1px 0 #fffa, 0 2px 4px #263e3012; color: #284439; font-weight: 600; }
+.dialog-actions button.primary:enabled:hover { background: #d2e3da; }
+.dialog-actions button.primary:enabled:active { box-shadow: inset 1px 2px 4px #25393325; }
+.dialog-actions .dialog-file { display: flex; align-items: center; gap: 8px; margin-inline-end: auto; padding-inline: 8px; color: var(--focus); }
+.dialog-note { margin: 0 0 12px; color: var(--muted); }
+.template-sample { padding: 14px; background: var(--paper); border: 1px solid var(--dialog-line); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.template-originals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; }
+.template-originals section { min-width: 0; }
+.template-originals pre { max-height: 36vh; overflow: auto; background: #fbfcf8; border: 1px solid var(--dialog-line); border-radius: 7px; padding: 10px; }
+.document-list { display: grid; gap: 2px; padding: 2px 14px 13px; max-height: 43dvh; overflow: auto; }
+.document-list button { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 43px; padding: 8px 10px; text-align: start; }
+.document-list button span { overflow-wrap: anywhere; }
+.document-list button small { flex: none; color: var(--muted); font-size: 12px; }
+.document-list button[aria-current="true"], .document-list button:enabled:hover { background: var(--wash); box-shadow: none; }
+@media screen and (max-width: 720px) {
+  .editor-dialog { margin: auto 0 var(--phone-keyboard, 0px); width: 100%; max-width: none; max-height: calc(100dvh - var(--phone-keyboard, 0px) - 16px); border-radius: 17px 17px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .dialog-close { width: 44px; height: 44px; }
+  .dialog-actions button, .document-list button, .dialog-fields input, .dialog-fields select { min-height: 44px; }
+}
+.document-tools {
+  display: grid;
+  grid-template-columns: repeat(3, 34px) minmax(0, 1fr);
+  width: 100%;
+  justify-content: start;
+  align-items: center;
+  gap: 3px;
+  margin-block-end: 6px;
+}
+.document-tools button { display: grid; place-items: center; min-width: 34px; min-height: 34px; }
+#document-name {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-bottom: 2px;
+  color: var(--ink);
+  font-size: .82rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.save-alerts { position: fixed; z-index: 30; right: 12px; bottom: 60px; display: block; width: min(370px, calc(100% - 24px)); padding: 0; pointer-events: none; }
+.save-attention { pointer-events: auto; background: #fffaf0; color: #3a2910; border: 1px solid #d8c59d; border-radius: 10px; padding: 10px 12px; margin-top: 8px; font-size: .84rem; box-shadow: 0 8px 26px #30180014; }
+.save-attention[hidden] { display: none; }
+.notice-head { display: flex; align-items: flex-start; gap: 9px; }
+.notice-icon { display: grid; place-items: center; flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; background: #e8cf9c; color: #3a2910; font-size: 12px; font-weight: 700; line-height: 1; }
+.notice-icon::before { content: "!"; }
+.notice-copy { min-width: 0; }
+.notice-title { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.35; }
+.notice-detail { margin: 2px 0 0; font-size: 12.5px; line-height: 1.4; color: #6b5226; }
+.notice-actions { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 0 27px; }
+.notice-actions button { padding: 5px 9px; font-size: 12.5px; border-radius: 6px; color: #5a3f14; }
+.notice-actions button:enabled:hover { background: #f1e4c8; box-shadow: none; }
+.notice-actions button.notice-primary { font-weight: 600; background: #f1e4c8; box-shadow: inset 0 0 0 1px #d8c59d; }
+.notice-actions button.notice-primary:enabled:hover { background: #ecdcba; }
+.save-attention.notice-error { background: #fdf3ef; border-color: #e0b8ab; color: #5c2418; }
+.save-attention.notice-error .notice-icon { background: #efc4b7; color: #5c2418; }
+.save-attention.notice-error .notice-detail { color: #7a3a2b; }
+.save-attention.notice-error .notice-actions button { color: #7a2c1a; }
+.save-attention.notice-error .notice-actions button.notice-primary { background: #f3d6cc; box-shadow: inset 0 0 0 1px #e0b8ab; }
+@media screen and (max-width: 720px) {
+  .document-tools { grid-template-columns: repeat(3, 44px) minmax(0, 1fr); }
+  .document-tools button { min-width: 44px; min-height: 44px; }
+  .save-alerts { bottom: auto; top: 8px; right: 12px; }
+}
+@media screen and (max-width: 720px) {
+  #editor-actions .document-tools button { width: auto; justify-content: center; }
+}
+main.editing .document-tools { display: none; }
+
+/* Phone format bar: persistent while the keyboard is down; while it is up the
+   bar tucks into a bookmark on one edge, just above the keyboard. In the
+   playground and the typesetting preview the bar rides above the views. */
+@media screen and (max-width: 720px) {
+  #app[data-format-bar] #editor-tools {
+    overflow: visible;
+    transition: transform 160ms ease-out, opacity 160ms ease-out;
+  }
+  #app[data-format-bar] #editor-tools.swiping {
+    transition: none;
+  }
+  #app.editing[data-format-bar] #editor-tools {
+    display: flex;
+    position: fixed;
+    inset: auto var(--phone-end) calc(var(--phone-bottom) + 66px) var(--phone-start);
+    z-index: 10;
+    justify-self: stretch;
+    align-self: stretch;
+    width: auto;
+    max-width: none;
+    max-height: none;
+    padding: 6px;
+    border: 1px solid #d7ddd8;
+    border-radius: 15px;
+    background: var(--paper);
+    box-shadow: 0 8px 24px #24383026, 0 2px 5px #24383012;
+  }
+  #app.editing[data-format-bar] #styles {
+    display: flex;
+  }
+  #app.editing[data-format-bar] :is(#rules-panel, #editor-actions, #phone-drawer-toggle) {
+    display: none;
+  }
+  #app.editing[data-format-bar] {
+    padding-bottom: calc(var(--phone-bottom) + 190px);
+  }
+  :root.phone-keyboard-open #app.editing[data-format-bar] #phone-workspace-nav {
+    display: none;
+  }
+  :root.phone-keyboard-open #app.editing[data-format-bar] #editor-tools {
+    bottom: var(--phone-bottom);
+  }
+
+  /* Keyboard up and the bar out: one row, with a chevron to tuck it away. */
+  :root.phone-keyboard-open #app[data-format-bar] #editor-tools {
+    flex-direction: row;
+    align-items: center;
+  }
+  :root.phone-keyboard-open #app[data-format-bar] :is(#phone-drawer-toggle, #editor-actions) {
+    display: none;
+  }
+  :root.phone-keyboard-open #app[data-format-bar] #styles {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  :root.phone-keyboard-open #app[data-format-bar] #phone-bar-collapse {
+    display: grid;
+  }
+  #app[data-bookmark-side="left"] #phone-bar-collapse {
+    order: -1;
+  }
+  #app[data-bookmark-side="left"] .phone-chevron svg {
+    transform: rotate(180deg);
+  }
+  .phone-chevron {
+    place-items: center;
+    flex: none;
+    color: var(--muted);
+  }
+  #phone-bar-collapse {
+    width: 36px;
+    min-height: 44px;
+  }
+  :root.phone-keyboard-open #app.bar-collapsed[data-format-bar] #editor-tools {
+    display: none;
+  }
+  :root.phone-keyboard-open #app.bar-collapsed[data-format-bar] #phone-bookmark {
+    display: grid;
+  }
+  :root.phone-keyboard-open #app.bar-collapsed[data-format-bar] {
+    padding-bottom: calc(var(--phone-bottom) + 56px);
+  }
+  html:has(#app.bar-collapsed[data-format-bar]).phone-keyboard-open {
+    scroll-padding-bottom: calc(var(--phone-bottom) + 56px);
+  }
+  #phone-bookmark {
+    position: fixed;
+    z-index: 11;
+    right: 0;
+    bottom: calc(var(--phone-keyboard, 0px) + 4px);
+    width: 34px;
+    height: 46px;
+    padding: 0;
+    border: 1px solid #d7ddd8;
+    border-right: 0;
+    border-radius: 12px 0 0 12px;
+    background: var(--paper);
+    box-shadow: -2px 4px 14px #24383022, 0 1px 3px #24383014;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #app[data-bookmark-side="left"] #phone-bookmark {
+    right: auto;
+    left: 0;
+    border-right: 1px solid #d7ddd8;
+    border-left: 0;
+    border-radius: 0 12px 12px 0;
+    box-shadow: 2px 4px 14px #24383022, 0 1px 3px #24383014;
+  }
+
+  /* A clear strip above the bar: the previous style's dot sits over it. */
+  #editor-tools .style-dot-row {
+    display: block;
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    top: -14px;
+    height: 12px;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  #app.editing:not([data-format-bar]) .style-dot-row {
+    display: none;
+  }
+
+  /* Enter or a swipe to the right takes the ghost. */
+  .rule-ghost::after {
+    content: "\00a0\00a0\2192\00a0\21b5";
+    color: #b7bfba;
   }
 }
