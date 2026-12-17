@@ -136,7 +136,7 @@ angstrom-text/
 │   └── cli/      # Single native binary: headless CLI, `serve`, and shared `workspace`
 ├── web/          # Plain ES modules + CSS + prebuilt WASM (`web/pkg/`) + SIL OFL fonts (`web/fonts/`)
 ├── templates/    # Starter templates: proposal, engineering-report, essay, notes
-├── docs/         # `.angst` format (format.md), typographic rationale (report-formatting.md) & LAN storage model (storage.md)
+├── docs/         # `.angst` format (format.md), typographic rationale (report-formatting.md), document standards wiki (document-conventions.md) & LAN storage model (storage.md)
 ├── scripts/      # DOCX pagination check (check-docx-pagination.sh) & storage smoke check (check-storage.cjs)
 └── RULES.md      # Governing buildathon rules, guardrails, and compliance checklist
 ```
