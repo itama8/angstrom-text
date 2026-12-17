@@ -5,7 +5,7 @@
 
 **A report should look ready to read while it is still being written.**
 
-Angstrom Text is a blazing fast, zero-install editor where typography and formatting rules cannot be broken. Write on your laptop or phone, switch between publication-grade templates in one click, and print or export beautiful looking PDF OR editable Word files with formatting options already ported over to `Styles` in MS Word.
+Angstrom Text is a blazing fast, single-binary editor where typography and formatting rules cannot be broken. Write on your laptop or phone, switch between publication-grade templates in one click, and print or export beautiful looking PDF OR editable Word files with formatting options already ported over to `Styles` in MS Word.
 
 <p align="center">
   <img src="media/desktop-hero.png" alt="Angstrom Text desktop editor showing a typeset starter note with the quiet style rail on the left and the Template switcher on the right" width="100%" />
@@ -19,7 +19,7 @@ Most document tools force a bad trade-off: word processors let ad-hoc formatting
 
 1. **Separate words from rules.** Native `.angst` documents (v2 JSON; see [docs/format.md](docs/format.md)) store only words, semantic roles, tables, inline marks, and a self-contained copy of their template — never manual page breaks, typed section numbers, or cursor coordinates.
 2. **The page is the specimen.** Controls stay quiet in the margin while the document carries the typographic richness. Screen pagination matches `@media print` PDF breaks from the first keystroke.
-3. **One pure Rust core everywhere.** Editing, derived numbering, 64th-pixel sheet geometry, deterministic pagination, and DOCX export live in one pure Rust crate (`crates/engine`) with zero I/O or DOM calls — compiled to a **3.45 MiB** single native binary (`angstrom`) and a **~217 KiB** gzipped WASM module that reflows 1,000 paragraphs in **~0.75 ms**.
+3. **One pure Rust core everywhere.** Editing, derived numbering, 64th-pixel sheet geometry, deterministic pagination, and `.angst`/DOCX export live in one pure Rust crate (`crates/engine`) with zero I/O or DOM calls — compiled to a **3.45 MiB** single native binary (`angstrom`) and a **~219 KiB** gzipped WASM module that reflows 1,000 paragraphs in **~0.75 ms**.
 4. **Local-first, one writer at a time.** Run plain `angstrom` for instant browser-local editing, or `angstrom serve --workspace ./writing` on your laptop and scan the QR code to continue on your phone over the same Wi-Fi — with revision checks that never silently overwrite a draft.
 
 ---
@@ -85,7 +85,7 @@ Run `angstrom launch` on your laptop, then scan the editor’s phone QR code fro
 <p align="center">
   <img src="media/mobile-editor.png" alt="Angstrom Text mobile editor with readable wrapped prose and floating style bar" width="320" />
   &nbsp;&nbsp;&nbsp;
-  <img src="media/mobile-drawer.png" alt="Angstrom Text mobile tool drawer with document actions, Templates, Typesetting, Page, Print, and Download DOCX" width="320" />
+  <img src="media/mobile-drawer.png" alt="Angstrom Text mobile tool drawer with document actions, Templates, Typesetting, Page, Print, and Save as" width="320" />
 </p>
 
 On phones, text wraps at a readable size without changing printed page geometry. Swipe the floating paragraph-style row for more styles, tap its center chevron for document tools, templates, typesetting, and export, or swipe the row off either side to tuck it into a bookmark above the keyboard. In Rules, Enter or a swipe right accepts the ghost completion.
@@ -103,7 +103,7 @@ cargo install --locked --git https://github.com/itama8/angstrom-text angstrom-cl
 angstrom launch
 ```
 
-`angstrom launch` opens the editor in your default browser. On a fresh workspace it opens a starter report with numbered headings and a landscape table. Try changing a heading in **Typesetting**, scan the phone icon’s QR code on the same Wi-Fi to continue editing, then **Download DOCX**. Keep the terminal open while you use the editor. Use the shared workspace only on a trusted network; it has no password.
+`angstrom launch` opens the editor in your default browser. On a fresh workspace it opens a starter report with numbered headings and a landscape table. Try changing a heading in **Typesetting**, scan the phone icon’s QR code on the same Wi-Fi to continue editing, then **Save as… → Word document (.docx)**. Keep the terminal open while you use the editor. Use the shared workspace only on a trusted network; it has no password.
 
 The guided workspace is the **Angstrom Text** folder in your home directory. Reinstalling the CLI does not replace it. If you already installed Angstrom, stop its server, repeat the same `cargo install` command with `--force`, then run `angstrom launch` again. If port 3000 is busy, stop the old server or choose a port with `angstrom launch --port 3001`.
 
@@ -119,9 +119,10 @@ cargo run --release -p angstrom-cli -- serve --workspace ./writing
 
 - **Keyboard shortcuts:** Hold **Alt** to peek at hints; **Alt+1–9** or **Alt+↑/↓** to style; **Alt+P** for page kind; **Ctrl/Cmd+B/I/U** for bold/italic/underline (on a selection or at a blank caret); **Ctrl/Cmd+Z**, **Shift+Z**, **Y** for undo/redo; **Ctrl/Cmd+P** to print.
 - **Export:**
-  - **Print** (`Ctrl/Cmd+P` → Save as PDF) when preserving exact screen page breaks matters most.
-  - **Download DOCX** (or `angstrom export-docx report.angst report.docx`) for editable Word files with named styles, tables, embedded SIL OFL fonts, and live page-number fields.
-  - **Download `.angst`** (arrow icon in the left rail) for a clean portable document without internal revision history.
+  - **Save `.angst`** (arrow icon in the left rail) is the default file. It is a Word package with the document's own JSON stored inside, so it opens in Word (File → Open) and reopens in Angstrom without losing anything. Plain JSON `.angst` files from earlier builds still open.
+  - **Save as… → Word document (.docx)** (or `angstrom export-docx report.angst report.docx`) saves a copy wherever you choose, with named styles, tables, embedded SIL OFL fonts, and live page-number fields.
+  - **Save as… → PDF** (or **Print**, `Ctrl/Cmd+P`) opens the print dialog with the screen's exact page breaks — choose “Save as PDF” to pick where the copy goes.
+  - Double-click the document name in the left rail to rename it; Enter commits, Escape cancels.
 
 ---
 
@@ -157,7 +158,7 @@ cargo build --release                     # native binary: target/release/angstr
 ./target/release/angstrom --help          # headless CLI usage
 ```
 
-Implemented CLI commands: `version`, `new`, `read`, `numbers`, `edit`, `style`, `style-block`, `page`, `insert-table`, `set-cell`, `grid`, `template`, `export-docx`, `bench`, `launch`, `serve`, plus `--help` (running `angstrom` with no command is equivalent to `serve`). `serve` accepts `[--port N] [--host H] [--workspace DIRECTORY | --file report.angst] [--no-open]`.
+Implemented CLI commands: `version`, `new`, `read`, `numbers`, `edit`, `style`, `style-block`, `page`, `insert-table`, `set-cell`, `grid`, `template`, `export-docx`, `export-angst`, `bench`, `launch`, `serve`, plus `--help` (running `angstrom` with no command is equivalent to `serve`). `serve` accepts `[--port N] [--host H] [--workspace DIRECTORY | --file report.angst] [--no-open]`.
 
 Example headless workflow (output files are never overwritten):
 
@@ -169,6 +170,7 @@ angstrom page b.angst c.angst t1 t1 Landscape
 angstrom set-cell c.angst d.angst t1 2 2 "2.75"
 angstrom numbers d.angst
 angstrom export-docx d.angst report.docx
+angstrom export-angst d.angst saved.angst
 ```
 
 ### Verification scripts
@@ -187,8 +189,8 @@ All measurements below are real runs recorded on **Dec 17, 2026** at commit `2f5
 | --- | --- | --- |
 | Engine edit + marker recount + reflow (1,000 paragraphs) | < 1 ms | **0.736–0.777 ms avg / 0.705–0.725 ms min** (6 runs × 25 iterations, `angstrom bench 1000`, release) |
 | Release native binary (with embedded web app, WASM, fonts, templates) | < 5 MiB | **3.45 MiB** (3,619,040 bytes, fresh-clone release build with workspace + phone UI) |
-| WASM module, gzipped (incl. DOCX export) | < 200 KiB | **222,462 bytes (~217.2 KiB)** — **over budget** (`wasm-pack --release`, `wasm-opt` disabled, `gzip -9`) |
-| Initial web payload (`app.js` + `styles.css` + WASM glue + `.wasm`, excl. fonts), gzipped | < 250 KiB | **287,282 bytes (~280.5 KiB)** — **over budget** (`gzip -9`) |
+| WASM module, gzipped (incl. `.angst` + DOCX export) | < 200 KiB | **224,154 bytes (~218.9 KiB)** — **over budget** (`wasm-pack --release`, `wasm-opt` disabled, `gzip -9`, measured Dec 17, 2026) |
+| Initial web payload (`app.js` + `styles.css` + WASM glue + `.wasm`, excl. fonts), gzipped | < 250 KiB | **290,624 bytes (~283.8 KiB)** — **over budget** (`gzip -9`, measured Dec 17, 2026) |
 | Cold load vs. warm reload pagination | Identical | **Identical** on 5 test documents in headless Chromium, including a 400 ms font delay |
 | Browser warm load to first keystroke | < 100 ms | **59–64 ms warm**; 117 ms cold (headless Chromium on localhost) |
 | Print fidelity (`@media print`) | Screen == PDF | **5 rendered sheets → 5-page A4 PDF** in headless Chromium |
@@ -209,7 +211,8 @@ All measurements below are real runs recorded on **Dec 17, 2026** at commit `2f5
 ## Known limitations
 
 - **Single-writer LAN model:** Built for one person moving between devices on a trusted LAN — not real-time coauthoring, remote access, or offline merge. `angstrom serve` has no authentication; run one server process per shared workspace on a trusted network.
-- **DOCX verification & caveats:** Verified against LibreOffice Writer 26.8.1.1 (Microsoft Word was not available; LibreOffice is a compatibility proxy, not a guarantee of Word behavior). Word may wrap lines differently, carry an entire paragraph with a caption where the editor carries only its last lines, and split tables at different rows. OpenType figure requests (tabular/proportional, lining/old-style) depend on the font and reader support. Tables use an equal-width grid or reader auto-fit rather than saved column widths; frozen header rows repeat in DOCX, while the continuation label is omitted. Numbered markers export as editable text (not Word auto-numbering). Numbered page rules after `Page 1` are omitted, a `Page 1` size/orientation change applies to the entire first Word section, and header/footer placement can differ slightly (layout notes appear in the editor and on CLI stderr). Use **Print → Save as PDF** when exact visual parity is required.
+- **DOCX verification & caveats:** Verified against LibreOffice Writer 26.8.1.1 (Microsoft Word was not available; LibreOffice is a compatibility proxy, not a guarantee of Word behavior). Word may wrap lines differently, carry an entire paragraph with a caption where the editor carries only its last lines, and split tables at different rows. OpenType figure requests (tabular/proportional, lining/old-style) depend on the font and reader support. Tables use an equal-width grid or reader auto-fit rather than saved column widths; frozen header rows repeat in DOCX, while the continuation label is omitted. Numbered markers export as editable text (not Word auto-numbering). Numbered page rules after `Page 1` are omitted, a `Page 1` size/orientation change applies to the entire first Word section, and header/footer placement can differ slightly (layout notes appear in the editor and on CLI stderr). Use **Print → Save as PDF** when exact visual parity is required. The dual-format `.angst` package was opened directly in LibreOffice Writer (it opened as a Writer document and converted to PDF) and round-tripped through the editor and CLI; Microsoft Word itself was not available to test, and opening a `.angst` in Word relies on Word reading the package content rather than a registered extension association.
+- **PDF export:** PDF comes from the browser's print pipeline (**Save as… → PDF** opens the print dialog; choose “Save as PDF” there). The engine does not write PDF bytes itself. Saving `.angst` and `.docx` uses the browser's file-save dialog where available (File System Access API) and falls back to an ordinary download on browsers without it.
 - **Template library scope:** The template library is shared across devices when running with `--workspace`, and browser-only otherwise.
 - **Selection & tables:** Text selection spans prose paragraphs and pages; tables select as a whole across blocks, and selection inside a table stays within one cell. A single table taller than one page overflows it.
 - **Typography & pagination:** Paragraphs under four lines never split (2-line widow/orphan minimum). The last line before a split in a justified paragraph ends roughly one space short of the margin. Source Sans 3 ships Regular and Semibold only (no italic face, so templates restrict italics to Source Serif 4). Decimal-point alignment (`numeric-align: decimal`) and separately styled markers are not yet implemented.

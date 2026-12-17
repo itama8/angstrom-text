@@ -7,7 +7,7 @@ Angstrom’s LAN editor is built for **one person moving between a laptop and a 
 - The computer running `angstrom serve --workspace <dir>` holds the shared copy.
 - Open the active document on your phone by scanning the QR link in the editor.
 - An idle, clean tab polls for newer saves (every 5 seconds while visible, plus when returning to the foreground).
-- Every save is **conditional**: it names the revision it started from. If another tab or device saved first, Angstrom refuses to overwrite it, keeps your local draft intact, and asks how to proceed (`Retry`, `Save a copy`, `Open saved version`, or `Download .angst`). It never silently picks a winner or tries to merge prose and typesetting rules.
+- Every save is **conditional**: it names the revision it started from. If another tab or device saved first, Angstrom refuses to overwrite it, keeps your local draft intact, and asks how to proceed (`Retry`, `Save a copy`, `Open saved version`, or `Save .angst`). It never silently picks a winner or tries to merge prose and typesetting rules.
 
 ### Why this model
 

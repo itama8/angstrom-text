@@ -19,12 +19,13 @@ const path = require("node:path");
     await page.evaluate(() => document.fonts.ready);
     await page.pdf({ path: path.join(dir, "print.pdf"), preferCSSPageSize: true, printBackground: true });
     if (smoke) {
+      await page.getByRole("button", { name: "Save as…" }).click();
       const [download] = await Promise.all([
         page.waitForEvent("download", { timeout: 15000 }),
-        page.getByRole("button", { name: "Download DOCX" }).click(),
+        page.getByRole("menuitem", { name: "Word document (.docx)" }).click(),
       ]);
       await download.saveAs(path.join(dir, "browser.docx"));
-      console.log(await page.locator("#docx-status").textContent());
+      console.log(await page.locator("#export-status").textContent());
     }
   } finally {
     await browser.close();

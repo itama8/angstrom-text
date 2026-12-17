@@ -1,6 +1,8 @@
 # The `.angst` Document Format
 
-`.angst` is Angstrom Text's native document format: a UTF-8 JSON file (schema **v2**) that stores **words and rules, never layout**. Page breaks, section numbers, table rules, folios, and sheet geometry are always derived from the document plus its template, so the same file paginates identically on a laptop, a phone, and in print.
+`.angst` is Angstrom Text's native document format: a document whose content is UTF-8 JSON (schema **v2**) that stores **words and rules, never layout**. Page breaks, section numbers, table rules, folios, and sheet geometry are always derived from the document plus its template, so the same file paginates identically on a laptop, a phone, and in print.
+
+A `.angst` file saved from the editor or CLI is a **dual-format package** — a Word document with that JSON stored inside (see [Saved file form](#saved-file-form-one-file-for-angstrom-and-word)). Plain JSON `.angst` files remain valid input everywhere.
 
 The schema is defined by `crates/engine/src/document.rs` and validated by `Document::validate`.
 
@@ -37,7 +39,22 @@ The schema is defined by `crates/engine/src/document.rs` and validated by `Docum
 | `blocks` | array | Non-empty, ordered list of paragraphs and tables. |
 | `marks` | array | Inline emphasis ranges. May be empty. |
 
-Workspace files saved under `angstrom serve --workspace` additionally carry internal `_angstrom` revision metadata for conditional saves and bounded history. **Download `.angst`** exports a clean document without that metadata. See [storage.md](storage.md).
+Workspace files saved under `angstrom serve --workspace` additionally carry internal `_angstrom` revision metadata for conditional saves and bounded history. **Save `.angst`** exports a clean document without that metadata. See [storage.md](storage.md).
+
+---
+
+## Saved file form: one file for Angstrom and Word
+
+A `.angst` file saved from the editor (**Save `.angst`**), the CLI (`angstrom export-angst`), or written back by `serve --file` is a zip package that is simultaneously:
+
+- **A Word document** — the same parts `export-docx` writes (`word/document.xml`, styles, embedded fonts, headers/footers), so Word can open the file directly (File → Open, or associate `.angst` with Word).
+- **An Angstrom document** — the document's native JSON (the schema above) stored as `angst/document.json`, uncompressed (zip method 0) so the reader needs no inflater.
+
+`[Content_Types].xml` declares the part as `application/json`; Word ignores parts it has no relationship to. The engine reads the JSON back byte-for-byte, so opening a saved `.angst` in Angstrom loses nothing to the Word view. `export_angst` and `read_angst` in `crates/engine/src/angst.rs` implement both directions.
+
+- **Plain JSON `.angst` files** (written by earlier builds and by workspace storage) still open: `read_angst` treats any input that does not start with a zip header as UTF-8 JSON.
+- **Workspace files** under `--workspace` stay plain JSON with internal revision metadata; only downloaded/saved `.angst` files are dual-format.
+- **Word fidelity** matches DOCX export: the Word view is a formatting-faithful copy, and layout notes reported on export apply to it.
 
 ---
 
@@ -179,6 +196,7 @@ angstrom edit doc.angst a.angst p1 "Water Supply Proposal"
 angstrom template a.angst b.angst templates/essay.template
 angstrom numbers b.angst                                # derived heading numbers, not stored in the file
 angstrom export-docx b.angst report.docx                # editable Word export
+angstrom export-angst b.angst saved.angst               # dual-format .angst (opens in Word too)
 ```
 
-The CLI, the WASM bridge used by the browser editor, and DOCX export all call the same pure engine functions in `crates/engine`.
+The CLI, the WASM bridge used by the browser editor, and `.angst`/DOCX export all call the same pure engine functions in `crates/engine`.

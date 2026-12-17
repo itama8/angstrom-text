@@ -24,26 +24,32 @@
         </button>
         <div id="editor-actions">
           <div class="document-tools" aria-label="Document controls">
-            <span id="document-name"></span>
+            <span id="document-name" tabindex="0" title="Double-click to rename"></span>
             <button id="new-document" type="button" title="New document" aria-label="New document"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5"/><path d="M13 3v5a1 1 0 0 0 1 1h5"/><circle cx="17.5" cy="17.5" r="4.5" fill="var(--desk)"/><path d="M17.5 15.2v4.6m-2.3-2.3h4.6"/></svg></button>
             <button id="open-document" type="button" title="Open document" aria-label="Open document"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19V6a2 2 0 0 1 2-2h4l2 3h7a2 2 0 0 1 2 2v2M3 19l4-8h15l-4 8z"/></svg></button>
-            <button id="document-download" type="button" title="Download .angst" aria-label="Download .angst"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg></button>
+            <button id="document-download" type="button" title="Save .angst (also opens in Word)" aria-label="Save .angst"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg></button>
           </div>
           <div class="aside-tools">
             <button id="rules-btn" aria-expanded="false">Typesetting</button>
             <div class="tool-row">
               <button id="page-btn" title="Change the kind of page from this page on (Alt+P)">Page <span id="page-kind" class="page-kind">Portrait</span> <kbd>Alt P</kbd></button>
               <button id="print-btn" title="Print / Save PDF (Ctrl+P)">Print</button>
-              <button id="docx-btn" type="button">Download DOCX</button>
+              <div class="save-as">
+                <button id="save-as-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="save-as-menu" title="Save a copy as Word or PDF">Save as…</button>
+                <div id="save-as-menu" class="save-as-menu" role="menu" aria-label="Save a copy as" hidden>
+                  <button type="button" role="menuitem" data-save-format="docx">Word document (.docx)</button>
+                  <button type="button" role="menuitem" data-save-format="pdf">PDF</button>
+                </div>
+              </div>
               <button id="phone-templates" class="phone-only" type="button" aria-expanded="false" aria-controls="template-menu">Templates</button>
             </div>
           </div>
           <footer>
             <span id="telemetry"></span>
             <span id="save-status" role="status"></span>
-            <div id="docx-status" role="status"></div>
-            <details id="docx-notes" hidden>
-              <summary>DOCX layout notes</summary>
+            <div id="export-status" role="status"></div>
+            <details id="export-notes" hidden>
+              <summary>Layout notes</summary>
               <ul></ul>
             </details>
           </footer>
@@ -183,7 +189,7 @@
           <button id="save-retry" class="notice-primary" type="button">Retry</button>
           <button id="save-copy" type="button">Save a copy</button>
           <button id="save-open-newer" type="button">Open saved version</button>
-          <button id="save-download" type="button">Download .angst</button>
+          <button id="save-download" type="button">Save .angst</button>
         </div>
       </div>
       <div id="catalog-attention" class="save-attention notice" hidden>

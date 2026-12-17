@@ -282,6 +282,33 @@ aside {
   color: #111;
   background: #fff;
 }
+.save-as {
+  position: relative;
+  display: inline-flex;
+}
+.save-as-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: grid;
+  gap: 2px;
+  min-width: 178px;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid #dce2dc;
+  border-radius: 8px;
+  box-shadow: 0 8px 22px #0000001a;
+}
+.save-as-menu[hidden] { display: none; }
+.aside-tools .save-as-menu button {
+  width: 100%;
+  padding: 6px 9px;
+  color: var(--ink);
+  text-align: left;
+  white-space: nowrap;
+}
+.aside-tools .save-as-menu button:enabled:hover { background: var(--wash); box-shadow: none; }
 
 .rules-panel {
   display: block;
@@ -1577,17 +1604,24 @@ main.editing .template-panel {
   #print-btn {
     grid-area: 2 / 2;
   }
-  #docx-btn {
+  .save-as {
+    grid-row: 3;
     grid-column: 1 / -1;
+    display: block;
+  }
+  .save-as-menu {
+    position: static;
+    margin-top: 4px;
+    box-shadow: none;
   }
   #editor-actions footer {
     margin: 4px 8px;
   }
-  #editor-actions #docx-status:not(:empty),
-  #editor-actions #docx-notes {
+  #editor-actions #export-status:not(:empty),
+  #editor-actions #export-notes {
     flex-basis: 100%;
   }
-  #editor-actions #docx-status:empty,
+  #editor-actions #export-status:empty,
   #editor-actions #telemetry {
     display: none;
   }
@@ -1848,6 +1882,27 @@ main.editing .template-panel {
   font-weight: 600;
   line-height: 1.25;
   overflow-wrap: anywhere;
+  border-radius: 4px;
+  cursor: default;
+}
+#document-name:hover,
+#document-name:focus-visible {
+  background: var(--wash);
+  outline: none;
+}
+.document-name-input {
+  width: 100%;
+  min-width: 0;
+  padding: 1px 4px;
+  margin: -1px -4px;
+  border: 1px solid #9fb3aa;
+  border-radius: 4px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  outline: none;
+  box-shadow: 0 0 0 2px #9fb3aa33;
 }
 .save-alerts { position: fixed; z-index: 30; right: 12px; bottom: 60px; display: block; width: min(370px, calc(100% - 24px)); padding: 0; pointer-events: none; }
 .save-attention { pointer-events: auto; background: #fffaf0; color: #3a2910; border: 1px solid #d8c59d; border-radius: 10px; padding: 10px 12px; margin-top: 8px; font-size: .84rem; box-shadow: 0 8px 26px #30180014; }

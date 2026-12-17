@@ -162,7 +162,7 @@ All organizations, people, places, and figures below are invented.
 | 0:35–0:55 | Paste a TSV schedule; press `Alt+P` to put it on its own **Landscape** sheet with `TableCaption`. | Clipboard table, named landscape page, booktabs `Table` rule | *"A real landscape page in the middle of a portrait report."* |
 | 0:55–1:20 | Open **Typesetting**; edit a rule with `Tab` completions (`fw600`, `c#0f4c55`) and live preview; Apply. | Live strict template language + sub-ms reflow | *"The template is a live, strict language — typos are caught as I type."* |
 | 1:20–1:40 | Swap template: Proposal → Engineering Report → Essay → Notes. | Template swap over shared 15-role contract | *"Same words. Four publications."* |
-| 1:40–1:55 | `Ctrl+P` → PDF preview (or Download DOCX) + phone QR handoff. | Print fidelity, DOCX export, LAN workspace | *"What you see is the PDF, break for break."* |
+| 1:40–1:55 | `Ctrl+P` → PDF preview (or Save as… → Word) + phone QR handoff. | Print fidelity, DOCX export, LAN workspace | *"What you see is the PDF, break for break."* |
 
 > **Demo tip:** Keep demo documents to the 15 shared core roles so every template swap is completely lossless.
 

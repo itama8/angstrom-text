@@ -4393,14 +4393,71 @@ function selectRecord(record, { writeUrl = true } = {}) {
   typingGroup = null;
   clearStylePreview();
   flowState = null;
-  const documentName = $("#document-name");
-  documentName.textContent = meta.title;
-  documentName.title = meta.title;
-  documentName.setAttribute("aria-label", `Current document: ${meta.title}`);
-  document.title = `${meta.title} · Angstrom Text`;
+  renderDocumentName();
   if (writeUrl && !meta.pristine) updateDocumentUrl();
   setSaveStatus(meta.pending ? "offline" : meta.shared || (fileMode && meta.id === "legacy") ? "" : "browser");
 }
+function renderDocumentName() {
+  const documentName = $("#document-name");
+  if (!documentName) return;
+  const title = currentRecord?.title ?? "";
+  documentName.textContent = title;
+  documentName.title = "Double-click to rename";
+  documentName.setAttribute("aria-label", `Current document: ${title}. Double-click to rename.`);
+  document.title = `${title} · Angstrom Text`;
+}
+
+/** Swap the document name for an input; Enter or leaving commits, Escape cancels. */
+function beginRename() {
+  const span = $("#document-name");
+  if (!span || !currentRecord || span.querySelector("input")) return;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "document-name-input";
+  input.value = currentRecord.title;
+  input.maxLength = 120;
+  input.setAttribute("aria-label", "Document name");
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  span.replaceChildren(input);
+  input.focus();
+  input.select();
+  let settled = false;
+  const finish = (commit) => {
+    if (settled) return;
+    settled = true;
+    const next = input.value.trim().slice(0, 120);
+    if (commit && next && next !== currentRecord.title) renameDocument(next);
+    else renderDocumentName();
+  };
+  input.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+    if (event.key === "Enter") {
+      event.preventDefault();
+      finish(true);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      finish(false);
+    }
+  });
+  input.addEventListener("blur", () => finish(true));
+  input.addEventListener("mousedown", (event) => event.stopPropagation());
+  input.addEventListener("dblclick", (event) => event.stopPropagation());
+}
+
+function renameDocument(title) {
+  if (!currentRecord || !title || title === currentRecord.title) return;
+  currentRecord.title = title;
+  renderDocumentName();
+  // The title lives on the record, not in the document JSON, so force a write.
+  lastSavedPayload = null;
+  void saveNow();
+  if (!currentRecord.shared) {
+    const stored = browserRecord(currentRecord.id);
+    if (stored) storeRecord({ ...stored, title });
+  }
+}
+
 function updateDocumentUrl() {
   const url = new URL(location.href);
   if (documentId === "legacy") url.searchParams.delete("doc");
@@ -4540,17 +4597,25 @@ function bindDocuments() {
     if (!file) return;
     event.target.value = "";
     void changeDocument(async () => {
-      const text = await file.text();
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // A saved .angst is a Word package with the native JSON inside; plain
+      // JSON files (older saves, workspace copies) read as text.
+      const text = bytes[0] === 0x50 && bytes[1] === 0x4b
+        ? callWasm(() => wasm.read_angst(bytes))
+        : new TextDecoder().decode(bytes);
       validateDocJson(text);
       return createDocument(file.name.replace(/\.(angst|omakase|json)$/i, "").slice(0, 120), nativeDocument(JSON.parse(text)));
     }, { saveNew: true });
   };
-  const download = () => {
-    flushNativeEdits();
-    downloadBlob(`${currentRecord.title.replace(/[\\/:*?"<>|]/g, "-")}.angst`, JSON.stringify(documentData(), null, 2));
-  };
-  $("#document-download").onclick = download;
-  $("#save-download").onclick = download;
+  $("#document-download").onclick = () => void saveAngst();
+  $("#save-download").onclick = () => void saveAngst();
+  $("#document-name").addEventListener("dblclick", beginRename);
+  $("#document-name").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === "F2") {
+      event.preventDefault();
+      beginRename();
+    }
+  });
   $("#save-retry").onclick = () => { flushNativeEdits(); void saveNow(); };
   $("#save-copy").onclick = () => {
     void changeDocument(() => createDocument(`${currentRecord.title.slice(0, 108)} (my copy)`, documentData()), { preserve: false, saveNew: true });
@@ -4643,54 +4708,179 @@ function updateShare() {
     });
 }
 
-async function downloadDocx() {
-  const button = $("#docx-btn");
-  const status = $("#docx-status");
-  const notes = $("#docx-notes");
+const EXPORT_FONTS = [
+  "SourceSerif4-Regular.ttf", "SourceSerif4-It.ttf",
+  "SourceSerif4-Semibold.ttf", "SourceSerif4-SemiboldIt.ttf",
+  "SourceSans3-Regular.ttf", "SourceSans3-Semibold.ttf",
+];
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+let exportFontsPromise = null;
+
+function loadExportFonts() {
+  exportFontsPromise ??= Promise.all(EXPORT_FONTS.map(async (file) => {
+    const response = await fetch(`/fonts/${file}`);
+    if (!response.ok) throw new Error(`Could not load ${file}`);
+    return new Uint8Array(await response.arrayBuffer());
+  })).catch((err) => {
+    exportFontsPromise = null;
+    throw err;
+  });
+  return exportFontsPromise;
+}
+
+function safeFileName(title) {
+  return (title || "Untitled").replace(/[\\/:*?"<>|]/g, "-");
+}
+
+/**
+ * Write `bytes` to a file the person picks. Uses the File System Access save
+ * dialog where the browser has one (the person chooses the location) and
+ * falls back to an ordinary download. Resolves to false when they cancel.
+ */
+async function saveBytes(filename, bytes, mime, description) {
+  const blob = new Blob([bytes], { type: mime });
+  if (window.showSaveFilePicker) {
+    const extension = filename.slice(filename.lastIndexOf("."));
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [{ description, accept: { [mime]: [extension] } }],
+      });
+      const writable = await handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      return true;
+    } catch (err) {
+      if (err?.name === "AbortError") return false;
+      // No usable picker (for example inside a restricted frame): download instead.
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return true;
+}
+
+function showExportResult(label, warnings) {
+  const status = $("#export-status");
+  const notes = $("#export-notes");
+  notes.querySelector("ul").replaceChildren(...warnings.map((warning) => {
+    const item = document.createElement("li");
+    item.textContent = warning;
+    return item;
+  }));
+  notes.hidden = warnings.length === 0;
+  status.textContent = warnings.length ? `${label} with layout notes.` : `${label}.`;
+}
+
+/**
+ * Save the document as its native `.angst` file. The file is a Word package
+ * with the native JSON stored inside, so it opens in Word and reopens here
+ * without losing anything.
+ */
+async function saveAngst() {
+  const button = $("#document-download");
+  const status = $("#export-status");
   button.disabled = true;
-  status.textContent = "Preparing DOCX…";
-  notes.hidden = true;
-  notes.open = false;
+  status.textContent = "Preparing .angst…";
+  $("#export-notes").hidden = true;
   try {
     flushNativeEdits();
     const snapshot = JSON.stringify(doc);
-    const fonts = await Promise.all([
-      "SourceSerif4-Regular.ttf", "SourceSerif4-It.ttf",
-      "SourceSerif4-Semibold.ttf", "SourceSerif4-SemiboldIt.ttf",
-      "SourceSans3-Regular.ttf", "SourceSans3-Semibold.ttf",
-    ].map(async (file) => {
-      const response = await fetch(`/fonts/${file}`);
-      if (!response.ok) throw new Error(`Could not load ${file}`);
-      return new Uint8Array(await response.arrayBuffer());
-    }));
-    const result = wasm.export_docx(snapshot, ...fonts);
+    const fonts = await loadExportFonts();
+    const result = wasm.export_angst(snapshot, ...fonts);
     const warnings = JSON.parse(result.warnings_json());
-    const blob = new Blob([result.into_bytes()], {
-      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "report.docx";
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    notes.querySelector("ul").replaceChildren(...warnings.map((warning) => {
-      const item = document.createElement("li");
-      item.textContent = warning;
-      return item;
-    }));
-    notes.hidden = warnings.length === 0;
-    status.textContent = warnings.length ? "DOCX ready with layout notes." : "DOCX ready.";
+    const saved = await saveBytes(
+      `${safeFileName(currentRecord?.title)}.angst`,
+      result.into_bytes(),
+      "application/json",
+      "Angstrom document (also opens in Word)",
+    );
+    if (!saved) {
+      status.textContent = "";
+      return;
+    }
+    showExportResult("Saved .angst", warnings);
   } catch (err) {
     status.textContent = "";
     showError(isNetworkError(err)
-      ? "Couldn’t download the DOCX while Angstrom is unreachable."
-      : friendlyError(err, "Couldn’t make the DOCX. Try again."));
+      ? "Couldn’t save the .angst file while Angstrom is unreachable."
+      : friendlyError(err, "Couldn’t save the .angst file. Try again."));
   } finally {
     button.disabled = false;
   }
+}
+
+async function saveDocx() {
+  const status = $("#export-status");
+  status.textContent = "Preparing DOCX…";
+  $("#export-notes").hidden = true;
+  try {
+    flushNativeEdits();
+    const snapshot = JSON.stringify(doc);
+    const fonts = await loadExportFonts();
+    const result = wasm.export_docx(snapshot, ...fonts);
+    const warnings = JSON.parse(result.warnings_json());
+    const saved = await saveBytes(
+      `${safeFileName(currentRecord?.title)}.docx`,
+      result.into_bytes(),
+      DOCX_MIME,
+      "Word document",
+    );
+    if (!saved) {
+      status.textContent = "";
+      return;
+    }
+    showExportResult("Saved DOCX", warnings);
+  } catch (err) {
+    status.textContent = "";
+    showError(isNetworkError(err)
+      ? "Couldn’t save the DOCX while Angstrom is unreachable."
+      : friendlyError(err, "Couldn’t make the DOCX. Try again."));
+  }
+}
+
+/** PDF comes from the browser's print pipeline; pick "Save as PDF" there. */
+async function savePdf() {
+  flushNativeEdits();
+  void saveNow();
+  const status = $("#export-status");
+  $("#export-notes").hidden = true;
+  status.textContent = "Choose “Save as PDF” in the print dialog.";
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  window.print();
+  status.textContent = "";
+}
+
+function toggleSaveAsMenu(open) {
+  const menu = $("#save-as-menu");
+  const button = $("#save-as-btn");
+  menu.hidden = !open;
+  button.setAttribute("aria-expanded", String(open));
+}
+
+function bindSaveAs() {
+  const button = $("#save-as-btn");
+  const menu = $("#save-as-menu");
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleSaveAsMenu(menu.hidden);
+  });
+  for (const item of menu.querySelectorAll("[data-save-format]")) {
+    item.addEventListener("click", () => {
+      toggleSaveAsMenu(false);
+      if (item.dataset.saveFormat === "docx") void saveDocx();
+      else void savePdf();
+    });
+  }
+  document.addEventListener("click", (event) => {
+    if (!menu.hidden && !event.target.closest?.(".save-as")) toggleSaveAsMenu(false);
+  });
 }
 
 function bindControls() {
@@ -4701,7 +4891,7 @@ function bindControls() {
     saveNow();
     window.print();
   });
-  $("#docx-btn").addEventListener("click", downloadDocx);
+  bindSaveAs();
   for (const button of document.querySelectorAll("aside button")) {
     button.addEventListener("mousedown", (event) => event.preventDefault());
   }
@@ -4815,6 +5005,12 @@ function bindControls() {
         event.preventDefault();
         toggleTemplateMenu(false);
         if (phoneLayout.matches) $("#phone-templates").focus({ preventScroll: true });
+        return;
+      }
+      if (!$("#save-as-menu").hidden) {
+        event.preventDefault();
+        toggleSaveAsMenu(false);
+        $("#save-as-btn").focus({ preventScroll: true });
         return;
       }
       if (phoneLayout.matches && (rulesOpen || $("#app").classList.contains("phone-tools-open"))) {
