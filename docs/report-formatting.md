@@ -85,7 +85,7 @@ Use near-black body text (`#1a1d21`–`#222222`) and at most one structural acce
 
 | Primitive | How it is expressed today | Notes |
 | --- | --- | --- |
-| Named roles & `Body` inheritance | `Body { ... }` + any named rule | Single-level inheritance from `Body`; `apply_template` migrates removed roles cleanly to `Body` (G13 done). |
+| Named roles & `Body` inheritance | `Body { ... }` + any named rule | Single-level inheritance from `Body`; `apply_template` keeps role labels and renders roles missing from the active template with `Body` (G13 done). |
 | Type scale, hierarchy & alignment | `font-family`, `font-size`, `font-weight` (400/600), `font-style`, `color`, `text-transform`, `text-decoration`, `letter-spacing`, `word-spacing`, `line-height`, `text-align` | Covers §1.2–1.5 within bundled 400/600 faces. |
 | Numeric figures (G10 numerals) | `font-variant-numeric: lining-nums \| oldstyle-nums \| tabular-nums \| proportional-nums \| slashed-zero \| normal` | Available on any style rule and on `Table`. |
 | Rhythm & hanging indents | `padding-top/bottom/left/right`, `text-indent` (positive or negative) | First block on each page drops `padding-top`. |

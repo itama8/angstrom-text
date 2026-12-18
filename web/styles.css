@@ -49,9 +49,18 @@
   --selection: #c9dfd9;
   --gutter: clamp(20px, 3vw, 46px);
   --paper-width: 794px;
+  /* Screen reading size for sheets, independent of browser zoom and UI chrome.
+     Sheets are transform-scaled, so pagination and print are unchanged.
+     "comfort" (1.2×) is the default; "standard" is 1×. No UI control yet. */
+  --reading-scale: 1.2;
+  --page-column: calc(var(--paper-width) * var(--reading-scale));
   --measure: 612px;
   --margin: 91px;
   --gap: 26px;
+}
+
+:root[data-reading="standard"] {
+  --reading-scale: 1;
 }
 
 html,
@@ -119,7 +128,7 @@ kbd {
 main {
   display: grid;
   grid-template-columns:
-    minmax(164px, 1fr) minmax(0, var(--paper-width))
+    minmax(164px, 1fr) minmax(0, var(--page-column))
     minmax(0, 1fr);
   gap: var(--gutter);
   align-items: start;
@@ -527,7 +536,7 @@ footer {
 }
 
 main.editing {
-  grid-template-columns: 328px minmax(0, var(--paper-width)) minmax(0, 1fr);
+  grid-template-columns: 328px minmax(0, var(--page-column)) minmax(0, 1fr);
 }
 main.editing aside {
   max-width: 328px;
@@ -913,11 +922,11 @@ main.building article {
 @media (max-width: 1190px) {
   main,
   main.editing {
-    grid-template-columns: 164px minmax(0, var(--paper-width));
+    grid-template-columns: 164px minmax(0, var(--page-column));
     justify-content: center;
   }
   main.editing {
-    grid-template-columns: 246px minmax(0, var(--paper-width));
+    grid-template-columns: 246px minmax(0, var(--page-column));
   }
 }
 
@@ -1017,7 +1026,7 @@ main.building article {
   cursor: text;
 }
 main.building {
-  grid-template-columns: 328px minmax(0, var(--paper-width)) minmax(180px, 1fr);
+  grid-template-columns: 328px minmax(0, var(--page-column)) minmax(180px, 1fr);
 }
 aside.library {
   position: sticky;
@@ -1135,7 +1144,7 @@ aside.library[hidden] {
 }
 @media (max-width: 1190px) {
   main.building {
-    grid-template-columns: 246px minmax(0, var(--paper-width));
+    grid-template-columns: 246px minmax(0, var(--page-column));
   }
   main.building aside.library {
     grid-column: 2;

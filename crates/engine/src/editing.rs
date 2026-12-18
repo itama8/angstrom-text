@@ -578,7 +578,12 @@ mod tests {
         let base = doc();
         assert!(split_paragraph(&base, &template(), &pt("c1", 1), "p9", "Body").is_err());
         assert!(split_paragraph(&base, &template(), &pt("p1", 1), "p2", "Body").is_err());
-        assert!(split_paragraph(&base, &template(), &pt("p1", 1), "p9", "Missing").is_err());
+        // A role the template does not style is still a valid label.
+        let kept = split_paragraph(&base, &template(), &pt("p1", 1), "p9", "Missing").unwrap();
+        let Block::Paragraph(kept_paragraph) = &kept.blocks[1] else {
+            unreachable!()
+        };
+        assert_eq!(kept_paragraph.role, "Missing");
         let next = split_paragraph(&base, &template(), &pt("p1", 0), "p9", "Title").unwrap();
         assert_eq!(text_of(&next, "p1"), "");
         assert_eq!(text_of(&next, "p9"), "Hello world");

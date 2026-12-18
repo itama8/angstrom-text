@@ -526,7 +526,11 @@ pub fn reflow_pages(request_json: &str) -> Result<String, JsValue> {
                 block
                     .role
                     .as_deref()
-                    .and_then(|role| template.style(role))
+                    .and_then(|role| {
+                        template
+                            .style(role)
+                            .or_else(|| template.style("Body"))
+                    })
                     .map_or(Keep::NONE, |style| style.keep)
             })
         })

@@ -181,7 +181,7 @@ Everything not written into the file is **derived at read time**: page breaks, m
 
 - `version` is `2`; `blocks` is non-empty.
 - Every block and cell-paragraph `id` is non-empty and unique.
-- Every paragraph `role` and every `page` name exists in the embedded template.
+- Paragraph `role` and `page` values are semantic labels. A name the embedded template does not define is valid: it renders with `Body` / the default page and regains its styling when a template defines the name again.
 - Paragraph text contains no newlines.
 - Tables are rectangular, non-empty, with valid spans, no overlapping or dangling merged slots, at least one paragraph per cell, valid `widths`, and in-bounds `freeze`.
 - Numbers in `value` and `widths` are finite.
@@ -199,8 +199,8 @@ angstrom table doc.angst t1                             # inspect one table cell
 angstrom edit doc.angst a.angst p1 "Water Supply Proposal"
 angstrom replace a.angst a2.angst p1 7 12 "criteria"   # range edit; keeps marks outside the range
 angstrom insert-paragraph a2.angst b.angst p1 Body "Design basis"
-angstrom template b.angst c.angst templates/essay.template   # reports role/page migrations
-angstrom template --strict c.angst d.angst templates/essay.template  # refuses if assignments would be lost
+angstrom template b.angst c.angst templates/essay.template   # switches template; keeps role/page labels
+angstrom template --strict c.angst d.angst templates/essay.template  # refuses if a role/page is unstyled
 angstrom numbers c.angst                                # derived heading numbers, not stored in the file
 angstrom grid c.angst d.angst t1 '{"type":"freeze","rows":1}'
 angstrom apply c.angst e.angst ops.json                 # batch operations, all-or-nothing
@@ -212,6 +212,6 @@ angstrom export-angst e.angst saved.angst               # dual-format .angst (op
 
 Output contract: stdout carries the result (`wrote path`, or the document/listing); stderr carries diagnostics. `--json` prints one JSON object on stdout and keeps stderr clean: `{ok: true, ...data, warnings}` on success, `{ok: false, error: {code, message}, details?}` on failure. `read --json` returns `{ok, document, warnings}`; plain `read` prints the document JSON alone. Exit codes: `0` ok, `1` content error, `2` usage error, `3` refused by `--strict`.
 
-`--strict` is accepted by every command that reads an `.angst` input (and rejected by commands where it has no effect). It refuses with exit code 3 and writes nothing when (a) the input's Word view disagrees with its embedded document, (b) a template switch would move roles to `Body` or reset named pages, or (c) an edit would drop inline marks. Inside `apply`, the command-level flag applies to every operation; a per-operation `"strict"` must be a JSON boolean. Run `angstrom <COMMAND> --help` for usage and examples (including every `grid` operation, the `apply` batch schema, and `"as"`/`"$alias"` references).
+`--strict` is accepted by every command that reads an `.angst` input (and rejected by commands where it has no effect). It refuses with exit code 3 and writes nothing when (a) the input's Word view disagrees with its embedded document, (b) a template switch leaves a role or named page unstyled by the new template, or (c) an edit would drop inline marks. Template switches never rewrite roles or pages: unstyled names are kept and render as `Body` / the default page, so switching back restores them. Inside `apply`, the command-level flag applies to every operation; a per-operation `"strict"` must be a JSON boolean. Run `angstrom <COMMAND> --help` for usage and examples (including every `grid` operation, the `apply` batch schema, and `"as"`/`"$alias"` references).
 
 The CLI, the WASM bridge used by the browser editor, and `.angst`/DOCX export all call the same pure engine functions in `crates/engine`.

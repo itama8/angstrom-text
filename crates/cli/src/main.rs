@@ -357,7 +357,7 @@ fn print_help() {
     );
     outln!("  grid INPUT OUTPUT TABLE_ID OP_JSON            Apply a grid op (see 'grid --help')");
     outln!("  apply INPUT OUTPUT OPS.json                   Apply a batch of ops atomically (see 'apply --help')");
-    outln!("  template INPUT OUTPUT RULES_FILE [--strict]   Apply a new template, reporting migrations");
+    outln!("  template INPUT OUTPUT RULES_FILE [--strict]   Apply a new template, reporting unstyled roles/pages");
     outln!("  export-docx INPUT OUTPUT.docx                 Export as a Word file (named styles, embedded fonts)");
     outln!("  export-angst INPUT OUTPUT.angst               Save a dual-format .angst (opens in Word, reopens here)");
     outln!("  bench [PARAGRAPHS]                            Measure edit + markers + reflow (default 1000)");
@@ -438,7 +438,7 @@ fn print_command_help(command: &str) {
             "angstrom apply [--json] [--strict] INPUT OUTPUT OPS.json\n  Apply a JSON array of operations atomically. Operations run in order on\n  an in-memory copy; if operation N fails, its index and target are reported\n  and OUTPUT is not written. Use '-' to read the operations from stdin.\n\n  {{\"op\":\"edit\",\"id\":\"p1\",\"text\":\"...\"}}\n  {{\"op\":\"replace\",\"id\":\"p1\",\"from\":7,\"to\":12,\"text\":\"criteria\"}}\n  {{\"op\":\"style\",\"id\":\"p1\",\"role\":\"Heading\"}}\n  {{\"op\":\"insert-paragraph\",\"after\":\"p1\",\"role\":\"Body\",\"text\":\"...\",\"as\":\"basis\"}}\n  {{\"op\":\"page\",\"first\":\"t1\",\"last\":\"t1\",\"name\":\"Landscape\"}}  (omit or null name to clear)\n  {{\"op\":\"insert-table\",\"after\":\"$basis\",\"file\":\"t.tsv\",\"as\":\"tbl\"}}  (or \"content\":\"...\", optional \"format\":\"tsv|html\")\n  {{\"op\":\"set-cell\",\"table\":\"$tbl\",\"row\":2,\"column\":2,\"text\":\"...\"}}\n  {{\"op\":\"grid\",\"table\":\"$tbl\",\"grid\":{{\"type\":\"freeze\",\"rows\":1}}}}\n  {{\"op\":\"template\",\"file\":\"templates/essay.template\",\"strict\":false}}  (or \"content\":\"...\")\n\n  Aliases: insert-paragraph and insert-table may carry \"as\":\"name\". Later\n  operations refer to that ID as \"$name\" in id, after, first, last, table\n  or target fields, so a section can be built in reading order.\n\n  Strictness: the command-level --strict applies to every operation in the\n  batch (template migrations and edits that would drop marks). A per-op\n  \"strict\" must be a JSON boolean; any other type is an error. A refusal\n  exits 3, writes nothing, and keeps the operation index and target in\n  the structured error details.\n\nExample:\n  angstrom apply report.angst next.angst ops.json\n  cat ops.json | angstrom apply --json report.angst next.angst -"
         ),
         "template" => outln!(
-            "angstrom template [--json] [--strict] INPUT OUTPUT RULES_FILE\n  Apply a new template, migrating roles missing from it to Body and removed\n  named pages to the default page. A migration report goes to stderr (or\n  into --json changes); roles renamed in place are reported as renames.\n  --strict refuses to write (exit code 3) when any role would fall back to\n  Body, any named page would reset, or the input's Word view disagrees with\n  its embedded document.\n\nExample:\n  angstrom template report.angst eng.angst templates/engineering-report.template\n  angstrom template --strict report.angst eng.angst templates/engineering-report.template"
+            "angstrom template [--json] [--strict] INPUT OUTPUT RULES_FILE\n  Apply a new template. Roles and named pages are kept on the document;\n  roles the new template does not style render as Body and named pages it\n  does not define render on the default page, so switching back restores\n  them. A report of unstyled names goes to stderr (or into --json changes).\n  --strict refuses to write (exit code 3) when any role or named page is\n  not styled by the new template, or the input's Word view disagrees with\n  its embedded document.\n\nExample:\n  angstrom template report.angst eng.angst templates/engineering-report.template\n  angstrom template --strict report.angst eng.angst templates/engineering-report.template"
         ),
         "export-docx" => outln!(
             "angstrom export-docx [--json] [--strict] INPUT OUTPUT.docx\n  Export a Word file with named styles, tables and embedded fonts. Fidelity\n  warnings (for example frozen-header continuation labels) go to stderr.\n\nExample:\n  angstrom export-docx report.angst report.docx"
@@ -593,7 +593,7 @@ fn migration_notes(report: &TemplateMigration) -> Vec<String> {
     let mut notes = Vec::new();
     for entry in &report.fallback_roles {
         notes.push(format!(
-            "role '{}' -> '{}': {} paragraph(s), {} cell paragraph(s) (e.g. {})",
+            "role '{}' is not styled by this template (rendered as '{}', kept): {} paragraph(s), {} cell paragraph(s) (e.g. {})",
             entry.from,
             entry.to,
             entry.paragraphs,
@@ -613,7 +613,7 @@ fn migration_notes(report: &TemplateMigration) -> Vec<String> {
     }
     for entry in &report.reset_pages {
         notes.push(format!(
-            "page '{}' -> default: {} block(s) (e.g. {})",
+            "page '{}' is not defined by this template (rendered on the default page, kept): {} block(s) (e.g. {})",
             entry.from,
             entry.blocks,
             entry.sample_ids.join(", ")
@@ -635,13 +635,13 @@ fn strict_summary(report: &TemplateMigration) -> String {
     let mut parts = Vec::new();
     for entry in &report.fallback_roles {
         parts.push(format!(
-            "role '{}' -> '{}' ({} paragraph(s), {} cell paragraph(s))",
+            "role '{}' rendered as '{}' ({} paragraph(s), {} cell paragraph(s))",
             entry.from, entry.to, entry.paragraphs, entry.cells
         ));
     }
     for entry in &report.reset_pages {
         parts.push(format!(
-            "page '{}' -> default ({} block(s))",
+            "page '{}' rendered on the default page ({} block(s))",
             entry.from, entry.blocks
         ));
     }
@@ -1315,7 +1315,7 @@ fn cmd_template(inv: &Invocation) -> CliResult {
             }
         }
         let mut err = CliError::refused(format!(
-            "--strict: template migration would lose assignments ({}); nothing written",
+            "--strict: template leaves assignments unstyled ({}); nothing written",
             strict_summary(&report)
         ));
         err.details = Some(serde_json::to_value(&report).map_err(|err| err.to_string())?);
@@ -1685,7 +1685,7 @@ fn apply_one(state: &mut BatchState, op: &Value, name: &str) -> Result<(), CliEr
                 apply_template_with_report(&doc, &source).map_err(|err| err.to_string())?;
             if strict && report.is_lossy() {
                 let mut err = CliError::refused(format!(
-                    "--strict: template migration would lose assignments ({}); nothing written",
+                    "--strict: template leaves assignments unstyled ({}); nothing written",
                     strict_summary(&report)
                 ));
                 err.details = Some(serde_json::to_value(&report).map_err(|err| err.to_string())?);

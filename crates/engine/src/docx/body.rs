@@ -788,9 +788,12 @@ pub(crate) fn build(
         .collect();
     let style_of = |index: usize| -> Option<RoleStyle> {
         match doc.blocks.get(index) {
-            Some(Block::Paragraph(paragraph)) => {
-                styles_by_role.get(paragraph.role.as_str()).cloned()
-            }
+            Some(Block::Paragraph(paragraph)) => Some(
+                styles_by_role
+                    .get(paragraph.role.as_str())
+                    .cloned()
+                    .unwrap_or_else(|| body_style.clone()),
+            ),
             _ => None,
         }
     };

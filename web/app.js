@@ -4,6 +4,36 @@ const $ = (selector) => document.querySelector(selector);
 const encoder = new TextEncoder();
 const phoneLayout = window.matchMedia("screen and (max-width: 720px)");
 
+/** Screen reading modes for sheets. "comfort" is the default; there is no
+    UI control yet, but a stored preference (or a later setting) can switch
+    to "standard". */
+const READING_MODES = ["comfort", "standard"];
+const DEFAULT_READING_MODE = "comfort";
+const READING_MODE_KEY = "angstrom.readingMode.v1";
+
+function storedReadingMode() {
+  try {
+    const value = localStorage.getItem(READING_MODE_KEY);
+    if (value && READING_MODES.includes(value)) return value;
+  } catch {}
+  return DEFAULT_READING_MODE;
+}
+
+function applyReadingMode(mode = storedReadingMode()) {
+  const next = READING_MODES.includes(mode) ? mode : DEFAULT_READING_MODE;
+  document.documentElement.dataset.reading = next;
+  return next;
+}
+
+function setReadingMode(mode) {
+  const next = applyReadingMode(mode);
+  try {
+    localStorage.setItem(READING_MODE_KEY, next);
+  } catch {}
+  fitScale();
+  return next;
+}
+
 let doc = null;
 let templateInfo = null;
 let activeTemplateId = null;
@@ -121,21 +151,6 @@ function escapeHtml(text) {
     .replace(/"/g, "&quot;");
 }
 
-function styleMoves(oldInfo, newInfo) {
-  const oldNames = oldInfo.styles.map((style) => style.name);
-  const newNames = newInfo.styles.map((style) => style.name);
-  const gone = oldNames.filter((name) => !newNames.includes(name));
-  const added = newNames.filter((name) => !oldNames.includes(name));
-  const renamed =
-    gone.length === 1 &&
-    added.length === 1 &&
-    oldNames.indexOf(gone[0]) === newNames.indexOf(added[0]);
-  const fallback = newNames.includes("Body") ? "Body" : newNames[0];
-  const moves = new Map();
-  for (const name of gone) moves.set(name, renamed ? added[0] : fallback);
-  return moves;
-}
-
 function activeTemplateSource() {
   return previewTemplate ? previewTemplate.source : doc.template;
 }
@@ -185,17 +200,36 @@ function tableCss(table) {
 `;
 }
 
-function generateTemplateCss(info, aliases = null) {
+/** Every role label used by the document, including table-cell paragraphs. */
+function documentRoles() {
+  const roles = new Set();
+  for (const block of doc?.blocks ?? []) {
+    if (block.type === "paragraph") roles.add(block.role);
+    else {
+      for (const row of block.rows ?? []) {
+        for (const cell of row) {
+          if (!cell) continue;
+          for (const paragraph of cell.paragraphs ?? []) roles.add(paragraph.role);
+        }
+      }
+    }
+  }
+  return roles;
+}
+
+function generateTemplateCss(info, rolesInDoc = null) {
   let css = tableCss(info.table);
   const names = new Set(info.styles.map((style) => style.name));
   for (const style of info.styles) {
     css += styleRuleCss(`role-${style.name}`, style);
   }
-  if (aliases) {
-    for (const [oldName, targetName] of aliases) {
-      if (names.has(oldName)) continue;
-      const target = info.styles.find((style) => style.name === targetName);
-      if (target) css += styleRuleCss(`role-${oldName}`, target);
+  // Roles kept from another template render with the Body rule until a
+  // template defines them again; the label itself is never rewritten.
+  const body = info.styles.find((style) => style.name === "Body") ?? info.styles[0];
+  if (rolesInDoc && body) {
+    for (const role of rolesInDoc) {
+      if (names.has(role)) continue;
+      css += styleRuleCss(`role-${role}`, body);
     }
   }
   return css;
@@ -213,38 +247,28 @@ function applyTemplateVars(source) {
 function refreshTemplate() {
   templateInfo = JSON.parse(callWasm(() => wasm.parse_template(doc.template)));
   applyTemplateVars(doc.template);
-  $("#template-css").textContent = generateTemplateCss(templateInfo);
+  $("#template-css").textContent = generateTemplateCss(templateInfo, documentRoles());
   renderStyleButtons();
 }
 
 function applyPreviewCss(source, info) {
-  const aliases = styleMoves(templateInfo, info);
-  $("#template-css").textContent = generateTemplateCss(info, aliases);
+  $("#template-css").textContent = generateTemplateCss(info, documentRoles());
   applyTemplateVars(source);
 }
 
 function derivedDocJson() {
-  if (!previewTemplate && !(rulesOpen && previewRoles.size)) return JSON.stringify(doc);
+  const remap = rulesOpen && phoneLayout.matches && previewRoles.size > 0;
+  if (!previewTemplate && !remap) return JSON.stringify(doc);
   const clone = JSON.parse(JSON.stringify(doc));
-  if (!previewTemplate) {
-    for (const block of clone.blocks) if (block.type === "paragraph") block.role = previewRoleFor(block);
-    return JSON.stringify(clone);
-  }
-  clone.template = previewTemplate.source;
-  const info = previewTemplate.info;
-  const names = new Set(info.styles.map((style) => style.name));
-  const moves = styleMoves(templateInfo, info);
-  const fallback = names.has("Body") ? "Body" : info.styles[0]?.name ?? "Body";
-  const mapRole = (role) =>
-    names.has(role) ? role : (moves.get(role) ?? fallback);
-  for (const block of clone.blocks) {
-    if (block.type === "paragraph") block.role = mapRole(previewRoleFor(block));
-    else {
-      for (const row of block.rows) {
-        for (const cell of row) {
-          if (!cell) continue;
-          for (const paragraph of cell.paragraphs) {
-            paragraph.role = mapRole(paragraph.role);
+  if (previewTemplate) clone.template = previewTemplate.source;
+  if (remap) {
+    for (const block of clone.blocks) {
+      if (block.type === "paragraph") block.role = previewRoleFor(block);
+      else {
+        for (const row of block.rows) {
+          for (const cell of row) {
+            if (!cell) continue;
+            for (const paragraph of cell.paragraphs) paragraph.role = previewRoleFor(paragraph);
           }
         }
       }
@@ -1113,15 +1137,11 @@ function measureBlock(block, bench) {
     measure = measureTable(block, element, bench, width);
   }
   bench.removeChild(element);
-  const info = activeTemplateInfo();
-  const names = new Set(info.styles.map((entry) => entry.name));
-  let role = block.role;
-  if (!names.has(role) && previewTemplate) {
-    const moves = styleMoves(templateInfo, info);
-    role = moves.get(role) ?? (names.has("Body") ? "Body" : info.styles[0]?.name);
+  // The engine keeps a paragraph as its role's rule says (`keep`); roles the
+  // active template does not style fall back to Body there.
+  if (block.type === "paragraph") {
+    return { page: block.page ?? null, role: previewRoleFor(block), measure };
   }
-  // The engine keeps a paragraph as its role's rule says (`keep`).
-  if (block.type === "paragraph") return { page: block.page ?? null, role, measure };
   return { page: block.page ?? null, measure };
 }
 
@@ -1308,8 +1328,10 @@ function fitScale() {
     ? getComputedStyle(main).gridTemplateColumns.split(" ").map(parseFloat)
     : [];
   const column = tracks.length >= 2 ? tracks[1] : article.clientWidth - padding;
-  const base = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--paper-width")) || 794;
-  const scale = Math.min(1, Math.max(220, column) / base);
+  const rootStyle = getComputedStyle(document.documentElement);
+  const base = parseFloat(rootStyle.getPropertyValue("--paper-width")) || 794;
+  const reading = parseFloat(rootStyle.getPropertyValue("--reading-scale")) || 1;
+  const scale = Math.min(reading, Math.max(220, column) / base);
   document.documentElement.style.setProperty("--sheet-scale", String(scale));
   for (const frame of document.querySelectorAll(".sheet-frame")) {
     const width = Number(frame.dataset.width);
@@ -1317,7 +1339,7 @@ function fitScale() {
     frame.style.width = `${width * scale}px`;
     frame.style.height = `${height * scale}px`;
     const sheet = frame.querySelector(".sheet");
-    sheet.style.transform = scale < 1 ? `scale(${scale})` : "";
+    sheet.style.transform = scale === 1 ? "" : `scale(${scale})`;
   }
   syncTemplatePlacement();
 }
@@ -2262,8 +2284,7 @@ function previewRoleFor(block) {
   const names = info.styles.map((style) => style.name);
   const role = previewRoles.get(block.id);
   if (role && names.includes(role)) return role;
-  if (names.includes(block.role)) return block.role;
-  return styleMoves(templateInfo, info).get(block.role) ?? block.role;
+  return block.role;
 }
 
 function formatBarRole() {
@@ -2361,6 +2382,8 @@ function cyclePage() {
   if (!block || !lastId) return;
   const names = [null, ...templateInfo.page.named.map((entry) => entry.name)];
   const current = block.page ?? null;
+  // Keep a page name from an earlier template in the cycle so it survives.
+  if (current && !names.includes(current)) names.splice(1, 0, current);
   const next = names[(names.indexOf(current) + 1) % names.length];
   try {
     const json = callWasm(() =>
@@ -5112,6 +5135,7 @@ async function loadBundledFonts() {
 }
 
 async function start() {
+  applyReadingMode();
   const templateStyle = document.createElement("style");
   templateStyle.id = "template-css";
   document.head.appendChild(templateStyle);

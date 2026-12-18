@@ -505,15 +505,15 @@ fn template_reports_migrations_and_strict_refuses_to_write() {
     assert!(output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("role 'Kicker' -> 'Body': 1 paragraph(s)"),
+        stderr.contains("role 'Kicker' is not styled by this template (rendered as 'Body', kept): 1 paragraph(s)"),
         "{stderr}"
     );
     assert!(
-        stderr.contains("role 'Assessment' -> 'Body': 0 paragraph(s), 1 cell paragraph(s)"),
+        stderr.contains("role 'Assessment' is not styled by this template (rendered as 'Body', kept): 0 paragraph(s), 1 cell paragraph(s)"),
         "{stderr}"
     );
     assert!(
-        stderr.contains("page 'Wide' -> default: 1 block(s)"),
+        stderr.contains("page 'Wide' is not defined by this template (rendered on the default page, kept): 1 block(s)"),
         "{stderr}"
     );
     // stdout stays the terse write line

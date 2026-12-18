@@ -1417,6 +1417,7 @@ mod tests {
             text: "x".to_string(),
             page: None,
         });
-        assert!(bad.validate(&template).is_err());
+        // Unknown role names are kept as labels and fall back to Body.
+        bad.validate(&template).unwrap();
     }
 }

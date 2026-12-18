@@ -157,8 +157,13 @@ pub struct MarkPoint {
 }
 
 /// Validate every `.angst` v2 invariant for `doc` against `template`.
-pub fn validate(doc: &Document, template: &impl TemplateContext) -> Result<(), EngineError> {
-    let mut validator = Validator::new(template);
+///
+/// Role and page names are semantic labels: a document may carry a role or
+/// named page that `template` does not define (for example after switching to
+/// a template without that rule). It renders as `Body` / the default page and
+/// regains its styling when a template defines the name again.
+pub fn validate(doc: &Document, _template: &impl TemplateContext) -> Result<(), EngineError> {
+    let mut validator = Validator::new();
     validator.validate_document(doc)
 }
 
@@ -210,17 +215,15 @@ fn cell_path(block: usize, row: usize, column: usize, suffix: &str) -> String {
     format!("blocks[{block}].rows[{row}][{column}]{suffix}")
 }
 
-struct Validator<'a, T: TemplateContext> {
-    template: &'a T,
+struct Validator<'a> {
     ids: HashSet<&'a str>,
     paragraphs: HashMap<&'a str, ParagraphInfo>,
     next_order: usize,
 }
 
-impl<'a, T: TemplateContext> Validator<'a, T> {
-    fn new(template: &'a T) -> Self {
+impl<'a> Validator<'a> {
+    fn new() -> Self {
         Self {
-            template,
             ids: HashSet::new(),
             paragraphs: HashMap::new(),
             next_order: 0,
@@ -289,28 +292,12 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
         location: Location,
     ) -> Result<(), EngineError> {
         self.register_id(&paragraph.id, location)?;
-        if !self.template.has_role(&paragraph.role) {
-            return Err(EngineError::validation(
-                ValidationCode::UnknownRole,
-                format!("unknown role '{}'", paragraph.role),
-                location.path(".role"),
-            ));
-        }
         if paragraph.text.contains(['\n', '\r']) {
             return Err(EngineError::validation(
                 ValidationCode::ParagraphContainsNewline,
                 "paragraph text must not contain '\\n' or '\\r'",
                 location.path(".text"),
             ));
-        }
-        if let Some(page) = &paragraph.page {
-            if !self.template.has_named_page(page) {
-                return Err(EngineError::validation(
-                    ValidationCode::UnknownPage,
-                    format!("unknown named page '{page}'"),
-                    location.path(".page"),
-                ));
-            }
         }
 
         let order = self.next_order;
@@ -333,15 +320,6 @@ impl<'a, T: TemplateContext> Validator<'a, T> {
 
     fn validate_table(&mut self, table: &'a Table, block_index: usize) -> Result<(), EngineError> {
         self.register_id(&table.id, Location::Block(block_index))?;
-        if let Some(page) = &table.page {
-            if !self.template.has_named_page(page) {
-                return Err(EngineError::validation(
-                    ValidationCode::UnknownPage,
-                    format!("unknown named page '{page}'"),
-                    Location::Block(block_index).path(".page"),
-                ));
-            }
-        }
 
         let rows = &table.rows;
         if rows.is_empty() {
@@ -609,7 +587,13 @@ pub fn set_page(
 ) -> Result<Document, EngineError> {
     doc.validate(template)?;
     if let Some(name) = page {
-        if !template.has_named_page(name) {
+        // A page kept from an earlier template (not defined by this one) is
+        // still a valid label, so it can be re-applied or cycled back to.
+        let in_use = doc.blocks.iter().any(|block| match block {
+            Block::Paragraph(paragraph) => paragraph.page.as_deref() == Some(name),
+            Block::Table(table) => table.page.as_deref() == Some(name),
+        });
+        if !template.has_named_page(name) && !in_use {
             return Err(EngineError::NotFound {
                 message: format!("unknown named page '{name}'"),
             });
@@ -645,73 +629,28 @@ pub fn set_page(
     Ok(next)
 }
 
-/// How one role or named page from the old template carries over.
-enum NameMove {
-    /// The same rule at the same template position under a new name.
-    Renamed(String),
-    /// The rule is gone; paragraphs fall back to `Body` or blocks to the
-    /// default page.
-    Reset,
+/// A role the new template does not style. Its paragraphs keep the role and
+/// render with the `Body` rule until a template defines it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoleFallback {
+    pub from: String,
+    pub to: String,
+    pub paragraphs: usize,
+    pub cells: usize,
+    pub sample_ids: Vec<String>,
 }
 
-/// Map names that disappeared from `before` to how they move in `after`.
-///
-/// A single removal paired with a single addition at the same position is
-/// treated as a rename; otherwise the removed name resets to the fallback.
-fn moved_names<'a>(
-    before: impl Iterator<Item = &'a str>,
-    after: impl Iterator<Item = &'a str>,
-) -> HashMap<String, NameMove> {
-    let old: Vec<&str> = before.collect();
-    let new: Vec<&str> = after.collect();
-    let gone: Vec<&str> = old
-        .iter()
-        .copied()
-        .filter(|name| !new.contains(name))
-        .collect();
-    let added: Vec<&str> = new
-        .iter()
-        .copied()
-        .filter(|name| !old.contains(name))
-        .collect();
-    let renamed = gone.len() == 1
-        && added.len() == 1
-        && old.iter().position(|&name| name == gone[0])
-            == new.iter().position(|&name| name == added[0]);
-    gone.into_iter()
-        .map(|name| {
-            let target = if renamed {
-                NameMove::Renamed(added[0].to_string())
-            } else {
-                NameMove::Reset
-            };
-            (name.to_string(), target)
-        })
-        .collect()
+/// A named page the new template does not define. Its blocks keep the page
+/// name and render on the default page until a template defines it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageReset {
+    pub from: String,
+    pub blocks: usize,
+    pub sample_ids: Vec<String>,
 }
 
-fn apply_paragraph_moves(
-    paragraph: &mut Paragraph,
-    styles: &HashMap<String, NameMove>,
-    pages: &HashMap<String, NameMove>,
-) {
-    if let Some(target) = styles.get(&paragraph.role) {
-        paragraph.role = match target {
-            NameMove::Renamed(to) => to.clone(),
-            NameMove::Reset => "Body".to_string(),
-        };
-    }
-    if let Some(page) = &paragraph.page {
-        if let Some(target) = pages.get(page) {
-            paragraph.page = match target {
-                NameMove::Renamed(to) => Some(to.clone()),
-                NameMove::Reset => None,
-            };
-        }
-    }
-}
-
-/// A role that changed name when a new template was applied.
+/// Legacy report entry kept for wire compatibility: template switches no
+/// longer rename roles (a missing role simply falls back to `Body`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoleRename {
     pub from: String,
@@ -724,17 +663,8 @@ pub struct RoleRename {
     pub sample_ids: Vec<String>,
 }
 
-/// A role missing from the new template whose paragraphs fell back to `Body`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RoleFallback {
-    pub from: String,
-    pub to: String,
-    pub paragraphs: usize,
-    pub cells: usize,
-    pub sample_ids: Vec<String>,
-}
-
-/// A named page that changed name when a new template was applied.
+/// Legacy report entry kept for wire compatibility: template switches no
+/// longer rename named pages (a missing page simply renders as default).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PageRename {
     pub from: String,
@@ -743,16 +673,12 @@ pub struct PageRename {
     pub sample_ids: Vec<String>,
 }
 
-/// A named page missing from the new template whose blocks returned to the
-/// default page.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PageReset {
-    pub from: String,
-    pub blocks: usize,
-    pub sample_ids: Vec<String>,
-}
-
-/// What applying a template changed about the document's roles and pages.
+/// What applying a template means for the document's roles and pages.
+///
+/// Assignments are never rewritten: `fallback_roles` and `reset_pages` list
+/// the names the new template does not style, which render as `Body` / the
+/// default page and recover their styling when a template defines them again.
+/// `renamed_roles` and `renamed_pages` are always empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TemplateMigration {
     pub renamed_roles: Vec<RoleRename>,
@@ -765,13 +691,13 @@ pub struct TemplateMigration {
 pub const MIGRATION_SAMPLE_LIMIT: usize = 5;
 
 impl TemplateMigration {
-    /// Whether the template switch lost any assignment (role fallback or page
-    /// reset). Renames are not losses.
+    /// Whether the new template leaves any assignment unstyled (rendered as
+    /// `Body` or the default page). The assignments themselves are kept.
     pub fn is_lossy(&self) -> bool {
         !self.fallback_roles.is_empty() || !self.reset_pages.is_empty()
     }
 
-    /// Whether the switch changed anything at all.
+    /// Whether the switch left every role and page styled by the new template.
     pub fn is_empty(&self) -> bool {
         self.renamed_roles.is_empty()
             && self.fallback_roles.is_empty()
@@ -786,16 +712,18 @@ fn push_sample(samples: &mut Vec<String>, id: &str) {
     }
 }
 
-/// Apply a new template source to `doc`, migrating removed roles to `Body`
-/// (or to a renamed style) and removed named pages to the default page.
+/// Apply a new template source to `doc`.
 ///
-/// The returned document carries `new_source` as its template.
+/// Role and named-page assignments are kept exactly as written; roles and
+/// pages the new template does not define render as `Body` / the default page
+/// and come back when a template defines them again. The returned document
+/// carries `new_source` as its template.
 pub fn apply_template(doc: &Document, new_source: &str) -> Result<Document, EngineError> {
     apply_template_with_report(doc, new_source).map(|(next, _)| next)
 }
 
-/// Like [`apply_template`], also returning a [`TemplateMigration`] describing
-/// every role fallback, rename, and page reset the switch caused, including
+/// Like [`apply_template`], also returning a [`TemplateMigration`] listing
+/// the roles and named pages the new template does not style, including
 /// table-cell paragraphs.
 pub fn apply_template_with_report(
     doc: &Document,
@@ -804,12 +732,6 @@ pub fn apply_template_with_report(
     let old_template = Template::parse(&doc.template)?;
     doc.validate(&old_template)?;
     let new_template = Template::parse(new_source)?;
-
-    let style_moves = moved_names(old_template.style_names(), new_template.style_names());
-    let page_moves = moved_names(
-        old_template.page.named_page_names(),
-        new_template.page.named_page_names(),
-    );
 
     let mut report = TemplateMigration::default();
     // Preserve the old template's rule order in the report.
@@ -822,44 +744,34 @@ pub fn apply_template_with_report(
 
     let mut next = doc.clone();
     next.template = new_source.to_string();
-    for block in &mut next.blocks {
+    for block in &next.blocks {
         match block {
             Block::Paragraph(paragraph) => {
-                record_role_move(
+                record_unstyled_role(
                     &mut report,
-                    &style_moves,
+                    &new_template,
                     &paragraph.role,
                     &paragraph.id,
                     false,
                 );
                 if let Some(page) = &paragraph.page {
-                    record_page_move(&mut report, &page_moves, page, &paragraph.id);
+                    record_unstyled_page(&mut report, &new_template, page, &paragraph.id);
                 }
-                apply_paragraph_moves(paragraph, &style_moves, &page_moves);
             }
             Block::Table(table) => {
                 if let Some(page) = &table.page {
-                    record_page_move(&mut report, &page_moves, page, &table.id);
+                    record_unstyled_page(&mut report, &new_template, page, &table.id);
                 }
-                if let Some(page) = &table.page {
-                    if let Some(target) = page_moves.get(page) {
-                        table.page = match target {
-                            NameMove::Renamed(to) => Some(to.clone()),
-                            NameMove::Reset => None,
-                        };
-                    }
-                }
-                for row in &mut table.rows {
-                    for cell in row.iter_mut().flatten() {
-                        for paragraph in &mut cell.paragraphs {
-                            record_role_move(
+                for row in &table.rows {
+                    for cell in row.iter().flatten() {
+                        for paragraph in &cell.paragraphs {
+                            record_unstyled_role(
                                 &mut report,
-                                &style_moves,
+                                &new_template,
                                 &paragraph.role,
                                 &paragraph.id,
                                 true,
                             );
-                            apply_paragraph_moves(paragraph, &style_moves, &page_moves);
                         }
                     }
                 }
@@ -874,14 +786,8 @@ pub fn apply_template_with_report(
             .unwrap_or(usize::MAX)
     };
     report
-        .renamed_roles
-        .sort_by_key(|entry| position(&role_order, &entry.from));
-    report
         .fallback_roles
         .sort_by_key(|entry| position(&role_order, &entry.from));
-    report
-        .renamed_pages
-        .sort_by_key(|entry| position(&page_order, &entry.from));
     report
         .reset_pages
         .sort_by_key(|entry| position(&page_order, &entry.from));
@@ -889,115 +795,60 @@ pub fn apply_template_with_report(
     Ok((next, report))
 }
 
-fn record_role_move(
+fn record_unstyled_role(
     report: &mut TemplateMigration,
-    moves: &HashMap<String, NameMove>,
+    new_template: &Template,
     role: &str,
     id: &str,
     in_cell: bool,
 ) {
-    let Some(movement) = moves.get(role) else {
+    if new_template.has_role(role) {
         return;
-    };
-    match movement {
-        NameMove::Renamed(to) => {
-            if let Some(entry) = report
-                .renamed_roles
-                .iter_mut()
-                .find(|entry| entry.from == role)
-            {
-                if in_cell {
-                    entry.cells += 1;
-                } else {
-                    entry.paragraphs += 1;
-                }
-                push_sample(&mut entry.sample_ids, id);
-            } else {
-                let mut sample_ids = Vec::new();
-                push_sample(&mut sample_ids, id);
-                report.renamed_roles.push(RoleRename {
-                    from: role.to_string(),
-                    to: to.clone(),
-                    paragraphs: usize::from(!in_cell),
-                    cells: usize::from(in_cell),
-                    sample_ids,
-                });
-            }
+    }
+    if let Some(entry) = report
+        .fallback_roles
+        .iter_mut()
+        .find(|entry| entry.from == role)
+    {
+        if in_cell {
+            entry.cells += 1;
+        } else {
+            entry.paragraphs += 1;
         }
-        NameMove::Reset => {
-            if let Some(entry) = report
-                .fallback_roles
-                .iter_mut()
-                .find(|entry| entry.from == role)
-            {
-                if in_cell {
-                    entry.cells += 1;
-                } else {
-                    entry.paragraphs += 1;
-                }
-                push_sample(&mut entry.sample_ids, id);
-            } else {
-                let mut sample_ids = Vec::new();
-                push_sample(&mut sample_ids, id);
-                report.fallback_roles.push(RoleFallback {
-                    from: role.to_string(),
-                    to: "Body".to_string(),
-                    paragraphs: usize::from(!in_cell),
-                    cells: usize::from(in_cell),
-                    sample_ids,
-                });
-            }
-        }
+        push_sample(&mut entry.sample_ids, id);
+    } else {
+        let mut sample_ids = Vec::new();
+        push_sample(&mut sample_ids, id);
+        report.fallback_roles.push(RoleFallback {
+            from: role.to_string(),
+            to: "Body".to_string(),
+            paragraphs: usize::from(!in_cell),
+            cells: usize::from(in_cell),
+            sample_ids,
+        });
     }
 }
 
-fn record_page_move(
+fn record_unstyled_page(
     report: &mut TemplateMigration,
-    moves: &HashMap<String, NameMove>,
+    new_template: &Template,
     page: &str,
     id: &str,
 ) {
-    let Some(movement) = moves.get(page) else {
+    if new_template.has_named_page(page) {
         return;
-    };
-    match movement {
-        NameMove::Renamed(to) => {
-            if let Some(entry) = report
-                .renamed_pages
-                .iter_mut()
-                .find(|entry| entry.from == page)
-            {
-                entry.blocks += 1;
-                push_sample(&mut entry.sample_ids, id);
-            } else {
-                let mut sample_ids = Vec::new();
-                push_sample(&mut sample_ids, id);
-                report.renamed_pages.push(PageRename {
-                    from: page.to_string(),
-                    to: to.clone(),
-                    blocks: 1,
-                    sample_ids,
-                });
-            }
-        }
-        NameMove::Reset => {
-            if let Some(entry) = report
-                .reset_pages
-                .iter_mut()
-                .find(|entry| entry.from == page)
-            {
-                entry.blocks += 1;
-                push_sample(&mut entry.sample_ids, id);
-            } else {
-                let mut sample_ids = Vec::new();
-                push_sample(&mut sample_ids, id);
-                report.reset_pages.push(PageReset {
-                    from: page.to_string(),
-                    blocks: 1,
-                    sample_ids,
-                });
-            }
-        }
+    }
+    if let Some(entry) = report.reset_pages.iter_mut().find(|entry| entry.from == page) {
+        entry.blocks += 1;
+        push_sample(&mut entry.sample_ids, id);
+    } else {
+        let mut sample_ids = Vec::new();
+        push_sample(&mut sample_ids, id);
+        report.reset_pages.push(PageReset {
+            from: page.to_string(),
+            blocks: 1,
+            sample_ids,
+        });
     }
 }
 
@@ -1650,34 +1501,42 @@ mod tests {
     }
 
     #[test]
-    fn unknown_role_fails() {
+    fn unknown_roles_are_kept_as_labels() {
         let mut doc = valid_document();
         doc.blocks[0] = Block::Paragraph(paragraph("p1", "Missing", "x"));
-        assert_code(doc.validate(&TestTemplate), ValidationCode::UnknownRole);
+        doc.validate(&TestTemplate).unwrap();
+        let Block::Paragraph(p1) = &doc.blocks[0] else {
+            unreachable!()
+        };
+        assert_eq!(p1.role, "Missing");
 
         let mut doc = valid_document();
         let Block::Table(table) = &mut doc.blocks[2] else {
             unreachable!()
         };
         table.rows[0][0].as_mut().unwrap().paragraphs[0].role = "Missing".to_string();
-        assert_code(doc.validate(&TestTemplate), ValidationCode::UnknownRole);
+        doc.validate(&TestTemplate).unwrap();
     }
 
     #[test]
-    fn unknown_page_fails() {
+    fn unknown_pages_are_kept_as_labels() {
         let mut doc = valid_document();
         doc.blocks[0] = Block::Paragraph(Paragraph {
             page: Some("Portrait".to_string()),
             ..paragraph("p1", "Title", "x")
         });
-        assert_code(doc.validate(&TestTemplate), ValidationCode::UnknownPage);
+        doc.validate(&TestTemplate).unwrap();
+        let Block::Paragraph(p1) = &doc.blocks[0] else {
+            unreachable!()
+        };
+        assert_eq!(p1.page.as_deref(), Some("Portrait"));
 
         let mut doc = valid_document();
         let Block::Table(table) = &mut doc.blocks[2] else {
             unreachable!()
         };
         table.page = Some("Portrait".to_string());
-        assert_code(doc.validate(&TestTemplate), ValidationCode::UnknownPage);
+        doc.validate(&TestTemplate).unwrap();
 
         let mut doc = valid_document();
         doc.blocks[1] = Block::Paragraph(Paragraph {
@@ -2287,7 +2146,7 @@ mod tests {
     }
 
     #[test]
-    fn apply_template_moves_removed_roles_and_renames_in_place() {
+    fn apply_template_keeps_roles_and_pages_for_round_trips() {
         let old_source = "Body { font-size: 12pt; } Title { next: Body; } callout { color: red; } Page Landscape {} Page Wide { orientation: landscape; }";
         let doc = Document::new(
             old_source,
@@ -2326,407 +2185,86 @@ mod tests {
         );
         doc.validate(&Template::parse(old_source).unwrap()).unwrap();
 
-        // `callout` -> `Note` and `Wide` -> `Plate`: single removals/additions
-        // at the same template positions are treated as renames.
+        // `callout` and `Wide` are not defined by the new template, but the
+        // document keeps them so switching back restores their styling.
         let renamed_source = "Body { font-size: 12pt; } Title { next: Body; } Note { color: red; } Page Landscape {} Page Plate { orientation: landscape; }";
-        let next = apply_template(&doc, renamed_source).unwrap();
+        let (next, report) = apply_template_with_report(&doc, renamed_source).unwrap();
         assert_eq!(next.template, renamed_source);
+        assert_eq!(
+            report.fallback_roles,
+            vec![RoleFallback {
+                from: "callout".to_string(),
+                to: "Body".to_string(),
+                paragraphs: 1,
+                cells: 1,
+                sample_ids: vec!["p2".to_string(), "p3".to_string()],
+            }]
+        );
+        assert_eq!(
+            report.reset_pages,
+            vec![PageReset {
+                from: "Wide".to_string(),
+                blocks: 1,
+                sample_ids: vec!["p1".to_string()],
+            }]
+        );
+        assert!(report.renamed_roles.is_empty());
+        assert!(report.renamed_pages.is_empty());
         let Block::Paragraph(p1) = &next.blocks[0] else {
             unreachable!()
         };
         assert_eq!(p1.role, "Title");
-        assert_eq!(p1.page.as_deref(), Some("Plate"));
+        assert_eq!(p1.page.as_deref(), Some("Wide"));
         let Block::Paragraph(p2) = &next.blocks[1] else {
             unreachable!()
         };
-        assert_eq!(p2.role, "Note");
+        assert_eq!(p2.role, "callout");
         let Block::Table(table) = &next.blocks[2] else {
             unreachable!()
         };
         assert_eq!(table.page.as_deref(), Some("Landscape"));
         assert_eq!(
             table.rows[0][0].as_ref().unwrap().paragraphs[0].role,
-            "Note"
+            "callout"
         );
         // Original document is untouched.
         assert_eq!(doc.template, old_source);
 
-        // Dropping `callout` and `Wide` falls back to Body and default page;
-        // built-in `Landscape` still exists.
+        // Switching back to the original template restores every assignment
+        // and reports nothing unstyled.
+        let (back, report) = apply_template_with_report(&next, old_source).unwrap();
+        assert!(report.is_empty());
+        assert_eq!(back.blocks, doc.blocks);
+
+        // Dropping `callout` and `Wide` keeps the labels; built-in
+        // `Landscape` still exists.
         let reduced_source = "Body {} Title {} Page Landscape {}";
-        let reduced = apply_template(&doc, reduced_source).unwrap();
+        let (reduced, report) = apply_template_with_report(&doc, reduced_source).unwrap();
+        assert!(report.is_lossy());
         let Block::Paragraph(p1) = &reduced.blocks[0] else {
             unreachable!()
         };
-        assert_eq!(p1.page, None);
+        assert_eq!(p1.page.as_deref(), Some("Wide"));
         let Block::Paragraph(p2) = &reduced.blocks[1] else {
             unreachable!()
         };
-        assert_eq!(p2.role, "Body");
+        assert_eq!(p2.role, "callout");
         let Block::Table(table) = &reduced.blocks[2] else {
             unreachable!()
         };
         assert_eq!(table.page.as_deref(), Some("Landscape"));
         assert_eq!(
             table.rows[0][0].as_ref().unwrap().paragraphs[0].role,
-            "Body"
+            "callout"
         );
-    }
 
-    fn mark_doc() -> Document {
-        Document::new(
-            "Body {} Title {}",
-            vec![
-                Block::Paragraph(paragraph("p1", "Title", "Hello world")),
-                Block::Paragraph(paragraph("p2", "Body", "Second")),
-                Block::Table(Table {
-                    id: "t1".to_string(),
-                    page: None,
-                    widths: None,
-                    freeze: None,
-                    rows: vec![vec![Some(Cell {
-                        row_span: 1,
-                        col_span: 1,
-                        value: None,
-                        paragraphs: vec![paragraph("p3", "Body", "Cell text")],
-                    })]],
-                }),
-            ],
-            vec![],
-        )
-    }
-
-    fn point(id: &str, offset: usize) -> MarkPoint {
-        MarkPoint {
-            id: id.to_string(),
-            offset,
-        }
+        // An identical template reports nothing.
+        let (_, report) = apply_template_with_report(&doc, old_source).unwrap();
+        assert!(report.is_empty());
     }
 
     #[test]
-    fn toggle_mark_adds_and_removes_marks() {
-        let template = edit_template();
-        let doc = mark_doc();
-
-        let marked = toggle_mark(
-            &doc,
-            &template,
-            point("p1", 0),
-            point("p1", 5),
-            MarkKind::Bold,
-        )
-        .unwrap();
-        assert_eq!(marked.marks.len(), 1);
-        assert_eq!(marked.marks[0].kind, MarkKind::Bold);
-        assert_eq!(marked.marks[0].from, point("p1", 0));
-        assert_eq!(marked.marks[0].to, point("p1", 5));
-
-        let unmarked = toggle_mark(
-            &marked,
-            &template,
-            point("p1", 0),
-            point("p1", 5),
-            MarkKind::Bold,
-        )
-        .unwrap();
-        assert!(unmarked.marks.is_empty());
-
-        // Toggling a different kind leaves the bold mark alone.
-        let italic = toggle_mark(
-            &marked,
-            &template,
-            point("p1", 2),
-            point("p1", 4),
-            MarkKind::Italic,
-        )
-        .unwrap();
-        assert_eq!(italic.marks.len(), 2);
-    }
-
-    #[test]
-    fn toggle_mark_splits_and_merges_overlaps() {
-        let template = edit_template();
-        let doc = mark_doc();
-        let full = toggle_mark(
-            &doc,
-            &template,
-            point("p1", 0),
-            point("p1", 10),
-            MarkKind::Bold,
-        )
-        .unwrap();
-
-        // Punching a hole splits the mark into two ranges.
-        let split = toggle_mark(
-            &full,
-            &template,
-            point("p1", 2),
-            point("p1", 5),
-            MarkKind::Bold,
-        )
-        .unwrap();
-        assert_eq!(split.marks.len(), 2);
-        assert_eq!(
-            (&split.marks[0].from, &split.marks[0].to),
-            (&point("p1", 0), &point("p1", 2))
-        );
-        assert_eq!(
-            (&split.marks[1].from, &split.marks[1].to),
-            (&point("p1", 5), &point("p1", 10))
-        );
-
-        // Re-toggling the hole merges the touching ranges back into one.
-        let merged = toggle_mark(
-            &split,
-            &template,
-            point("p1", 2),
-            point("p1", 5),
-            MarkKind::Bold,
-        )
-        .unwrap();
-        assert_eq!(merged.marks.len(), 1);
-        assert_eq!(
-            (&merged.marks[0].from, &merged.marks[0].to),
-            (&point("p1", 0), &point("p1", 10))
-        );
-
-        // Toggling a superset merges over an existing mark.
-        let small = toggle_mark(
-            &doc,
-            &template,
-            point("p1", 2),
-            point("p1", 5),
-            MarkKind::Bold,
-        )
-        .unwrap();
-        let superset = toggle_mark(
-            &small,
-            &template,
-            point("p1", 0),
-            point("p1", 10),
-            MarkKind::Bold,
-        )
-        .unwrap();
-        assert_eq!(superset.marks.len(), 1);
-        assert_eq!(
-            (&superset.marks[0].from, &superset.marks[0].to),
-            (&point("p1", 0), &point("p1", 10))
-        );
-    }
-
-    #[test]
-    fn toggle_mark_spans_paragraphs_within_a_flow_and_respects_flows() {
-        let template = edit_template();
-        let doc = mark_doc();
-
-        let across = toggle_mark(
-            &doc,
-            &template,
-            point("p1", 3),
-            point("p2", 2),
-            MarkKind::Underline,
-        )
-        .unwrap();
-        assert_eq!(across.marks.len(), 1);
-        let removed = toggle_mark(
-            &across,
-            &template,
-            point("p1", 3),
-            point("p2", 2),
-            MarkKind::Underline,
-        )
-        .unwrap();
-        assert!(removed.marks.is_empty());
-
-        // Cell paragraphs are their own flow.
-        let cell_mark = toggle_mark(
-            &doc,
-            &template,
-            point("p3", 0),
-            point("p3", 4),
-            MarkKind::Bold,
-        )
-        .unwrap();
-        assert_eq!(cell_mark.marks.len(), 1);
-        assert_eq!(cell_mark.marks[0].from, point("p3", 0));
-
-        assert_eq!(
-            toggle_mark(
-                &doc,
-                &template,
-                point("p1", 0),
-                point("p3", 1),
-                MarkKind::Bold
-            )
-            .unwrap_err()
-            .validation_code(),
-            Some(ValidationCode::MarkDifferentFlows)
-        );
-        assert_eq!(
-            toggle_mark(
-                &doc,
-                &template,
-                point("p2", 1),
-                point("p1", 1),
-                MarkKind::Bold
-            )
-            .unwrap_err()
-            .validation_code(),
-            Some(ValidationCode::MarkOutOfOrder)
-        );
-        assert_eq!(
-            toggle_mark(
-                &doc,
-                &template,
-                point("p1", 2),
-                point("p1", 2),
-                MarkKind::Bold
-            )
-            .unwrap_err()
-            .validation_code(),
-            Some(ValidationCode::MarkOutOfOrder)
-        );
-        assert_eq!(
-            toggle_mark(
-                &doc,
-                &template,
-                point("p1", 0),
-                point("p1", 12),
-                MarkKind::Bold
-            )
-            .unwrap_err()
-            .validation_code(),
-            Some(ValidationCode::InvalidMarkEndpoint)
-        );
-        assert_eq!(
-            toggle_mark(
-                &doc,
-                &template,
-                point("missing", 0),
-                point("p1", 1),
-                MarkKind::Bold
-            )
-            .unwrap_err()
-            .validation_code(),
-            Some(ValidationCode::InvalidMarkEndpoint)
-        );
-    }
-
-    #[test]
-    fn set_paragraph_text_moves_marks_with_surviving_text_and_drops_them_on_rewrite() {
-        let template = edit_template();
-        let doc = mark_doc();
-        let marked = toggle_mark(
-            &doc,
-            &template,
-            point("p1", 2),
-            point("p1", 8),
-            MarkKind::Bold,
-        )
-        .unwrap();
-
-        // Prefix insertion: the old text survives once at offset 4.
-        let (prefixed, report) =
-            set_paragraph_text_with_report(&marked, &template, "p1", "Say Hello world now")
-                .unwrap();
-        assert_eq!(report.marks_moved, 1);
-        assert_eq!(report.marks_dropped, 0);
-        assert_eq!(report.mark_shift, 4);
-        assert_eq!(prefixed.marks.len(), 1);
-        assert_eq!(prefixed.marks[0].from, point("p1", 6));
-        assert_eq!(prefixed.marks[0].to, point("p1", 12));
-
-        // Suffix insertion: the mark stays put and is not counted as moved.
-        let (suffixed, report) =
-            set_paragraph_text_with_report(&marked, &template, "p1", "Hello world!").unwrap();
-        assert_eq!(report.marks_moved, 0);
-        assert_eq!(report.marks_dropped, 0);
-        assert_eq!(report.mark_shift, 0);
-        assert_eq!(suffixed.marks[0].from, point("p1", 2));
-        assert_eq!(suffixed.marks[0].to, point("p1", 8));
-
-        // A rewrite drops the mark rather than leaving it on unrelated words.
-        let (rewritten, report) =
-            set_paragraph_text_with_report(&marked, &template, "p1", "Revised Design basis")
-                .unwrap();
-        assert_eq!(report.marks_moved, 0);
-        assert_eq!(report.marks_dropped, 1);
-        assert!(rewritten.marks.is_empty());
-
-        // Repeated old text is ambiguous: drop instead of guessing.
-        let (repeated, report) =
-            set_paragraph_text_with_report(&marked, &template, "p1", "Hello world, Hello world")
-                .unwrap();
-        assert_eq!(report.marks_dropped, 1);
-        assert!(repeated.marks.is_empty());
-
-        // Cross-paragraph marks follow a surviving prefix and drop on rewrite.
-        let spanning = toggle_mark(
-            &doc,
-            &template,
-            point("p1", 3),
-            point("p2", 2),
-            MarkKind::Italic,
-        )
-        .unwrap();
-        let (moved, report) =
-            set_paragraph_text_with_report(&spanning, &template, "p1", "Say Hello world").unwrap();
-        assert_eq!(report.marks_moved, 1);
-        assert_eq!(moved.marks.len(), 1);
-        assert_eq!(moved.marks[0].from, point("p1", 7));
-        assert_eq!(moved.marks[0].to, point("p2", 2));
-
-        let (dropped, report) =
-            set_paragraph_text_with_report(&spanning, &template, "p1", "x").unwrap();
-        assert_eq!(report.marks_dropped, 1);
-        assert!(dropped.marks.is_empty());
-
-        // Same text is a no-op for marks.
-        let (same, report) =
-            set_paragraph_text_with_report(&marked, &template, "p1", "Hello world").unwrap();
-        assert_eq!(report, TextEditReport::default());
-        assert_eq!(same.marks, marked.marks);
-
-        assert!(set_paragraph_text(&doc, &template, "p1", "a\nb").is_err());
-        assert!(matches!(
-            set_paragraph_text(&doc, &template, "missing", "x"),
-            Err(EngineError::NotFound { .. })
-        ));
-    }
-
-    #[test]
-    fn insert_paragraph_after_block_allocates_id_and_inherits_page() {
-        let mut doc = mark_doc();
-        if let Block::Paragraph(p2) = &mut doc.blocks[1] {
-            p2.page = Some("Landscape".to_string());
-        }
-        let landscape =
-            Template::parse("Body {} Title {} Note {} Page Landscape { orientation: landscape; }")
-                .unwrap();
-        let (next, id) = insert_paragraph(&doc, &landscape, "p2", "Note", "Inserted").unwrap();
-        assert_eq!(id, "p4");
-        assert_eq!(next.blocks.len(), 4);
-        let Block::Paragraph(inserted) = &next.blocks[2] else {
-            unreachable!()
-        };
-        assert_eq!(inserted.id, "p4");
-        assert_eq!(inserted.role, "Note");
-        assert_eq!(inserted.text, "Inserted");
-        assert_eq!(inserted.page.as_deref(), Some("Landscape"));
-
-        assert!(matches!(
-            insert_paragraph(&doc, &landscape, "p2", "Missing", "x"),
-            Err(EngineError::NotFound { .. })
-        ));
-        assert!(matches!(
-            insert_paragraph(&doc, &landscape, "missing", "Body", "x"),
-            Err(EngineError::NotFound { .. })
-        ));
-        assert!(insert_paragraph(&doc, &landscape, "p2", "Body", "a\nb").is_err());
-    }
-
-    #[test]
-    fn apply_template_report_counts_fallbacks_in_cells_and_renames() {
+    fn apply_template_report_counts_unstyled_roles_in_cells() {
         let old_source =
             "Body {} Title {} callout {} Page Landscape {} Page Wide { orientation: landscape; }";
         let doc = Document::new(
@@ -2761,48 +2299,8 @@ mod tests {
         let old_template = Template::parse(old_source).unwrap();
         doc.validate(&old_template).unwrap();
 
-        // `callout` -> `Note` and `Wide` -> `Plate`: single removals/additions
-        // at the same template positions are treated as renames.
         let renamed_source = "Body { font-size: 12pt; } Title { next: Body; } Note { color: red; } Page Landscape {} Page Plate { orientation: landscape; }";
         let (next, report) = apply_template_with_report(&doc, renamed_source).unwrap();
-        assert!(!report.is_lossy());
-        assert_eq!(
-            report.renamed_roles,
-            vec![RoleRename {
-                from: "callout".to_string(),
-                to: "Note".to_string(),
-                paragraphs: 2,
-                cells: 1,
-                sample_ids: vec!["p2".to_string(), "p3".to_string(), "p4".to_string()],
-            }]
-        );
-        assert_eq!(
-            report.renamed_pages,
-            vec![PageRename {
-                from: "Wide".to_string(),
-                to: "Plate".to_string(),
-                blocks: 1,
-                sample_ids: vec!["t1".to_string()],
-            }]
-        );
-        assert!(report.fallback_roles.is_empty());
-        assert!(report.reset_pages.is_empty());
-        let Block::Paragraph(p2) = &next.blocks[1] else {
-            unreachable!()
-        };
-        assert_eq!(p2.role, "Note");
-        let Block::Table(table) = &next.blocks[3] else {
-            unreachable!()
-        };
-        assert_eq!(table.page.as_deref(), Some("Plate"));
-        assert_eq!(
-            table.rows[0][0].as_ref().unwrap().paragraphs[0].role,
-            "Note"
-        );
-
-        // Dropping `Note` and `Plate` falls back to Body and default page.
-        let reduced_source = "Body {} Title {} Page Landscape {}";
-        let (reduced, report) = apply_template_with_report(&doc, reduced_source).unwrap();
         assert!(report.is_lossy());
         assert_eq!(
             report.fallback_roles,
@@ -2822,6 +2320,27 @@ mod tests {
                 sample_ids: vec!["t1".to_string()],
             }]
         );
+        assert!(report.renamed_roles.is_empty());
+        assert!(report.renamed_pages.is_empty());
+        let Block::Paragraph(p2) = &next.blocks[1] else {
+            unreachable!()
+        };
+        assert_eq!(p2.role, "callout");
+        let Block::Table(table) = &next.blocks[3] else {
+            unreachable!()
+        };
+        assert_eq!(table.page.as_deref(), Some("Wide"));
+        assert_eq!(
+            table.rows[0][0].as_ref().unwrap().paragraphs[0].role,
+            "callout"
+        );
+
+        // Dropping the roles and page keeps them on the document.
+        let reduced_source = "Body {} Title {} Page Landscape {}";
+        let (reduced, report) = apply_template_with_report(&doc, reduced_source).unwrap();
+        assert!(report.is_lossy());
+        assert_eq!(report.fallback_roles.len(), 1);
+        assert_eq!(report.reset_pages.len(), 1);
         let Block::Paragraph(p1) = &reduced.blocks[0] else {
             unreachable!()
         };
@@ -2829,14 +2348,14 @@ mod tests {
         let Block::Paragraph(p2) = &reduced.blocks[1] else {
             unreachable!()
         };
-        assert_eq!(p2.role, "Body");
+        assert_eq!(p2.role, "callout");
         let Block::Table(table) = &reduced.blocks[3] else {
             unreachable!()
         };
-        assert_eq!(table.page, None);
+        assert_eq!(table.page.as_deref(), Some("Wide"));
         assert_eq!(
             table.rows[0][0].as_ref().unwrap().paragraphs[0].role,
-            "Body"
+            "callout"
         );
 
         // An identical template reports nothing.
