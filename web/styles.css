@@ -1802,9 +1802,70 @@ main.editing .template-panel {
 }
 
 .rules-heading { font-size: .82rem; font-weight: 600; margin-block-end: .35rem; }
-.template-option { display: flex; }
-.template-option > button:first-child { flex: 1; }
+.template-option {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+  cursor: grab;
+  transition: box-shadow 0.1s ease, opacity 0.1s ease;
+}
+.template-option.pinned { cursor: default; }
+.template-menu.reordering { user-select: none; }
+.template-option > .template-choose { flex: 1; min-width: 0; }
 .template-menu .template-compare { align-items: center; padding: 6px 10px; }
+.template-drag {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  flex: none;
+  width: 16px;
+  color: #9aa59f;
+  cursor: grab;
+  touch-action: none;
+}
+.template-drag:active { cursor: grabbing; }
+.template-option:hover .template-drag { color: var(--muted); }
+.template-option.pinned .template-drag {
+  visibility: hidden;
+  cursor: default;
+}
+.template-option.dragging {
+  position: fixed;
+  z-index: 30;
+  margin: 0;
+  background: var(--paper);
+  border-radius: 6px;
+  box-shadow:
+    0 10px 24px #25393333,
+    0 2px 5px #2539331f;
+  transform: scale(1.02);
+  cursor: grabbing;
+  pointer-events: none;
+  will-change: top;
+}
+.template-placeholder {
+  border-radius: 6px;
+  background: var(--wash);
+}
+.template-menu .template-more {
+  align-items: center;
+  gap: 8px;
+  padding-left: 16px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.template-menu .template-more svg {
+  flex: none;
+  transition: transform 0.15s ease;
+}
+.template-menu .template-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.template-panel.template-panel--left .template-menu .template-choose {
+  padding-left: 4px;
+}
+.template-panel.template-panel--left .template-menu .template-more {
+  padding-left: 8px;
+}
 /* Quiet desktop panels; the same controls become a sheet on a phone. */
 .editor-dialog {
   --dialog-surface: #f1f3ee;

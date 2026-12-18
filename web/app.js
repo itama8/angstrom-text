@@ -3715,45 +3715,263 @@ function updateActiveTemplate() {
   if (!$("#template-menu").hidden) renderTemplateMenu();
 }
 
+const TEMPLATE_ORDER_KEY = "angstrom.template-order.v1";
+const TOP_TEMPLATE_COUNT = 5;
+let templateMenuExpanded = false;
+
+function templateOrderIds() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(TEMPLATE_ORDER_KEY) || "[]");
+    return Array.isArray(stored) ? stored.filter((id) => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveTemplateOrder(ids) {
+  try {
+    localStorage.setItem(TEMPLATE_ORDER_KEY, JSON.stringify(ids));
+  } catch {}
+}
+
+/** Templates in the user's order, with any new templates appended. */
+function orderedTemplateEntries() {
+  const entries = templateEntries();
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const ordered = [];
+  for (const id of templateOrderIds()) {
+    const entry = byId.get(id);
+    if (!entry) continue;
+    ordered.push(entry);
+    byId.delete(id);
+  }
+  for (const entry of entries) if (byId.has(entry.id)) ordered.push(entry);
+  return ordered;
+}
+
+function reorderTemplates(draggedId, targetId, after) {
+  const ids = orderedTemplateEntries().map((entry) => entry.id);
+  const from = ids.indexOf(draggedId);
+  const target = ids.indexOf(targetId);
+  if (from < 0 || target < 0 || draggedId === targetId) return;
+  ids.splice(from, 1);
+  const at = ids.indexOf(targetId) + (after ? 1 : 0);
+  ids.splice(at, 0, draggedId);
+  saveTemplateOrder(ids);
+  renderTemplateMenu();
+}
+
+let templateDrag = null;
+let suppressTemplateClick = false;
+
+/** FLIP-shift rows after a layout change so they glide into their new slots. */
+function animateTemplateShift(rows, mutate) {
+  const before = new Map(rows.map((other) => [other, other.getBoundingClientRect().top]));
+  mutate();
+  for (const other of rows) {
+    const previous = before.get(other);
+    const next = other.getBoundingClientRect().top;
+    const delta = previous - next;
+    if (Math.abs(delta) < 0.5) continue;
+    other.animate(
+      [{ transform: `translateY(${delta}px)` }, { transform: "none" }],
+      { duration: 180, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" },
+    );
+  }
+}
+
+/** Pointer-driven reorder so it works on mouse and touch even with menu mousedown handling. */
+function beginTemplateDrag(event, entry, row) {
+  if (event.button !== 0 || event.target.closest(".template-compare")) return;
+  const menu = $("#template-menu");
+  const state = {
+    entry,
+    row,
+    menu,
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    startTop: 0,
+    offsetY: 0,
+    placeholder: null,
+    dragging: false,
+    targetId: null,
+    after: false,
+  };
+  templateDrag = state;
+  const move = (moveEvent) => {
+    if (moveEvent.pointerId !== state.pointerId) return;
+    if (!state.dragging) {
+      if (Math.hypot(moveEvent.clientX - state.startX, moveEvent.clientY - state.startY) < 4) return;
+      const rect = row.getBoundingClientRect();
+      state.dragging = true;
+      state.startTop = rect.top;
+      state.offsetY = state.startY - rect.top;
+      const placeholder = document.createElement("div");
+      placeholder.className = "template-placeholder";
+      placeholder.style.height = `${rect.height}px`;
+      row.before(placeholder);
+      state.placeholder = placeholder;
+      row.classList.add("dragging");
+      row.style.left = `${rect.left}px`;
+      row.style.top = `${rect.top}px`;
+      row.style.width = `${rect.width}px`;
+      menu.classList.add("reordering");
+      window.getSelection()?.removeAllRanges();
+    }
+    moveEvent.preventDefault();
+    const menuRect = menu.getBoundingClientRect();
+    const cardHeight = state.placeholder.offsetHeight;
+    const top = Math.min(
+      Math.max(state.startTop + (moveEvent.clientY - state.startY), menuRect.top),
+      menuRect.bottom - cardHeight,
+    );
+    row.style.top = `${top}px`;
+    const cardMiddle = top + state.offsetY + state.placeholder.offsetHeight / 2;
+    const others = [...menu.querySelectorAll(".template-option")].filter((other) => other !== row);
+    let insertBefore = null;
+    for (const other of others) {
+      const rect = other.getBoundingClientRect();
+      if (cardMiddle < rect.top + rect.height / 2) {
+        insertBefore = other;
+        break;
+      }
+    }
+    const placeholder = state.placeholder;
+    const lastOther = others[others.length - 1];
+    const alreadyBefore = insertBefore
+      ? placeholder.nextElementSibling === insertBefore
+      : lastOther
+        ? lastOther.nextElementSibling === placeholder
+        : menu.lastElementChild === placeholder;
+    if (alreadyBefore) return;
+    animateTemplateShift(others, () => {
+      if (insertBefore) menu.insertBefore(placeholder, insertBefore);
+      else if (others.length) others[others.length - 1].after(placeholder);
+      else menu.appendChild(placeholder);
+    });
+  };
+  const end = (endEvent) => {
+    if (endEvent.pointerId !== state.pointerId) return;
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", end);
+    templateDrag = null;
+    const { placeholder } = state;
+    if (state.dragging && placeholder) {
+      const children = [...menu.children];
+      const at = children.indexOf(placeholder);
+      const nextRow = children.slice(at + 1).find((el) => el.classList.contains("template-option") && el !== row);
+      const prevRow = children.slice(0, at).reverse().find((el) => el.classList.contains("template-option") && el !== row);
+      if (nextRow) {
+        state.targetId = nextRow.dataset.templateId;
+        state.after = false;
+      } else if (prevRow) {
+        state.targetId = prevRow.dataset.templateId;
+        state.after = true;
+      }
+      placeholder.remove();
+    }
+    row.classList.remove("dragging");
+    row.style.removeProperty("left");
+    row.style.removeProperty("top");
+    row.style.removeProperty("width");
+    menu.classList.remove("reordering");
+    if (!state.dragging) return;
+    suppressTemplateClick = true;
+    setTimeout(() => { suppressTemplateClick = false; }, 0);
+    if (state.targetId) reorderTemplates(entry.id, state.targetId, state.after);
+  };
+  window.addEventListener("pointermove", move, { passive: false });
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+}
+
+function templateRow(entry, active) {
+  const pinned = active?.id === entry.id;
+  const row = document.createElement("div");
+  row.className = "template-option";
+  if (pinned) row.classList.add("pinned");
+  row.setAttribute("role", "none");
+  row.dataset.templateId = entry.id;
+  if (!pinned) row.title = "Drag to reorder";
+
+  const handle = document.createElement("span");
+  handle.className = "template-drag";
+  handle.setAttribute("aria-hidden", "true");
+  handle.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><circle cx="5" cy="4" r="1.1"/><circle cx="11" cy="4" r="1.1"/><circle cx="5" cy="8" r="1.1"/><circle cx="11" cy="8" r="1.1"/><circle cx="5" cy="12" r="1.1"/><circle cx="11" cy="12" r="1.1"/></svg>';
+  row.appendChild(handle);
+
+  const item = document.createElement("button");
+  item.type = "button";
+  item.className = "template-choose";
+  item.setAttribute("role", "menuitemradio");
+  item.setAttribute("aria-checked", String(active?.id === entry.id));
+  item.innerHTML = `<span>${escapeHtml(entry.label)}</span>${entry.saved ? "<small>saved</small>" : ""}`;
+  item.addEventListener("click", () => {
+    applyTemplateChoice(entry);
+    const menu = $("#template-menu");
+    if (!menu.hidden) menu.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+  });
+  row.appendChild(item);
+
+  const edit = document.createElement("button");
+  edit.type = "button";
+  edit.className = "template-compare";
+  edit.setAttribute("role", "menuitem");
+  edit.title = `Edit ${entry.label}`;
+  edit.setAttribute("aria-label", edit.title);
+  edit.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6 4 4M5 15 16 4a2.8 2.8 0 0 1 4 4L9 19l-5 1z"/></svg>';
+  edit.addEventListener("click", () => toggleRules(true, { libraryEntry: entry }));
+  row.appendChild(edit);
+  if (entry.modified) {
+    const compare = document.createElement("button");
+    compare.type = "button";
+    compare.className = "template-compare";
+    compare.setAttribute("role", "menuitem");
+    compare.setAttribute("aria-label", `Compare ${entry.label} with original`);
+    compare.title = `Compare ${entry.label} with original`;
+    compare.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6M4 5v6h6"/></svg>';
+    compare.addEventListener("click", () => compareTemplateOriginal(entry));
+    row.appendChild(compare);
+  }
+
+  if (!pinned) row.addEventListener("pointerdown", (event) => beginTemplateDrag(event, entry, row));
+  return row;
+}
+
 function renderTemplateMenu() {
   const menu = $("#template-menu");
   const active = activeTemplateEntry();
   menu.replaceChildren();
-  for (const entry of templateEntries()) {
-    const item = document.createElement("button");
-    item.type = "button";
-    item.setAttribute("role", "menuitemradio");
-    item.setAttribute("aria-checked", String(active?.id === entry.id));
-    item.innerHTML = `<span>${escapeHtml(entry.label)}</span>${entry.saved ? "<small>saved</small>" : ""}`;
-    const row = document.createElement("div");
-    row.className = "template-option";
-    row.setAttribute("role", "none");
-    item.addEventListener("click", () => {
-      applyTemplateChoice(entry);
-      if (!menu.hidden) menu.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+  const entries = orderedTemplateEntries();
+  // The active template is always visible at the top, even when it sits
+  // further down the saved order or is hidden behind the chevron.
+  const top = [];
+  const activeEntry = active && entries.find((entry) => entry.id === active.id);
+  if (activeEntry) top.push(activeEntry);
+  for (const entry of entries) {
+    if (top.length >= TOP_TEMPLATE_COUNT) break;
+    if (entry !== activeEntry) top.push(entry);
+  }
+  const rest = entries.filter((entry) => !top.includes(entry));
+  for (const entry of top) menu.appendChild(templateRow(entry, active));
+  if (rest.length) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "template-more";
+    more.setAttribute("role", "menuitem");
+    more.setAttribute("aria-expanded", String(templateMenuExpanded));
+    more.innerHTML = `<span>${templateMenuExpanded ? "Show fewer" : `Show ${rest.length} more`}</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>`;
+    more.addEventListener("click", () => {
+      templateMenuExpanded = !templateMenuExpanded;
+      renderTemplateMenu();
+      $("#template-menu .template-more")?.focus({ preventScroll: true });
     });
-    row.appendChild(item);
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.className = "template-compare";
-    edit.setAttribute("role", "menuitem");
-    edit.title = `Edit ${entry.label}`;
-    edit.setAttribute("aria-label", edit.title);
-    edit.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6 4 4M5 15 16 4a2.8 2.8 0 0 1 4 4L9 19l-5 1z"/></svg>';
-    edit.addEventListener("click", () => toggleRules(true, { libraryEntry: entry }));
-    row.appendChild(edit);
-    if (entry.modified) {
-      const compare = document.createElement("button");
-      compare.type = "button";
-      compare.className = "template-compare";
-      compare.setAttribute("role", "menuitem");
-      compare.setAttribute("aria-label", `Compare ${entry.label} with original`);
-      compare.title = `Compare ${entry.label} with original`;
-      compare.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6M4 5v6h6"/></svg>';
-      compare.addEventListener("click", () => compareTemplateOriginal(entry));
-      row.appendChild(compare);
+    menu.appendChild(more);
+    if (templateMenuExpanded) {
+      for (const entry of rest) menu.appendChild(templateRow(entry, active));
     }
-    menu.appendChild(row);
   }
 }
 
@@ -3819,6 +4037,12 @@ function bindTemplatePanel() {
     requestTemplatePlacement();
   });
   $("#template-menu").addEventListener("mousedown", (event) => event.preventDefault());
+  $("#template-menu").addEventListener("click", (event) => {
+    if (!suppressTemplateClick) return;
+    suppressTemplateClick = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
   $("#template-menu").addEventListener("keydown", (event) => {
     const items = [...$("#template-menu").querySelectorAll("button")];
     const index = items.indexOf(document.activeElement);
