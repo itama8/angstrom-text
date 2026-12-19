@@ -167,6 +167,22 @@ Known approximations are documented in the templates wiki: fixed 24 mm margins,
 no two-column IEEE layout, no true footnotes, no running header beyond the
 folio, and system monospace for `Code`/`Endpoint` (not embedded in DOCX).
 
+### 3.4 Tier 2 document templates
+
+Nine further templates cover the rest of the buildable shortlist.
+
+| Template file | Format | Body & page | Numbering & extras |
+| --- | --- | --- | --- |
+| [`templates/press-release.template`](../templates/press-release.template) | Press release | A4, Source Serif 4 `11 pt / 1.45`, folio `"1"` bottom-right | `###` end mark; extras: `Dateline`, `EndMark`, `Boilerplate`, `Contact` |
+| [`templates/sop.template`](../templates/sop.template) | SOP / work instruction | A4, Source Sans 3 `10.5 pt / 1.45`, `Page 1 of 1` bottom-centre | `1.`, `1.1.`, `1.` steps; extras: `Step`, `Warning`, `Signature` |
+| [`templates/lab-report.template`](../templates/lab-report.template) | Lab report (IMRaD) | A4, Source Serif 4 `11.5 pt / 1.5`, `Page 1 of 1` bottom-centre | `Table 1:`, `Figure 1:`, `[1]`; extra: `Abstract` |
+| [`templates/thesis-chapter.template`](../templates/thesis-chapter.template) | Thesis / dissertation chapter | A4, Source Serif 4 `12 pt / 2.0`, `36 pt` indent, folio `"1"` bottom-centre | `Chapter 1`, `1.1.`, `1.1.1.`, `Table 1:`, `Figure 1:`; extra: `Chapter` |
+| [`templates/policy-brief.template`](../templates/policy-brief.template) | Policy brief / white paper | A4, Source Serif 4 `11 pt / 1.45`, folio `"1"` bottom-right | `1.`, `1.1.`, `Key message 1:`, `Table 1:`, `[1]` |
+| [`templates/grant-application.template`](../templates/grant-application.template) | Grant application (NIH/NSF-style) | US Letter, Source Sans 3 `11 pt / 1.35`, no folio | unnumbered headings, `Table 1:`, `Figure 1:`, `[1]` |
+| [`templates/recipe.template`](../templates/recipe.template) | Recipe card | A5, Source Serif 4 `10.5 pt / 1.4`, no folio | `1.` steps; extra: `Step` |
+| [`templates/planner.template`](../templates/planner.template) | Personal planner | A5, Source Sans 3 `10 pt / 1.4`, folio `"1"` bottom-right | `☐`, `→`, `–`; extras: `Action`, `Decision`, `Detail` |
+| [`templates/newsletter.template`](../templates/newsletter.template) | Newsletter | A4, Source Serif 4 `11 pt / 1.45`, folio `"1"` bottom-centre | unnumbered headings, `Table 1:`; extras: `Lead`, `Contact` |
+
 
 ---
 

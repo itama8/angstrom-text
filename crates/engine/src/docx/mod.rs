@@ -308,6 +308,7 @@ fn plan_sections(
         let page = match block {
             Block::Paragraph(paragraph) => paragraph.page.clone(),
             Block::Table(table) => table.page.clone(),
+            Block::Generated(generated) => generated.page.clone(),
         };
         match runs.last_mut() {
             Some((current, _, end)) if *current == page => *end = index + 1,

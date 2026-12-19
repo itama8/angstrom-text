@@ -1,0 +1,63 @@
+Page {
+  size: A4;
+  orientation: portrait;
+  folio: "Page 1 of 1";
+  folio-position: bottom-center;
+}
+Title {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 22pt;
+  font-weight: 600;
+  color: #132a3e;
+  padding-bottom: 10pt;
+  next: Heading;
+  keep: next together;
+}
+Heading {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 14pt;
+  font-weight: 600;
+  color: #132a3e;
+  padding-top: 16pt;
+  padding-bottom: 4pt;
+  marker: "1.";
+  next: Body;
+  keep: next together;
+}
+Heading2 {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 11pt;
+  font-weight: 600;
+  color: #8c3b14;
+  padding-top: 10pt;
+  padding-bottom: 3pt;
+  marker: "1.1.";
+  next: Body;
+  keep: next together;
+}
+Body {
+  font-family: "Source Serif 4", serif;
+  font-size: 11pt;
+  line-height: 1.48;
+  color: #1e1b18;
+  padding-bottom: 6pt;
+}
+Stage {
+  font-weight: 600;
+  color: #132a3e;
+  padding-left: 16pt;
+  padding-bottom: 4pt;
+  marker: "Phase 1:";
+  next: Body;
+  keep: together;
+}
+Prompt {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9.5pt;
+  color: #4a525a;
+  padding-left: 16pt;
+  text-indent: -10pt;
+  padding-bottom: 4pt;
+  marker: "→";
+  next: Prompt;
+}

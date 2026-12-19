@@ -1,0 +1,98 @@
+[
+  {
+    "kind": "bold",
+    "substring": "words stay strictly separate from layout",
+    "text_contains": "Every durable typesetting system solves the same problem as an arid plan"
+  },
+  {
+    "kind": "bold",
+    "substring": "version",
+    "text_contains": "Look at what is absent from those three paragraphs inside this file: the"
+  },
+  {
+    "kind": "bold",
+    "substring": "template",
+    "text_contains": "Look at what is absent from those three paragraphs inside this file: the"
+  },
+  {
+    "kind": "bold",
+    "substring": "blocks",
+    "text_contains": "Look at what is absent from those three paragraphs inside this file: the"
+  },
+  {
+    "kind": "bold",
+    "substring": "marks",
+    "text_contains": "Look at what is absent from those three paragraphs inside this file: the"
+  },
+  {
+    "kind": "bold",
+    "substring": "exactly one level",
+    "text_contains": "CSS cascades across arbitrarily deep selector trees, making every late o"
+  },
+  {
+    "kind": "bold",
+    "substring": "Body",
+    "text_contains": "CSS cascades across arbitrarily deep selector trees, making every late o"
+  },
+  {
+    "kind": "italic",
+    "substring": "Using the Voice on me,",
+    "text_contains": "The command whipped out at him. Paul found himself obeying before he cou"
+  },
+  {
+    "kind": "bold",
+    "substring": "Keep your hand in the box and live. Withdraw it and die.",
+    "text_contains": "“Good,” she said. “You pass the first test. Now, here’s the way of the r"
+  },
+  {
+    "kind": "bold",
+    "substring": "bold",
+    "text_contains": "Herbert switches registers inside a single sentence: spoken command, phy"
+  },
+  {
+    "kind": "bold",
+    "substring": "italic",
+    "text_contains": "Herbert switches registers inside a single sentence: spoken command, phy",
+    "occurrence": 2
+  },
+  {
+    "kind": "bold",
+    "substring": "underline",
+    "text_contains": "Herbert switches registers inside a single sentence: spoken command, phy"
+  },
+  {
+    "kind": "bold",
+    "substring": "either vertical space or a first-line indent—never both",
+    "text_contains": "Observe the three paragraphs above: the opening paragraph sits flush lef"
+  },
+  {
+    "kind": "bold",
+    "substring": "writes the literal first value in quotes",
+    "text_contains": "Like a Fremen stillsuit that reclaims moisture automatically without con"
+  },
+  {
+    "kind": "bold",
+    "substring": "angstrom numbers dune-manual.angst",
+    "text_contains": "Inspect the markers already live across this document: Heading (4.), Hea"
+  },
+  {
+    "kind": "bold",
+    "substring": "oldstyle-nums proportional-nums",
+    "text_contains": "Look closely at the numerals 344°, 350°, 55°, 25°, and 18° in the passag"
+  },
+  {
+    "kind": "bold",
+    "substring": "lining-nums tabular-nums",
+    "text_contains": "Look closely at the numerals 344°, 350°, 55°, 25°, and 18° in the passag"
+  },
+  {
+    "kind": "bold",
+    "substring": "64ths of a pixel",
+    "text_contains": "In traditional web editors, screen preview and PDF print drift apart bec"
+  },
+  {
+    "kind": "bold",
+    "substring": "15-role core contract",
+    "text_contains": "All four starter templates shipped with Angstrom Text—Proposal, Engineer"
+  }
+]

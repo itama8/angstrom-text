@@ -73,6 +73,37 @@ impl Document {
 pub enum Block {
     Paragraph(Paragraph),
     Table(Table),
+    Generated(Generated),
+}
+
+/// The kinds of live generated block: table of contents, list of tables,
+/// list of figures. Entries are derived from the document's headings and
+/// captions at read time, never stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GeneratedKind {
+    Toc,
+    Lot,
+    Lof,
+}
+
+/// A generated contents/list block.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Generated {
+    pub id: String,
+    pub kind: GeneratedKind,
+    /// Optional title override, e.g. "Contents".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Inclusive heading-level range for a TOC, e.g. `[1, 3]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub levels: Option<Vec<usize>>,
+    /// Caption label prefix for LOT/LOF, e.g. "Table" or "Figure".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Optional named page for this block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
 }
 
 /// A prose paragraph. `text` never contains line breaks.
@@ -257,6 +288,9 @@ impl<'a> Validator<'a> {
                 Block::Table(table) => {
                     self.validate_table(table, index)?;
                 }
+                Block::Generated(generated) => {
+                    self.validate_generated(generated, index)?;
+                }
             }
         }
 
@@ -315,6 +349,26 @@ impl<'a> Validator<'a> {
                 utf16_len,
             },
         );
+        Ok(())
+    }
+
+    fn validate_generated(
+        &mut self,
+        generated: &'a Generated,
+        block_index: usize,
+    ) -> Result<(), EngineError> {
+        self.register_id(&generated.id, Location::Block(block_index))?;
+        if let Some(levels) = &generated.levels {
+            let valid =
+                levels.len() == 2 && levels[0] >= 1 && levels[0] <= levels[1] && levels[1] <= 6;
+            if !valid {
+                return Err(EngineError::validation(
+                    ValidationCode::InvalidGenerated,
+                    "generated levels must be [from, to] with 1 <= from <= to <= 6",
+                    format!("blocks[{block_index}].levels"),
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -526,6 +580,7 @@ fn block_id(block: &Block) -> &str {
     match block {
         Block::Paragraph(paragraph) => &paragraph.id,
         Block::Table(table) => &table.id,
+        Block::Generated(generated) => &generated.id,
     }
 }
 
@@ -548,6 +603,7 @@ fn find_paragraph_mut<'a>(doc: &'a mut Document, id: &str) -> Option<&'a mut Par
                     }
                 }
             }
+            Block::Generated(_) => {}
         }
     }
     None
@@ -592,6 +648,7 @@ pub fn set_page(
         let in_use = doc.blocks.iter().any(|block| match block {
             Block::Paragraph(paragraph) => paragraph.page.as_deref() == Some(name),
             Block::Table(table) => table.page.as_deref() == Some(name),
+            Block::Generated(generated) => generated.page.as_deref() == Some(name),
         });
         if !template.has_named_page(name) && !in_use {
             return Err(EngineError::NotFound {
@@ -623,6 +680,7 @@ pub fn set_page(
         match block {
             Block::Paragraph(paragraph) => paragraph.page = page.map(str::to_string),
             Block::Table(table) => table.page = page.map(str::to_string),
+            Block::Generated(generated) => generated.page = page.map(str::to_string),
         }
     }
     next.validate(template)?;
@@ -776,6 +834,11 @@ pub fn apply_template_with_report(
                     }
                 }
             }
+            Block::Generated(generated) => {
+                if let Some(page) = &generated.page {
+                    record_unstyled_page(&mut report, &new_template, page, &generated.id);
+                }
+            }
         }
     }
     // Keep the report in template order regardless of document order.
@@ -838,7 +901,11 @@ fn record_unstyled_page(
     if new_template.has_named_page(page) {
         return;
     }
-    if let Some(entry) = report.reset_pages.iter_mut().find(|entry| entry.from == page) {
+    if let Some(entry) = report
+        .reset_pages
+        .iter_mut()
+        .find(|entry| entry.from == page)
+    {
         entry.blocks += 1;
         push_sample(&mut entry.sample_ids, id);
     } else {
@@ -899,6 +966,7 @@ fn paragraph_locations(doc: &Document) -> HashMap<&str, ParagraphLocation> {
                     }
                 }
             }
+            Block::Generated(_) => {}
         }
     }
     locations
@@ -1182,6 +1250,7 @@ pub fn insert_paragraph(
     let page = match &doc.blocks[index] {
         Block::Paragraph(paragraph) => paragraph.page.clone(),
         Block::Table(table) => table.page.clone(),
+        Block::Generated(generated) => generated.page.clone(),
     };
     let id = crate::tables::IdAllocator::for_document(doc).next("p");
     let mut next = doc.clone();
@@ -1196,6 +1265,73 @@ pub fn insert_paragraph(
     );
     next.validate(template)?;
     Ok((next, id))
+}
+
+/// Insert a live generated TOC / LOT / LOF block after `after_id` (or at the
+/// start when `after_id` is `None`). The generated block stores only its kind
+/// and options; entries are derived at read time.
+pub fn insert_generated(
+    doc: &Document,
+    template: &Template,
+    after_id: Option<&str>,
+    kind: GeneratedKind,
+    title: Option<String>,
+    levels: Option<Vec<usize>>,
+    label: Option<String>,
+) -> Result<Document, EngineError> {
+    doc.validate(template)?;
+    let mut next = doc.clone();
+    let mut used: HashSet<String> = HashSet::new();
+    for block in &next.blocks {
+        match block {
+            Block::Paragraph(paragraph) => {
+                used.insert(paragraph.id.clone());
+            }
+            Block::Table(table) => {
+                used.insert(table.id.clone());
+                for row in &table.rows {
+                    for cell in row.iter().flatten() {
+                        for paragraph in &cell.paragraphs {
+                            used.insert(paragraph.id.clone());
+                        }
+                    }
+                }
+            }
+            Block::Generated(generated) => {
+                used.insert(generated.id.clone());
+            }
+        }
+    }
+    let mut sequence = 1usize;
+    let id = loop {
+        let candidate = format!("gen{sequence}");
+        if used.insert(candidate.clone()) {
+            break candidate;
+        }
+        sequence += 1;
+    };
+    let block = Block::Generated(Generated {
+        id,
+        kind,
+        title,
+        levels,
+        label,
+        page: None,
+    });
+    let index = match after_id {
+        Some(after) => next
+            .blocks
+            .iter()
+            .position(|existing| block_id(existing) == after)
+            .map(|position| position + 1)
+            .ok_or_else(|| EngineError::NotFound {
+                message: format!("unknown block id '{after}'"),
+            })?,
+        None => 0,
+    };
+    next.blocks.insert(index, block);
+    next.validate(template)?;
+    Ok(next)
 }
 
 #[cfg(test)]
@@ -2127,6 +2263,7 @@ mod tests {
             let page = match block {
                 Block::Paragraph(p) => p.page.as_deref(),
                 Block::Table(t) => t.page.as_deref(),
+                Block::Generated(g) => g.page.as_deref(),
             };
             assert_eq!(page, Some("Landscape"));
         }

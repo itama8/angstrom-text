@@ -3,7 +3,7 @@
 
 use angstrom_engine::{number_blocks, Keep, Template};
 
-const TEMPLATES: [(&str, &str); 16] = [
+const TEMPLATES: [(&str, &str); 25] = [
     (
         "proposal",
         include_str!("../../../templates/proposal.template"),
@@ -56,6 +56,36 @@ const TEMPLATES: [(&str, &str); 16] = [
         "invoice",
         include_str!("../../../templates/invoice.template"),
     ),
+    (
+        "press-release",
+        include_str!("../../../templates/press-release.template"),
+    ),
+    ("sop", include_str!("../../../templates/sop.template")),
+    (
+        "lab-report",
+        include_str!("../../../templates/lab-report.template"),
+    ),
+    (
+        "thesis-chapter",
+        include_str!("../../../templates/thesis-chapter.template"),
+    ),
+    (
+        "policy-brief",
+        include_str!("../../../templates/policy-brief.template"),
+    ),
+    (
+        "grant-application",
+        include_str!("../../../templates/grant-application.template"),
+    ),
+    ("recipe", include_str!("../../../templates/recipe.template")),
+    (
+        "planner",
+        include_str!("../../../templates/planner.template"),
+    ),
+    (
+        "newsletter",
+        include_str!("../../../templates/newsletter.template"),
+    ),
 ];
 
 const CORE_ROLES: [&str; 15] = [
@@ -96,7 +126,8 @@ fn starter_templates_parse_and_share_core_roles() {
         }
         assert!(template.has_named_page("Landscape"), "{name}");
         let expected = match name {
-            "apa-paper" | "mla-paper" | "ieee-paper" => "Letterportrait",
+            "apa-paper" | "mla-paper" | "ieee-paper" | "grant-application" => "Letterportrait",
+            "recipe" | "planner" => "A5portrait",
             _ => "A4portrait",
         };
         assert_eq!(template.page.sheet(0, None).name, expected, "{name}");
@@ -110,7 +141,7 @@ fn starter_templates_number_their_hierarchies() {
         let markers = number_blocks(&["Heading", "Heading2", "Heading", "Heading2"], &template);
         match name {
             "proposal" | "engineering-report" | "notes" | "memo" | "meeting-minutes"
-            | "ieee-paper" => {
+            | "ieee-paper" | "sop" | "policy-brief" => {
                 assert_eq!(markers[0].as_deref(), Some("1."), "{name}");
                 assert_eq!(markers[1].as_deref(), Some("1.1."), "{name}");
                 assert_eq!(markers[2].as_deref(), Some("2."), "{name}");
@@ -121,6 +152,25 @@ fn starter_templates_number_their_hierarchies() {
                 assert_eq!(markers[1], None, "{name}");
                 assert_eq!(markers[2].as_deref(), Some("Section 2"), "{name}");
                 assert_eq!(markers[3], None, "{name}");
+            }
+            "thesis-chapter" => {
+                // Chapters are numbered separately; sections nest inside them.
+                let markers = number_blocks(
+                    &["Chapter", "Heading", "Heading2", "Chapter", "Heading"],
+                    &template,
+                );
+                assert_eq!(
+                    markers,
+                    vec![
+                        Some("Chapter 1".to_string()),
+                        Some("1.1.".to_string()),
+                        Some("1.1.1.".to_string()),
+                        Some("Chapter 2".to_string()),
+                        Some("2.1.".to_string()),
+                    ],
+                    "{name}"
+                );
+                assert!(markers[0].is_some());
             }
             _ => {
                 // Essay, APA, MLA, letters, software docs, resume and invoice
@@ -189,6 +239,31 @@ fn new_templates_number_their_domain_roles() {
             Some("[1]".to_string()),
         ]
     );
+
+    let brief = template("policy-brief");
+    let markers = number_blocks(&["Finding", "Finding"], &brief);
+    assert_eq!(
+        markers,
+        vec![
+            Some("Key message 1:".to_string()),
+            Some("Key message 2:".to_string()),
+        ]
+    );
+
+    let release = template("press-release");
+    let markers = number_blocks(&["EndMark"], &release);
+    assert_eq!(markers, vec![Some("###".to_string())]);
+
+    let sop = template("sop");
+    let markers = number_blocks(&["Step", "Step"], &sop);
+    assert_eq!(
+        markers,
+        vec![Some("1.".to_string()), Some("2.".to_string())]
+    );
+
+    let planner = template("planner");
+    let markers = number_blocks(&["Action", "Decision"], &planner);
+    assert_eq!(markers, vec![Some("☐".to_string()), Some("→".to_string())]);
 }
 
 #[test]
@@ -301,6 +376,8 @@ fn starter_templates_print_a_folio_and_can_suppress_a_cover() {
         "din-5008-letter",
         "resume",
         "invoice",
+        "grant-application",
+        "recipe",
     ];
     for (name, source) in TEMPLATES {
         let template = Template::parse(source).unwrap();

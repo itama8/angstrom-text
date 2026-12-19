@@ -50,17 +50,12 @@
   --gutter: clamp(20px, 3vw, 46px);
   --paper-width: 794px;
   /* Screen reading size for sheets, independent of browser zoom and UI chrome.
-     Sheets are transform-scaled, so pagination and print are unchanged.
-     "comfort" (1.2×) is the default; "standard" is 1×. No UI control yet. */
-  --reading-scale: 1.2;
+     Sheets are transform-scaled, so pagination and print are unchanged. */
+  --reading-scale: 1.15;
   --page-column: calc(var(--paper-width) * var(--reading-scale));
   --measure: 612px;
   --margin: 91px;
   --gap: 26px;
-}
-
-:root[data-reading="standard"] {
-  --reading-scale: 1;
 }
 
 html,
@@ -1102,8 +1097,9 @@ aside.library[hidden] {
 }
 .library-save {
   display: flex;
+  align-items: stretch;
   gap: 4px;
-  margin: 10px 2px 0;
+  margin: 0 2px 8px;
 }
 .library-save input {
   flex: 1;
@@ -1117,9 +1113,15 @@ aside.library[hidden] {
   color: var(--ink);
 }
 .library-save button {
-  padding: 5px 9px;
-  font-size: 12.5px;
+  display: grid;
+  flex: none;
+  width: 32px;
+  padding: 0;
+  place-items: center;
   color: var(--muted);
+}
+.library-save button svg {
+  pointer-events: none;
 }
 
 /* Dragging a style to reorder the template. */
@@ -1281,6 +1283,10 @@ main.editing .template-panel {
   gap: 1px;
   margin-top: 6px;
   min-width: 190px;
+  max-height: min(60dvh, calc(100dvh - 80px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   padding: 5px;
   border-radius: 9px;
   background: var(--desk);
@@ -1654,6 +1660,8 @@ main.editing .template-panel {
     gap: 8px;
   }
   .template-menu {
+    max-height: none;
+    overflow: visible;
     padding: 2px;
     background: transparent;
     box-shadow: none;
@@ -1780,6 +1788,9 @@ main.editing .template-panel {
   .library-head button {
     min-width: 44px;
     font-size: 24px;
+  }
+  .library-save button {
+    width: 44px;
   }
   .library-item {
     font-size: 16px;
@@ -2135,4 +2146,87 @@ main.editing .document-tools { display: none; }
     content: "\00a0\00a0\2192\00a0\21b5";
     color: #b7bfba;
   }
+}
+
+/* Live generated lists: table of contents, tables, and figures. */
+.generated-block {
+  position: relative;
+  padding: 4pt 0 10pt;
+  font-family: "Source Serif 4", serif;
+  color: var(--ink);
+  cursor: default;
+}
+:where(.generated-block .generated-title) {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 13.5pt;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  padding-bottom: 6pt;
+  margin-bottom: 8pt;
+  border-bottom: 1px solid #d8ddd8;
+}
+.generated-block .generated-title.role-TocTitle {
+  border-bottom: none;
+  margin-bottom: 0;
+}
+.generated-remove {
+  position: absolute;
+  top: 2pt;
+  right: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--muted);
+  background: transparent;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.generated-block:hover .generated-remove,
+.generated-remove:focus-visible { opacity: 1; }
+.generated-remove:hover { background: var(--wash); color: var(--ink); }
+.toc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.toc-entry { margin: 0; padding: 0; }
+:where(.toc-entry[data-level="1"]) { margin-top: 4pt; font-size: 11pt; font-weight: 600; line-height: 1.45; }
+.toc-entry[data-level="1"]:first-child { margin-top: 0; }
+:where(.toc-entry[data-level="2"]) { padding-left: 16pt; font-size: 10.5pt; line-height: 1.45; color: #363d3a; }
+:where(.toc-entry[data-level="3"]) { padding-left: 32pt; font-size: 10pt; line-height: 1.4; color: var(--muted); }
+:where(.toc-entry[data-level="4"]) { padding-left: 48pt; font-size: 9.5pt; line-height: 1.4; color: var(--muted); }
+.toc-row {
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+  gap: 5pt;
+  padding: 1.5pt 4pt;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+}
+.toc-row:hover,
+.toc-row:focus-visible { background: var(--wash); box-shadow: none; }
+.toc-marker { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.toc-label { flex: 0 1 auto; min-width: 0; }
+.toc-leader {
+  flex: 1 1 auto;
+  min-width: 12pt;
+  border-bottom: 1px dotted #b6c0bb;
+  transform: translateY(-0.25em);
+}
+.toc-page { flex: none; font-variant-numeric: tabular-nums; color: var(--muted); }
+.toc-empty { font-size: 10pt; color: var(--muted); font-style: italic; }
+.toc-flash { animation: toc-flash 0.9s ease; }
+@keyframes toc-flash {
+  0%, 35% { background: var(--selection); }
+  100% { background: transparent; }
+}
+@media print {
+  .generated-remove { display: none !important; }
 }

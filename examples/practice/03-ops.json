@@ -1,0 +1,67 @@
+[
+  {
+    "op": "style",
+    "id": "p1",
+    "role": "Title"
+  },
+  {
+    "op": "edit",
+    "id": "p1",
+    "text": "Practice 03 · Booktabs Tables, Figures & Landscape Sheets"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "p1",
+    "role": "Body",
+    "text": "The Padishah Emperor, 81st of his line (House Corrino) to occupy the Golden Lion Throne, reigned from 10,156 (date his father, Elrood IX, succumbed to chaumurky) until replaced by the 10,196 Regency set up in the name of his eldest daughter, Irulan. His reign is noted chiefly for the Arrakis Revolt, blamed by many historians on Shaddam IV’s dalliance with Court functions and the pomp of office. The ranks of Bursegs were doubled in the first sixteen years of his reign. Appropriations for Sardaukar training went down steadily in the final thirty years before the Arrakis Revolt. He had five daughters (Irulan, Chalice, Wensicia, Josifa, and Rugi) and no legal sons. Four of the daughters accompanied him into retirement. His wife, Anirul, a Bene Gesserit of Hidden Rank, died in 10,176.",
+    "as": "l1"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$l1",
+    "role": "Prompt",
+    "text": "Notice how the dates 10,156, 10,196, and 10,176 in the prose above use oldstyle-nums, while the Landscape table on Page 2 uses lining-nums tabular-nums and numeric-align: right.",
+    "as": "l2"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$l2",
+    "role": "Prompt",
+    "text": "In Typesetting, try setting rule-rows: none; and header-fill: none; on Table for a classic Chicago essay look, or width: auto; to shrink-wrap columns.",
+    "as": "l3"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$l3",
+    "role": "TableCaption",
+    "text": "Almanak en-Ashraf — Imperial lifespans (Page Landscape)",
+    "as": "l4"
+  },
+  {
+    "op": "page",
+    "first": "$l4",
+    "last": "$l4",
+    "name": "Landscape"
+  },
+  {
+    "op": "insert-table",
+    "after": "$l4",
+    "content": "Figure\tHouse / Order\tBorn\tDied\tSpan (Yrs)\nDr. Wellington Yueh\tSuk Medical School\t10,082\t10,191\t109\nVladimir Harkonnen\tHouse Harkonnen\t10,110\t10,193\t83\nCount Glossu Rabban\tHouse Harkonnen\t10,132\t10,193\t61\nCount Hasimir Fenring\tHouse Corrino\t10,133\t10,225\t92\nShaddam IV\tHouse Corrino\t10,134\t10,202\t68\nDuke Leto Atreides\tHouse Atreides\t10,140\t10,191\t51\nLady Jessica\tBene Gesserit\t10,154\t10,256\t102",
+    "format": "tsv",
+    "as": "lt1"
+  },
+  {
+    "op": "grid",
+    "table": "$lt1",
+    "grid": {
+      "type": "freeze",
+      "rows": 1
+    }
+  },
+  {
+    "op": "page",
+    "first": "$lt1",
+    "last": "$lt1",
+    "name": "Landscape"
+  }
+]

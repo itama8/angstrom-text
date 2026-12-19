@@ -1,0 +1,68 @@
+[
+  {
+    "op": "style",
+    "id": "p1",
+    "role": "Title"
+  },
+  {
+    "op": "edit",
+    "id": "p1",
+    "text": "Practice 01 · Single-Level Inheritance & Voice"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "p1",
+    "role": "Context",
+    "text": "Book I, Ch. 1 — The Reverend Mother tests Paul with the box of pain and the gom jabbar.",
+    "as": "a1"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$a1",
+    "role": "Body",
+    "text": "The command whipped out at him. Paul found himself obeying before he could think about it. Using the Voice on me, he thought. He stopped at her gesture, standing beside her knees.",
+    "as": "a2"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$a2",
+    "role": "Body",
+    "text": "“Good,” she said. “You pass the first test. Now, here’s the way of the rest of it: If you withdraw your hand from the box you die. This is the only rule. Keep your hand in the box and live. Withdraw it and die.”",
+    "as": "a3"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$a3",
+    "role": "Litany",
+    "text": "“I must not fear. Fear is the mind-killer. Fear is the little-death that brings total obliteration. I will face my fear. I will permit it to pass over me and through me. And when it has gone past I will turn the inner eye to see its path. Where the fear has gone there will be nothing. Only I will remain.”",
+    "as": "a4"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$a4",
+    "role": "Context",
+    "text": "Try these edits live in Typesetting",
+    "as": "a5"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$a5",
+    "role": "Prompt",
+    "text": "Change Body’s font-size from 11.5pt to 13pt: Body grows, while Litany stays pinned at 13pt because it overrides font-size explicitly.",
+    "as": "a6"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$a6",
+    "role": "Prompt",
+    "text": "Change Body’s font-family to \"Source Sans 3\", sans-serif: Litany inherits the sans family because it did not set font-family—notice why templates set font-family on italic serif roles.",
+    "as": "a7"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$a7",
+    "role": "Prompt",
+    "text": "Delete color from Litany: it immediately inherits Body’s #1e1b18 ink in one flat hop.",
+    "as": "a8"
+  }
+]

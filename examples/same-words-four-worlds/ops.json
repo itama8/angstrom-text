@@ -1,0 +1,276 @@
+[
+  {
+    "op": "style",
+    "id": "p1",
+    "role": "Title"
+  },
+  {
+    "op": "edit",
+    "id": "p1",
+    "text": "Water & Sovereignty on Arrakis"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "p1",
+    "role": "Subtitle",
+    "text": "Same Words, Five Publications — A 15-Role Core Contract Specimen Drawn from Frank Herbert’s Dune",
+    "as": "s1"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s1",
+    "role": "Meta",
+    "text": "Strict lossless template swap across Proposal, Engineering Report, Essay, Notes, and A5 Imperial Chronicle",
+    "as": "s2"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s2",
+    "role": "Callout",
+    "text": "Arrakis teaches the attitude of the knife—chopping off what’s incomplete and saying: “Now, it’s complete because it’s ended here.”",
+    "as": "s3"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s3",
+    "role": "Note",
+    "text": "Citation: Book I, Ch. 20 epigraph — Irulan states Arrakis’s unforgiving law of completeness.",
+    "as": "s4"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s4",
+    "role": "Heading",
+    "text": "The Economy of Scarcity",
+    "as": "s5"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s5",
+    "role": "Heading2",
+    "text": "Twenty Date Palms Behind a Shield",
+    "as": "s6"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s6",
+    "role": "Note",
+    "text": "Citation: Book I, Ch. 8 — Dr. Yueh watches passing townsfolk stare through the house shield at Arrakeen’s date palms.",
+    "as": "s7"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s7",
+    "role": "Body",
+    "text": "Jessica crossed to his side, looked to the left toward the front of the house where Yueh’s attention was focused. A line of twenty palm trees grew there, the ground beneath them swept clean, barren. A screen fence separated them from the road upon which robed people were passing. Jessica detected a faint shimmering in the air between her and the people—a house shield—and went on to study the passing throng, wondering why Yueh found them so absorbing.",
+    "as": "s8"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s8",
+    "role": "Body",
+    "text": "The pattern emerged and she put a hand to her cheek. The way the passing people looked at the palm trees! She saw envy, some hate…even a sense of hope. Each person raked those trees with a fixity of expression.",
+    "as": "s9"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s9",
+    "role": "Quote",
+    "text": "“Those are date palms,” he said. “One date palm requires forty liters of water a day. A man requires but eight liters. A palm, then, equals five men. There are twenty palms out there—one hundred men.”",
+    "as": "s10"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s10",
+    "role": "Finding",
+    "text": "Every Arrakeen date palm consumes 40 liters of water daily—the equivalent of five human rations—turning twenty decorative trees into a visible ledger of one hundred lives.",
+    "as": "s11"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s11",
+    "role": "Heading2",
+    "text": "The Stillsuit Architecture",
+    "as": "s12"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s12",
+    "role": "Note",
+    "text": "Citation: Book I, Ch. 15 — Planetologist Liet-Kynes inspects Duke Leto’s stillsuit before flying out over the spice fields.",
+    "as": "s13"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s13",
+    "role": "Body",
+    "text": "“Certainly,” Kynes said. He felt up under the robe for the shoulder seals, speaking as he examined the suit. “It’s basically a micro-sandwich—a high-efficiency filter and heat-exchange system.” He adjusted the shoulder seals. “The skin-contact layer’s porous. Perspiration passes through it, having cooled the body…near-normal evaporation process. The next two layers…” Kynes tightened the chest fit. “…include heat-exchange filaments and salt precipitators. Salt’s reclaimed.”",
+    "as": "s14"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s14",
+    "role": "Body",
+    "text": "Kynes knelt, examined the leg seals. “Urine and feces are processed in the thigh pads,” he said, and stood up, felt the neck fitting, lifted a sectioned flap there. “In the open desert, you wear this filter across your face, this tube in the nostrils with these plugs to insure a tight fit. Breathe in through the mouth filter, out through the nose tube. With a Fremen suit in good working order, you won’t lose more than a thimbleful of moisture a day—even if you’re caught in the Great Erg.”",
+    "as": "s15"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s15",
+    "role": "Point",
+    "text": "Porous skin-contact layer permits near-normal evaporative cooling before reclaiming perspiration.",
+    "as": "s16"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s16",
+    "role": "Point",
+    "text": "Heat-exchange filaments and salt precipitators recover both moisture and electrolytes.",
+    "as": "s17"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s17",
+    "role": "Point",
+    "text": "Face filter and nose tube bound total desert moisture loss to a thimbleful per day.",
+    "as": "s18"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s18",
+    "role": "Heading",
+    "text": "Systemic Transformation of a Planet",
+    "as": "s19"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s19",
+    "role": "Heading2",
+    "text": "The Three-Percent Threshold",
+    "as": "s20"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s20",
+    "role": "Note",
+    "text": "Citation: Book II, Ch. 30 — Dying in the open desert, Liet-Kynes recalls Pardot Kynes’s vision of terraforming Arrakis.",
+    "as": "s21"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s21",
+    "role": "Quote",
+    "text": "“We must do a thing on Arrakis never before attempted for an entire planet,” his father said. “We must use man as a constructive ecological force—inserting adapted terraform life: a plant here, an animal there, a man in that place—to transform the water cycle, to build a new kind of landscape.”",
+    "as": "s22"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s22",
+    "role": "Body",
+    "text": "“Our timetable will achieve the stature of a natural phenomenon,” his father said. “A planet’s life is a vast, tightly interwoven fabric. Vegetation and animal changes will be determined at first by the raw physical forces we manipulate. As they establish themselves, though, our changes will become controlling influences in their own right—and we will have to deal with them, too. Keep in mind, though, that we need control only three per cent of the energy surface—only three per cent—to tip the entire structure over into our self-sustaining system.”",
+    "as": "s23"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s23",
+    "role": "Heading3",
+    "text": "Why Ecology Demands Systemic Thinking",
+    "as": "s24"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s24",
+    "role": "Note",
+    "text": "Citation: Appendix I (The Ecology of Dune) — Kynes warns why a single unexamined misstep collapses an ordered system.",
+    "as": "s25"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s25",
+    "role": "Body",
+    "text": "“The thing the ecologically illiterate don’t realize about an ecosystem,” Kynes said, “is that it’s a system. A system! A system maintains a certain fluid stability that can be destroyed by a misstep in just one niche. A system has order, a flowing from point to point. If something dams that flow, order collapses. The untrained might miss that collapse until it was too late. That’s why the highest function of ecology is the understanding of consequences.”",
+    "as": "s26"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s26",
+    "role": "Finding",
+    "text": "Just as Arrakis tips into a self-sustaining water cycle by governing three percent of its energy surface, an Angstrom document transforms across five publication genres by swapping one template file.",
+    "as": "s27"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s27",
+    "role": "Heading",
+    "text": "Pattern, Fixity & Sovereignty",
+    "as": "s28"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s28",
+    "role": "Note",
+    "text": "Citation: Book III, Ch. 40 & Ch. 48 — Muad’Dib’s meditation on pattern and fixity, followed by his claim of control in the Arrakeen Residency.",
+    "as": "s29"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s29",
+    "role": "Quote",
+    "text": "There is in all things a pattern that is part of our universe. It has symmetry, elegance, and grace—those qualities you find always in that which the true artist captures. You can find it in the turning of the seasons, in the way sand trails along a ridge, in the branch clusters of the creosote bush or the pattern of its leaves. We try to copy these patterns in our lives and our society, seeking the rhythms, the dances, the forms that comfort. Yet, it is possible to see peril in the finding of ultimate perfection. It is clear that the ultimate pattern contains its own fixity. In such perfection, all things move toward death.",
+    "as": "s30"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s30",
+    "role": "Body",
+    "text": "“Do it!” Paul barked. “The power to destroy a thing is the absolute control over it. You’ve agreed I have that power. We are not here to discuss or to negotiate or to compromise. You will obey my orders or suffer the immediate consequences!”",
+    "as": "s31"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$s31",
+    "role": "TableCaption",
+    "text": "Canonical environmental and hydrological thresholds recorded across Dune (set on Page Landscape)",
+    "as": "s32"
+  },
+  {
+    "op": "page",
+    "first": "$s32",
+    "last": "$s32",
+    "name": "Landscape"
+  },
+  {
+    "op": "insert-table",
+    "after": "$s32",
+    "content": "Parameter\tCanonical Value\tUnit\tContext in Dune\tCitation\nSand surface peak heat (344–350°)\t350\t° K (abs.)\tAfternoon surface temperature across open erg\tAppendix I\nSubsurface cooling (1 ft depth)\t−55\t° K\tThermal drop one foot beneath desert sand\tAppendix I\nShade / foliage cooling\t−18\t° K\tAdditional drop beneath leaves or black shade\tAppendix I\nCoriolis storm peak wind\t700\tkm/h\tFlatland wind velocity across 6,000–7,000 km\tBook I, Ch. 4\nBarrier dune (sif) height\t1,500\tm\tPoverty-grass anchored dunes across westerlies\tAppendix I\nHarkonnen spice revenue\t10,000,000,000\tsolaris\tExtracted every 330 Standard days\tBook I, Ch. 12\nPlanetary control threshold\t3.0\tpercent\tEnergy surface required for self-sustaining ecology\tBook II, Ch. 30\nTransformation horizon\t350\tyears\tOpen-ended ecological timeline to green Arrakis\tAppendix I",
+    "format": "tsv",
+    "as": "t_env"
+  },
+  {
+    "op": "grid",
+    "table": "$t_env",
+    "grid": {
+      "type": "freeze",
+      "rows": 1
+    }
+  },
+  {
+    "op": "page",
+    "first": "$t_env",
+    "last": "$t_env",
+    "name": "Landscape"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$t_env",
+    "role": "Caption",
+    "text": "Because every block in this dossier uses only Angstrom’s 15 shared core roles plus Page Landscape, angstrom template --strict swaps all five templates with exit code 0 and zero fallbacks.",
+    "as": "s33"
+  },
+  {
+    "op": "page",
+    "first": "$s33",
+    "last": "$s33",
+    "name": "Landscape"
+  }
+]

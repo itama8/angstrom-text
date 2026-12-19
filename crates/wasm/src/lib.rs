@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use angstrom_engine::{
     apply_grid, apply_template as engine_apply_template, check_draft_all, check_rules,
     complete_rule, export_angst as engine_export_angst, format_folio,
+    generated_entries as engine_generated_entries, insert_generated as engine_insert_generated,
     insert_table as engine_insert_table, move_rule, next_rule_value, number_blocks,
     parse_grid_op_json, press_rule_key, read_angst as engine_read_angst, read_table_clipboard,
     reflow, replace_range as engine_replace_range, resume, rule_blocks,
@@ -16,8 +17,8 @@ use angstrom_engine::{
     set_paragraph_text as engine_set_paragraph_text, split_paragraph as engine_split_paragraph,
     style_block as engine_style_block, tidy_rules, toggle_mark as engine_toggle_mark,
     write_table_clipboard, Block, Document, EngineError, FlowSource, FlowState, Folio,
-    FolioPosition, Keep, MarkKind, MarkPoint, MeasuredBlock, PageRule, PageSetup, Template,
-    DEFAULT_TEMPLATE, DOCUMENT_VERSION,
+    FolioPosition, GeneratedKind, Keep, MarkKind, MarkPoint, MeasuredBlock, PageRule, PageSetup,
+    Template, DEFAULT_TEMPLATE, DOCUMENT_VERSION,
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -225,7 +226,7 @@ pub fn numbers(doc_json: &str) -> Result<String, JsValue> {
         .iter()
         .filter_map(|block| match block {
             Block::Paragraph(paragraph) => Some(paragraph.role.as_str()),
-            Block::Table(_) => None,
+            Block::Table(_) | Block::Generated(_) => None,
         })
         .collect();
     let markers = number_blocks(&roles, &template);
@@ -247,6 +248,54 @@ pub fn numbers(doc_json: &str) -> Result<String, JsValue> {
         }
     }
     Ok(Value::Array(entries).to_string())
+}
+
+/// Live entries for one generated TOC/LOT/LOF block, as JSON
+/// `[{ level, marker, text, targetId }]`.
+#[wasm_bindgen]
+pub fn generated_entries(doc_json: &str, block_id: &str) -> Result<String, JsValue> {
+    let (doc, template) = load(doc_json).map_err(to_js)?;
+    doc.validate(&template).map_err(to_js)?;
+    let entries = engine_generated_entries(&doc, &template, block_id)
+        .ok_or_else(|| js_error(format!("unknown generated block id '{block_id}'")))?;
+    serde_json::to_string(&entries).map_err(|err| js_error(err.to_string()))
+}
+
+/// Insert a live generated block (`toc`, `lot`, or `lof`) after `after_id`,
+/// or at the start when `after_id` is `None`.
+#[wasm_bindgen]
+pub fn insert_generated(
+    doc_json: &str,
+    after_id: Option<String>,
+    kind: &str,
+    title: Option<String>,
+    from_level: Option<u32>,
+    to_level: Option<u32>,
+    label: Option<String>,
+) -> Result<String, JsValue> {
+    let (doc, template) = load(doc_json).map_err(to_js)?;
+    let kind = match kind {
+        "toc" => GeneratedKind::Toc,
+        "lot" => GeneratedKind::Lot,
+        "lof" => GeneratedKind::Lof,
+        other => return Err(js_error(format!("unknown generated kind '{other}'"))),
+    };
+    let levels = match (kind, from_level, to_level) {
+        (GeneratedKind::Toc, Some(from), Some(to)) => Some(vec![from as usize, to as usize]),
+        (GeneratedKind::Toc, None, None) => Some(vec![1, 3]),
+        _ => None,
+    };
+    let next = engine_insert_generated(
+        &doc,
+        &template,
+        after_id.as_deref(),
+        kind,
+        title,
+        levels,
+        label,
+    )
+    .map_err(to_js)?;
+    next.to_json().map_err(to_js)
 }
 
 #[wasm_bindgen]

@@ -1,0 +1,1554 @@
+[
+  {
+    "op": "style",
+    "id": "p1",
+    "role": "Kicker"
+  },
+  {
+    "op": "edit",
+    "id": "p1",
+    "text": "Angstrom Text · Typesetting & Composability Manual"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "p1",
+    "role": "Title",
+    "text": "The Architecture of Sand & Rules",
+    "as": "b1"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b1",
+    "role": "Subtitle",
+    "text": "A Field Manual to Angstrom Typesetting, Data Structures, and Rule Composition — Told Through Frank Herbert’s Dune",
+    "as": "b2"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b2",
+    "role": "Meta",
+    "text": "Source corpus: Frank Herbert, Dune (1965), verbatim passages from Chapters 1–48, Appendix I, Appendix IV, and Cartographic Notes",
+    "as": "b3"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b3",
+    "role": "Meta",
+    "text": "Engine: Angstrom Text (.angst v2) · Bundled faces: Source Serif 4 & Source Sans 3 (SIL OFL 1.1) · Paper: A4 Portrait & Landscape",
+    "as": "b4"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b4",
+    "role": "Epigraph",
+    "text": "A beginning is the time for taking the most delicate care that the balances are correct. This every sister of the Bene Gesserit knows. To begin your study of the life of Muad’Dib, then, take care that you first place him in his time: born in the 57th year of the Padishah Emperor, Shaddam IV. And take the most special care that you locate Muad’Dib in his place: the planet Arrakis. Do not be deceived by the fact that he was born on Caladan and lived his first fifteen years there. Arrakis, the planet known as Dune, is forever his place.",
+    "as": "b5"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b5",
+    "role": "Attribution",
+    "text": "From “Manual of Muad’Dib” by the Princess Irulan · Book I, Ch. 1",
+    "as": "b6"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b6",
+    "role": "Body",
+    "text": "Every durable typesetting system solves the same problem as an arid planet: how to govern living content with minimal, unbreakable rules that never collapse under change. In Angstrom Text, words stay strictly separate from layout. A document stores only text, semantic roles, tables, inline marks, and a self-contained template. Page breaks, derived numbering, folios, and table geometry are computed deterministically from that template in under a millisecond.",
+    "as": "b7"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b7",
+    "role": "Body",
+    "text": "This manual walks chronologically through Dune—from the dark stone of Castle Caladan to the Imperial throne room of Arrakeen. Each verbatim passage is introduced by its citation and a single line of story context, rendered live in the Angstrom style rule it illustrates, and followed by the technical mechanics of that property and how it composes with the rest of the engine.",
+    "as": "b8"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b8",
+    "role": "TableCaption",
+    "text": "Roadmap of the manual: seven narrative stations, twenty style properties, and four orthogonal rule systems",
+    "as": "b9"
+  },
+  {
+    "op": "insert-table",
+    "after": "$b9",
+    "content": "Section\tNarrative Station in Dune\tAngstrom Primitives & Data Structures\n1\tCastle Caladan & First Law of Mentat (Ch. 1, 4)\t.angst v2 JSON schema, dual-format zip, Body single-level inheritance\n2\tThe Voice, the Box & Litany against Fear (Ch. 1)\tType scale, bundled OFL faces, tracking, leading, color, UTF-16 inline marks\n3\tCoriolis Storms, Date Palms & Sandwalk (Ch. 4, 8, 29)\tMeasure, text-align, indent vs. gap, additive padding, next flow state machine\n4\tThe Stillsuit & Planetary Ecology (Ch. 15, App. I)\tDerived marker counters, 3-tier counter_parent binding, parallel counter streams\n5\tSpice Ledgers & Water Arithmetic (Ch. 12, 34, App. I)\tfont-variant-numeric (old-style vs. tabular), booktabs Table rule, freeze, spans\n6\tBreaching the Sand & Riding the Maker (Ch. 15, 42)\t64th-px Page geometry, folio rules, keep constraints, true Page Landscape spreads\n7\tPattern, Prophecy & the Throne Room (Ch. 25, 40, 48)\t4-axis rule composability, 15-role core contract, --strict swaps, apply batches",
+    "format": "tsv",
+    "as": "t_roadmap"
+  },
+  {
+    "op": "grid",
+    "table": "$t_roadmap",
+    "grid": {
+      "type": "widths",
+      "widths": [
+        68,
+        232,
+        312
+      ]
+    }
+  },
+  {
+    "op": "grid",
+    "table": "$t_roadmap",
+    "grid": {
+      "type": "freeze",
+      "rows": 1
+    }
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$t_roadmap",
+    "role": "Heading",
+    "text": "Words Apart from Rules: The .angst Model & Body Inheritance",
+    "as": "b10"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b10",
+    "role": "Heading2",
+    "text": "The Document Graph: version, template, blocks, and marks",
+    "as": "b11"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b11",
+    "role": "Context",
+    "text": "Book I, Ch. 1 — Castle Caladan on the warm night before House Atreides departs for Arrakis, as the Reverend Mother arrives at Paul’s door.",
+    "as": "b12"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b12",
+    "role": "SpecimenProse",
+    "text": "In the week before their departure to Arrakis, when all the final scurrying about had reached a nearly unbearable frenzy, an old crone came to visit the mother of the boy, Paul.",
+    "as": "b13"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b13",
+    "role": "SpecimenProse",
+    "text": "It was a warm night at Castle Caladan, and the ancient pile of stone that had served the Atreides family as home for twenty-six generations bore that cooled-sweat feeling it acquired before a change in the weather.",
+    "as": "b14"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b14",
+    "role": "SpecimenProse",
+    "text": "By the half-light of a suspensor lamp, dimmed and hanging near the floor, the awakened boy could see a bulky female shape at his door, standing one step ahead of his mother. The old woman was a witch shadow—hair like matted spiderwebs, hooded ’round darkness of features, eyes like glittering jewels.",
+    "as": "b15"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b15",
+    "role": "Body",
+    "text": "Look at what is absent from those three paragraphs inside this file: there is no font name, no point size, no line break, and no page coordinate attached to the prose. Every native .angst v2 document is a four-field UTF-8 JSON object containing only version (always 2), template (a self-contained copy of the typesetting rules), blocks (an ordered array of paragraphs and tables), and marks (optional inline emphasis ranges).",
+    "as": "b16"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b16",
+    "role": "Body",
+    "text": "Each paragraph block carries just four fields: type (\"paragraph\"), a document-wide unique id (such as \"p1\"), a semantic role (here SpecimenProse), and single-line text without embedded newlines, plus an optional page name when switching paper geometry. Because layout is derived at read time rather than serialized into the file, the same .angst document paginates identically on a laptop, a phone, and in @media print PDF export.",
+    "as": "b17"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b17",
+    "role": "Point",
+    "text": "Single source of truth: dual-format .angst packages exported by angstrom export-angst bundle a Word document alongside an uncompressed angst/document.json part. Angstrom always reads the embedded JSON and warns—or refuses under --strict (exit 3)—if the Word XML drifts out of sync.",
+    "as": "b18"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b18",
+    "role": "Point",
+    "text": "Strict validation invariants: Document::validate rejects empty block lists, duplicate IDs across paragraphs and table cells, unknown role or page references, embedded newlines, malformed table spans, and out-of-bounds or cross-flow marks.",
+    "as": "b19"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b19",
+    "role": "Finding",
+    "text": "Never store layout in content. Store semantic roles in blocks and let the embedded template derive every visual attribute, counter, and page break deterministically.",
+    "as": "b20"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b20",
+    "role": "Heading2",
+    "text": "Single-Level Inheritance from Body",
+    "as": "b21"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b21",
+    "role": "Context",
+    "text": "Book I, Ch. 4 — Paul quotes the First Law of Mentat to explain how to read the unspoken language of a living world.",
+    "as": "b22"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b22",
+    "role": "SpecimenProse",
+    "text": "“I think she got mad. She said the mystery of life isn’t a problem to solve, but a reality to experience. So I quoted the First Law of Mentat at her: ‘A process cannot be understood by stopping it. Understanding must move with the flow of the process, must join it and flow with it.’ That seemed to satisfy her.”",
+    "as": "b23"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b23",
+    "role": "Body",
+    "text": "CSS cascades across arbitrarily deep selector trees, making every late override a guessing game. Angstrom deliberately collapses inheritance to exactly one level. Body is the single required style rule in every template. When Template::parse compiles a template, every other style rule starts with a clone of Body’s declared properties and overwrites only the keys written on that rule itself.",
+    "as": "b24"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b24",
+    "role": "RuleCode",
+    "text": "Body {",
+    "as": "b25"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b25",
+    "role": "RuleCode",
+    "text": "  font-family: \"Source Serif 4\", serif;",
+    "as": "b26"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b26",
+    "role": "RuleCode",
+    "text": "  font-size: 10.5pt;",
+    "as": "b27"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b27",
+    "role": "RuleCode",
+    "text": "  line-height: 1.46;",
+    "as": "b28"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b28",
+    "role": "RuleCode",
+    "text": "  color: #1e1b18;",
+    "as": "b29"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b29",
+    "role": "RuleCode",
+    "text": "  font-variant-numeric: oldstyle-nums proportional-nums;",
+    "as": "b30"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b30",
+    "role": "RuleCode",
+    "text": "  padding-bottom: 6pt;",
+    "as": "b31"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b31",
+    "role": "RuleCode",
+    "text": "}",
+    "as": "b32"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b32",
+    "role": "RuleCode",
+    "text": "SpecimenProse {",
+    "as": "b33"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b33",
+    "role": "RuleCode",
+    "text": "  font-size: 11pt;",
+    "as": "b34"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b34",
+    "role": "RuleCode",
+    "text": "  line-height: 1.5;",
+    "as": "b35"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b35",
+    "role": "RuleCode",
+    "text": "  padding-left: 22pt;",
+    "as": "b36"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b36",
+    "role": "RuleCode",
+    "text": "  padding-right: 22pt;",
+    "as": "b37"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b37",
+    "role": "RuleCodeEnd",
+    "text": "}",
+    "as": "b38"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b38",
+    "role": "Body",
+    "text": "Notice what SpecimenProse did not need to repeat: font-family, color, text-align, and font-variant-numeric flow straight from Body. Change Body’s ink from #1e1b18 to charcoal or raise its scale by 0.5pt, and every inheriting role shifts in unison while explicitly pinned accents stay untouched. Notice also one critical subtlety: table-cell paragraphs inherit Body’s horizontal padding if Body sets any, which is why publication-grade templates keep Body’s padding-left and padding-right at 0pt and apply narrower measures only on dedicated prose or specimen roles.",
+    "as": "b39"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b39",
+    "role": "Heading",
+    "text": "Voice, Cadence & Micro-Typography",
+    "as": "b40"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b40",
+    "role": "Heading2",
+    "text": "Font Pairing, Real Faces & Inline Marks",
+    "as": "b41"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b41",
+    "role": "Context",
+    "text": "Book I, Ch. 1 — The Reverend Mother compels Paul with the Voice and sets the black metal cube before him.",
+    "as": "b42"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b42",
+    "role": "SpecimenProse",
+    "text": "The command whipped out at him. Paul found himself obeying before he could think about it. Using the Voice on me, he thought. He stopped at her gesture, standing beside her knees.",
+    "as": "b43"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b43",
+    "role": "SpecimenProse",
+    "text": "“See this?” she asked. From the folds of her gown, she lifted a green metal cube about fifteen centimeters on a side. She turned it and Paul saw that one side was open—black and oddly frightening. No light penetrated that open blackness.",
+    "as": "b44"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b44",
+    "role": "SpecimenProse",
+    "text": "“Good,” she said. “You pass the first test. Now, here’s the way of the rest of it: If you withdraw your hand from the box you die. This is the only rule. Keep your hand in the box and live. Withdraw it and die.”",
+    "as": "b45"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b45",
+    "role": "Body",
+    "text": "Herbert switches registers inside a single sentence: spoken command, physical observation, and italicized interior thought (“Using the Voice on me,”). Angstrom models paragraph-wide voice with style rules and intra-paragraph shifts with inline marks. A mark is a half-open range { kind, from: { id, offset }, to: { id, offset } } where kind is bold, italic, or underline and offset counts UTF-16 code units matching JavaScript string indices.",
+    "as": "b46"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b46",
+    "role": "Point",
+    "text": "Flow isolation: both endpoints of a mark must lie in the same text flow (all top-level paragraphs share one flow; every table cell is an isolated flow) with from strictly before to.",
+    "as": "b47"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b47",
+    "role": "Point",
+    "text": "Honest mark survival: angstrom edit remaps existing marks automatically when the old text survives once inside the new text; on a rewrite, marks drop with a warning—or a refusal under --strict. Use angstrom replace INPUT OUTPUT ID FROM TO TEXT to edit a sub-range while preserving sibling marks.",
+    "as": "b48"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b48",
+    "role": "Point",
+    "text": "Real faces, zero synthetic slant: Angstrom bundles two SIL OFL 1.1 families—Source Serif 4 (Regular 400, Italic, Semibold 600, Semibold Italic) and Source Sans 3 (Regular 400 and Semibold 600 only). Because Source Sans 3 ships no italic face, templates restrict font-style: italic strictly to serif roles so neither browser nor Word ever fabricates an oblique slant.",
+    "as": "b49"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b49",
+    "role": "Heading2",
+    "text": "Leading, Tracking, Word Spacing & Semantic Color",
+    "as": "b50"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b50",
+    "role": "Context",
+    "text": "Book I, Ch. 1 — With the gom jabbar poised at his neck, Paul steadies himself with the Bene Gesserit Litany against Fear.",
+    "as": "b51"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b51",
+    "role": "SpecimenLitany",
+    "text": "“I must not fear. Fear is the mind-killer. Fear is the little-death that brings total obliteration. I will face my fear. I will permit it to pass over me and through me. And when it has gone past I will turn the inner eye to see its path. Where the fear has gone there will be nothing. Only I will remain.”",
+    "as": "b52"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b52",
+    "role": "Body",
+    "text": "The Litany above is not merely italicized: SpecimenLitany composes six micro-typographic controls at once—font-size: 12.5pt, font-style: italic, unitless line-height: 1.62, open word-spacing: 0.6pt, centered alignment with 38pt side margins, and deep ibad-blue #132a3e ink—slowing the reader’s eye to match the cadence of a spoken discipline.",
+    "as": "b53"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b53",
+    "role": "RuleCode",
+    "text": "SpecimenLitany {",
+    "as": "b54"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b54",
+    "role": "RuleCode",
+    "text": "  font-size: 12.5pt;  font-style: italic;  line-height: 1.62;",
+    "as": "b55"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b55",
+    "role": "RuleCode",
+    "text": "  word-spacing: 0.6pt;  color: #132a3e;  text-align: center;",
+    "as": "b56"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b56",
+    "role": "RuleCode",
+    "text": "  padding-left: 38pt;  padding-right: 38pt;  keep: together;",
+    "as": "b57"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b57",
+    "role": "RuleCodeEnd",
+    "text": "}",
+    "as": "b58"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b58",
+    "role": "TableCaption",
+    "text": "Complete reference of Angstrom’s 17 visual style properties (all inheritable from Body)",
+    "as": "b59"
+  },
+  {
+    "op": "insert-table",
+    "after": "$b59",
+    "content": "Property\tGrammar / Units\tComposability & Typographic Rule\nfont-family\tQuoted family stack\tPair Source Serif 4 (prose) with Source Sans 3 (structure) or monospace (code)\nfont-size\tPositive pt (e.g. 10.5pt)\tStep by ~1.2–1.33× across hierarchy levels; 10–12pt for print prose\nfont-weight\t400 | 600\tRestricted to real bundled weights; never relies on faux bold\nfont-style\tnormal | italic\tKeep italic on Source Serif 4 roles only (no italic Source Sans 3 face)\nline-height\tUnitless positive float\tScales proportionally with font-size: 1.4–1.55 prose, 1.08–1.28 display\nletter-spacing\tFinite em (neg. or pos.)\tTighten display titles (-0.02em); open uppercase kickers (+0.08–0.14em); 0 prose\nword-spacing\tFinite pt\tSubtle cadence lift (+0.4–0.8pt) for centered epigraphs or ceremonial verse\ncolor\tHex (#rgb / #rrggbb)\tEnforce ≥ 4.5:1 WCAG AA contrast (body ≥ 12:1); never encode meaning by color alone\ntext-align\tleft | center | right | justify\tLeft for technical prose; justify only on narrowed book measures (~65 chars)\ntext-indent\tFinite pt (pos. or neg.)\tPositive for book prose indents; negative paired with padding-left for hanging bullets\ntext-transform\tuppercase | capitalize | lowercase | none\tReserve uppercase for short kickers and attributions; always pair with positive tracking\ntext-decoration\tunderline | line-through | none\tAvoid underline for emphasis; reserve for explicit annotation roles\nfont-variant-numeric\tlining/oldstyle, tabular/proportional, slashed-zero\tOld-style proportional in prose; lining tabular in tables and data columns\npadding-top / bottom\tNon-negative pt\tAdditive (never collapses); engine drops padding-top on the first block of every page\npadding-left / right\tNon-negative pt\tControls measure and blockquote inset; keep 0pt on Body when using full-width tables",
+    "format": "tsv",
+    "as": "t_props"
+  },
+  {
+    "op": "grid",
+    "table": "$t_props",
+    "grid": {
+      "type": "widths",
+      "widths": [
+        132,
+        165,
+        315
+      ]
+    }
+  },
+  {
+    "op": "grid",
+    "table": "$t_props",
+    "grid": {
+      "type": "freeze",
+      "rows": 1
+    }
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$t_props",
+    "role": "Heading",
+    "text": "Measure, Rhythm & Paragraph Geometry",
+    "as": "b60"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b60",
+    "role": "Heading2",
+    "text": "Shaping Line Measure & Alignment",
+    "as": "b61"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b61",
+    "role": "Context",
+    "text": "Book I, Ch. 4 — Thufir Hawat warns Paul about the Coriolis storms that strip Arrakis to bone.",
+    "as": "b62"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b62",
+    "role": "SpecimenNarrow",
+    "text": "“That’s too cautious a word: bad. Those storms build up across six or seven thousand kilometers of flatlands, feed on anything that can give them a push—coriolis force, other storms, anything that has an ounce of energy in it. They can blow up to seven hundred kilometers an hour, loaded with everything loose that’s in their way—sand, dust, everything. They can eat flesh off bones and etch the bones to slivers.”",
+    "as": "b63"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b63",
+    "role": "Body",
+    "text": "Angstrom fixes sheet margins at 24 mm on all sides, giving an A4 portrait text area of 459 pt (about 83 characters at 10.5 pt). For ragged-right technical prose, that full width scans cleanly. For justified book prose, however, 83 characters strains the eye’s return sweep. SpecimenNarrow applies padding-left: 44pt and padding-right: 44pt alongside text-align: justify, narrowing the measure to roughly 64 characters—right inside Robert Bringhurst’s classic 45–75 character band.",
+    "as": "b64"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b64",
+    "role": "Heading2",
+    "text": "Indent or Space, Never Both — and the next State Machine",
+    "as": "b65"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b65",
+    "role": "Context",
+    "text": "Book I, Ch. 8 — Looking past the house shield at Arrakeen, Dr. Yueh translates twenty date palms into human lives.",
+    "as": "b66"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b66",
+    "role": "SpecimenLead",
+    "text": "Jessica crossed to his side, looked to the left toward the front of the house where Yueh’s attention was focused. A line of twenty palm trees grew there, the ground beneath them swept clean, barren. A screen fence separated them from the road upon which robed people were passing. Jessica detected a faint shimmering in the air between her and the people—a house shield—and went on to study the passing throng, wondering why Yueh found them so absorbing.",
+    "as": "b67"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b67",
+    "role": "SpecimenIndented",
+    "text": "The pattern emerged and she put a hand to her cheek. The way the passing people looked at the palm trees! She saw envy, some hate…even a sense of hope. Each person raked those trees with a fixity of expression.",
+    "as": "b68"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b68",
+    "role": "SpecimenIndentedEnd",
+    "text": "“Those are date palms,” he said. “One date palm requires forty liters of water a day. A man requires but eight liters. A palm, then, equals five men. There are twenty palms out there—one hundred men.”",
+    "as": "b69"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b69",
+    "role": "Body",
+    "text": "Observe the three paragraphs above: the opening paragraph sits flush left (SpecimenLead, text-indent: 0pt), while the second and third open with a crisp 16pt first-line indent and zero vertical gap (padding-bottom: 0pt). Typographic craft obeys a strict binary rule: separate paragraphs with either vertical space or a first-line indent—never both. Angstrom encodes that editorial convention directly into the writing flow via next.",
+    "as": "b70"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b70",
+    "role": "RuleCode",
+    "text": "SpecimenLead        { text-indent: 0pt;  padding-bottom: 0pt; next: SpecimenIndented; }",
+    "as": "b71"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b71",
+    "role": "RuleCode",
+    "text": "SpecimenIndented    { text-indent: 16pt; padding-bottom: 0pt; next: SpecimenIndented; }",
+    "as": "b72"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b72",
+    "role": "RuleCode",
+    "text": "Heading             { padding-top: 22pt; padding-bottom: 6pt; next: Body; }",
+    "as": "b73"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b73",
+    "role": "RuleCodeEnd",
+    "text": "Point               { padding-left: 18pt; text-indent: -11pt; marker: \"•\"; next: Point; }",
+    "as": "b74"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b74",
+    "role": "Point",
+    "text": "Enter as a state machine: pressing Enter at the end of a paragraph creates the role named by next (defaulting to the role itself). Title advances to Subtitle, Subtitle to Meta, Heading to Body (or Lead in an essay), and Point stays in Point.",
+    "as": "b75"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b75",
+    "role": "Point",
+    "text": "Additive vertical spacing: unlike CSS margins, Angstrom paddings add rather than collapse. Total space above a Heading equals the previous Body’s padding-bottom (6pt) plus Heading’s padding-top (22pt) = 28pt—over four times the 6pt gap below it, visually binding every heading to the prose it introduces.",
+    "as": "b76"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b76",
+    "role": "Point",
+    "text": "Top-of-page trim: whenever a block lands at the top of a new page, the engine automatically drops its padding-top so every sheet begins on the exact same top baseline.",
+    "as": "b77"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b77",
+    "role": "Point",
+    "text": "Hanging indents: combine positive padding-left (18pt) with negative text-indent (-11pt) so bullet glyphs or IEEE references hang cleanly in the left margin while wrapped lines align vertically.",
+    "as": "b78"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b78",
+    "role": "Heading2",
+    "text": "Deliberate Cadence vs. Broken Rhythm",
+    "as": "b79"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b79",
+    "role": "Context",
+    "text": "Book II, Ch. 29 — Crossing open erg by moonlight, Paul teaches Jessica to break her stride so the desert reads their steps as wind.",
+    "as": "b80"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b80",
+    "role": "SpecimenCadence",
+    "text": "Jessica studied his progress for ten steps, followed, imitating him. She saw the sense of it: they must sound like the natural shifting of sand…like the wind. But muscles protested this unnatural, broken pattern: Step…drag…drag…step…step…wait…drag…step….",
+    "as": "b81"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b81",
+    "role": "SpecimenCadence",
+    "text": "They moved in a moonlit bowl punctured by that hollowed thumping. Down and up through spilling dunes: step…drag…wait…step…. Across pea sand that rolled under their feet: drag…wait…step….",
+    "as": "b82"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b82",
+    "role": "Body",
+    "text": "On the open erg, regular rhythm summons the worm; on the printed page, irregular blank paragraphs destroy vertical rhythm. Never press Enter twice to manufacture breathing room. Instead, encode structural pauses in dedicated roles—such as a Break rule with marker: \"* * *\"—so rhythm remains consistent across every edit and template swap.",
+    "as": "b83"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b83",
+    "role": "Break",
+    "text": "",
+    "as": "b84"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b84",
+    "role": "Heading",
+    "text": "Derived Counters & Structural Hierarchy",
+    "as": "b85"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b85",
+    "role": "Heading2",
+    "text": "The marker Property: Write the First Value, Derive the Rest",
+    "as": "b86"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b86",
+    "role": "Context",
+    "text": "Book I, Ch. 15 — Before inspecting the spice fields, Liet-Kynes checks the seals of Duke Leto’s stillsuit.",
+    "as": "b87"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b87",
+    "role": "Exhibit",
+    "text": "Micro-sandwich filtration and moisture retention",
+    "as": "b88"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b88",
+    "role": "SpecimenProse",
+    "text": "“Certainly,” Kynes said. He felt up under the robe for the shoulder seals, speaking as he examined the suit. “It’s basically a micro-sandwich—a high-efficiency filter and heat-exchange system.” He adjusted the shoulder seals. “The skin-contact layer’s porous. Perspiration passes through it, having cooled the body…near-normal evaporation process. The next two layers…” Kynes tightened the chest fit. “…include heat-exchange filaments and salt precipitators. Salt’s reclaimed.”",
+    "as": "b89"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b89",
+    "role": "SpecimenProse",
+    "text": "Kynes knelt, examined the leg seals. “Urine and feces are processed in the thigh pads,” he said, and stood up, felt the neck fitting, lifted a sectioned flap there. “In the open desert, you wear this filter across your face, this tube in the nostrils with these plugs to insure a tight fit. Breathe in through the mouth filter, out through the nose tube. With a Fremen suit in good working order, you won’t lose more than a thimbleful of moisture a day—even if you’re caught in the Great Erg.”",
+    "as": "b90"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b90",
+    "role": "Body",
+    "text": "Like a Fremen stillsuit that reclaims moisture automatically without conscious thought, Angstrom’s marker system derives every section number, table label, and exhibit index directly from document structure. A template never specifies a numbering formula or counter variable—it writes the literal first value in quotes: \"1.\", \"1.1.\", \"1.1.1.\", \"Table 1:\", \"Exhibit 1:\", or a static glyph like \"•\".",
+    "as": "b91"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b91",
+    "role": "Body",
+    "text": "At parse time, parse_marker rejects any ASCII digit other than a standalone 1 (so \"2.\" or \"10.\" is a compile error). Every standalone 1 denotes a counter level. Static markers containing no digits—such as \"•\", \"–\", \"☐\", \"→\", or \"* * *\"—pass through unchanged on every block of that role.",
+    "as": "b92"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b92",
+    "role": "Heading2",
+    "text": "Shape-Based Counter Nesting & Parallel Streams",
+    "as": "b93"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b93",
+    "role": "Context",
+    "text": "Appendix I: The Ecology of Dune — Liet-Kynes explains why an ecosystem is an ordered flow that collapses when one niche is misread.",
+    "as": "b94"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b94",
+    "role": "Exhibit",
+    "text": "Kynes on systemic order and consequence",
+    "as": "b95"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b95",
+    "role": "SpecimenProse",
+    "text": "“The thing the ecologically illiterate don’t realize about an ecosystem,” Kynes said, “is that it’s a system. A system! A system maintains a certain fluid stability that can be destroyed by a misstep in just one niche. A system has order, a flowing from point to point. If something dams that flow, order collapses. The untrained might miss that collapse until it was too late. That’s why the highest function of ecology is the understanding of consequences.”",
+    "as": "b96"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b96",
+    "role": "Body",
+    "text": "How does Heading2 (\"1.1.\") know it counts inside Heading (\"1.\")—even if someone reorders rules in the template? The engine’s counter_parent algorithm in crates/engine/src/markers.rs strips the trailing separator and final 1 from a marker’s digit path (\"1.1.1\" → \"1.1\" → \"1\") and ranks candidate parent roles across three deterministic tiers:",
+    "as": "b97"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b97",
+    "role": "Point",
+    "text": "Tier 0 — Same prefix: \"Table 1.1:\" prefers \"Table 1:\" over a bare \"1.\".",
+    "as": "b98"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b98",
+    "role": "Point",
+    "text": "Tier 1 — Bare section counter: when no same-prefix parent exists, a labeled counter like \"Table 1.1:\" binds to a bare section counter \"1.\" (enabling per-chapter table numbering).",
+    "as": "b99"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b99",
+    "role": "Point",
+    "text": "Tier 2 — Separator tie-break: within a tier, a parent whose trailing punctuation matches the child’s separator (\"1.\" for \"1.1.\") beats a mismatched delimiter (\"1)\"). Template order breaks only exact ties.",
+    "as": "b100"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b100",
+    "role": "Heading3",
+    "text": "Independent Parallel Counter Streams in This Manual",
+    "as": "b101"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b101",
+    "role": "Context",
+    "text": "Book I, Ch. 20 — Irulan summarizes Arrakis’s unforgiving standard of completeness.",
+    "as": "b102"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b102",
+    "role": "Exhibit",
+    "text": "The attitude of the knife",
+    "as": "b103"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b103",
+    "role": "SpecimenProse",
+    "text": "Arrakis teaches the attitude of the knife—chopping off what’s incomplete and saying: “Now, it’s complete because it’s ended here.”",
+    "as": "b104"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b104",
+    "role": "Body",
+    "text": "Inspect the markers already live across this document: Heading (4.), Heading2 (4.2.), and Heading3 (4.2.1.) form one three-level ISO 2145 tree that resets descendants automatically whenever a parent advances. Simultaneously, Principle 1:, Exhibit 1:–3:, and Table 1:–5: advance along completely independent single-level counter streams without interfering with sections or each other. Run angstrom numbers dune-manual.angst to inspect every derived marker in tab-separated form.",
+    "as": "b105"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b105",
+    "role": "Finding",
+    "text": "Never type section or table numbers into paragraph text. When you move Section 4 ahead of Section 2, every nested heading and counter renumbers in under a millisecond.",
+    "as": "b106"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b106",
+    "role": "Heading",
+    "text": "Figures, Tabular Truth & Booktabs Tables",
+    "as": "b107"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b107",
+    "role": "Heading2",
+    "text": "OpenType Numerals: Old-Style Prose vs. Tabular Lining",
+    "as": "b108"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b108",
+    "role": "Context",
+    "text": "Book I, Ch. 12 & Appendix I — The landing-field plea, Harkonnen extraction revenue, and the thermal gradient of Arrakis sand.",
+    "as": "b109"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b109",
+    "role": "SpecimenOldstyle",
+    "text": "Over the exit of the Arrakeen landing field, crudely carved as though with a poor instrument, there was an inscription that Muad’Dib was to repeat many times. He saw it that first night on Arrakis, having been brought to the ducal command post to participate in his father’s first full staff conference. The words of the inscription were a plea to those leaving Arrakis, but they fell with dark import on the eyes of a boy who had just escaped a close brush with death. They said: “O you who know what we suffer here, do not forget us in your prayers.”",
+    "as": "b110"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b110",
+    "role": "SpecimenOldstyle",
+    "text": "“The Harkonnens took ten billion solaris out of here every three hundred and thirty Standard days.”",
+    "as": "b111"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b111",
+    "role": "SpecimenOldstyle",
+    "text": "Kynes and his people turned their attention from these great relationships and focused now on micro-ecology. First, the climate: the sand surface often reached temperatures of 344° to 350° (absolute). A foot below ground it might be 55° cooler; a foot above ground, 25° cooler. Leaves or black shade could provide another 18° of cooling. Next, the nutrients: sand of Arrakis is mostly a product of worm digestion; dust (the truly omnipresent problem there) is produced by the constant surface creep, the “saltation” movement of sand. Coarse grains are found on the downwind sides of dunes. The windward side is packed smooth and hard. Old dunes are yellow (oxidized), young dunes are the color of the parent rock—usually gray.",
+    "as": "b112"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b112",
+    "role": "Body",
+    "text": "Look closely at the numerals 344°, 350°, 55°, 25°, and 18° in the passage above. Because SpecimenOldstyle and Body set font-variant-numeric: oldstyle-nums proportional-nums, digits carry subtle ascenders and descenders that harmonize with lowercase Source Serif 4 letters instead of shouting like all-caps acronyms. Now compare those same figures inside Table 3 below, where Table defaults to font-variant-numeric: lining-nums tabular-nums: every digit shares identical cap height and equal advance width so units, tens, and thousands lock into razor-straight vertical columns.",
+    "as": "b113"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b113",
+    "role": "Body",
+    "text": "Angstrom’s parser enforces OpenType mutual-exclusion groups at compile time: you may combine one height choice (lining-nums or oldstyle-nums), one width choice (tabular-nums or proportional-nums), and optionally slashed-zero—or simply normal. Contradictory combinations such as tabular-nums proportional-nums are rejected immediately.",
+    "as": "b114"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b114",
+    "role": "Heading2",
+    "text": "The Single Table Rule, Booktabs Restraint, Spans & Frozen Headers",
+    "as": "b115"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b115",
+    "role": "Context",
+    "text": "Book I, Ch. 7–8, 15; Book II, Ch. 22, 30, 34 — Water accounting across Arrakis, from a stillsuit’s daily loss to a hectare of irrigation.",
+    "as": "b116"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b116",
+    "role": "SpecimenProse",
+    "text": "“Jamis carried thirty-three liters and seven and three-thirty-seconds drachms of the tribe’s water,” Chani said. “I bless it now in the presence of a Sayyadina. Ekkeri-akairi, this is the water, fillissin-follasy of Paul-Muad’Dib! Kivi a-kavi, never the more, nakalas! Nakelas! to be measured and counted, ukair-an! by the heartbeats jan-jan-jan of our friend…Jamis.”",
+    "as": "b117"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b117",
+    "role": "TableCaption",
+    "text": "The Water Economy of Arrakis — canonical quantities reported in Dune (booktabs rules, right-aligned tabular numerals, merged group header, frozen header row)",
+    "as": "b118"
+  },
+  {
+    "op": "insert-table",
+    "after": "$b118",
+    "content": "Water Ledger Item\tContext in Dune\tSource\tVolume (L)\tHuman-Day Equiv.\nPersonal Survival & Stillsuit\t\t\t\t\nFremen stillsuit daily loss\tGreat Erg (≤ 1 thimbleful)\tCh. 15\t0.01\t0.001\nMan in shade (no stillsuit)\tMinimum to hold body weight\tCh. 22\t5.00\t0.625\nStandard human daily ration\tYueh’s palm-tree comparison\tCh. 8\t8.00\t1.000\nJamis’s reclaimed body water\t33 L + 7 3/32 drachms\tCh. 34\t33.03\t4.129\nSettlement & Planetary Scale\t\t\t\t\nOne Arrakeen date palm (daily)\tProtected behind house shield\tCh. 8\t40.00\t5.000\nTwenty date palms (daily)\t“One hundred men” along fence\tCh. 8\t800.00\t100.000\nArrakeen mansion cistern\tKept permanently full\tCh. 7\t50,000.00\t6,250.000\nIrrigating one hectare (season)\tKynes’s qanat calculation (5,000 m³)\tCh. 30\t5,000,000.00\t625,000.000",
+    "format": "tsv",
+    "as": "t_water"
+  },
+  {
+    "op": "grid",
+    "table": "$t_water",
+    "grid": {
+      "type": "widths",
+      "widths": [
+        178,
+        170,
+        68,
+        100,
+        96
+      ]
+    }
+  },
+  {
+    "op": "grid",
+    "table": "$t_water",
+    "grid": {
+      "type": "freeze",
+      "rows": 1
+    }
+  },
+  {
+    "op": "grid",
+    "table": "$t_water",
+    "grid": {
+      "type": "merge",
+      "row": 1,
+      "column": 0,
+      "bottom": 1,
+      "right": 4
+    }
+  },
+  {
+    "op": "set-cell",
+    "table": "$t_water",
+    "row": 2,
+    "column": 1,
+    "text": "Personal Survival & Stillsuit"
+  },
+  {
+    "op": "grid",
+    "table": "$t_water",
+    "grid": {
+      "type": "merge",
+      "row": 6,
+      "column": 0,
+      "bottom": 6,
+      "right": 4
+    }
+  },
+  {
+    "op": "set-cell",
+    "table": "$t_water",
+    "row": 7,
+    "column": 1,
+    "text": "Settlement & Planetary Scale"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$t_water",
+    "role": "Note",
+    "text": "Human-day equivalents use Dr. Yueh’s 8 L/day baseline (Book I, Ch. 8). Merged subheader rows (rows 2 and 7) were created via angstrom grid merge; header row 1 repeats automatically across page breaks via freeze.rows = 1.",
+    "as": "b119"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b119",
+    "role": "Body",
+    "text": "Angstrom follows Simon Fear’s booktabs discipline: one Table rule governs every table in the document, prohibiting vertical gridlines and per-cell border clutter. Horizontal rules establish quiet hierarchy—heavier rule-top and rule-bottom (1pt), medium rule-header (0.6pt), and delicate rule-rows (0.25pt) or none. Setting numeric-align: right automatically right-aligns numeric columns while keeping text left-aligned.",
+    "as": "b120"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b120",
+    "role": "RuleCode",
+    "text": "Table {",
+    "as": "b121"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b121",
+    "role": "RuleCode",
+    "text": "  font-family: \"Source Sans 3\", sans-serif;  font-size: 9pt;",
+    "as": "b122"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b122",
+    "role": "RuleCode",
+    "text": "  font-variant-numeric: lining-nums tabular-nums;",
+    "as": "b123"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b123",
+    "role": "RuleCode",
+    "text": "  header-font-weight: 600;  header-color: #132a3e;  header-fill: #f4efe8;",
+    "as": "b124"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b124",
+    "role": "RuleCode",
+    "text": "  rule-top: 1pt #132a3e;  rule-header: 0.6pt #132a3e;",
+    "as": "b125"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b125",
+    "role": "RuleCode",
+    "text": "  rule-bottom: 1pt #132a3e;  rule-rows: 0.25pt #d4ccc2;",
+    "as": "b126"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b126",
+    "role": "RuleCode",
+    "text": "  cell-padding-x: 6pt;  cell-padding-y: 3.5pt;",
+    "as": "b127"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b127",
+    "role": "RuleCode",
+    "text": "  numeric-align: right;  width: full;  continued: \"(continued)\";",
+    "as": "b128"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b128",
+    "role": "RuleCodeEnd",
+    "text": "}",
+    "as": "b129"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b129",
+    "role": "Point",
+    "text": "Grid data structure: a Table block stores a rectangular 2-D rows array of cells and null placeholders. A merged cell anchors at its top-left slot with rowSpan and colSpan ≥ 1; every covered slot holds null. Each cell contains a non-empty paragraphs array and an optional typed scalar value.",
+    "as": "b130"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b130",
+    "role": "Point",
+    "text": "Frozen headers & continuation labels: freeze: { rows: 1, columns: 0 } instructs both screen pagination and DOCX export to repeat the header row when a long table breaks across pages, with the Table rule’s continued label (\"(continued)\" or none) printed on continuation sheets.",
+    "as": "b131"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b131",
+    "role": "Point",
+    "text": "CLI grid manipulation: angstrom insert-table imports TSV or clipboard HTML, angstrom set-cell updates cells by 1-based row/column, and angstrom grid executes insert, delete, move, merge, split, clear, widths, and freeze operations atomically.",
+    "as": "b132"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b132",
+    "role": "Heading",
+    "text": "Pagination Physics, keep Rules & Multi-Geometry Sheets",
+    "as": "b133"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b133",
+    "role": "Heading2",
+    "text": "64th-Pixel Geometry, Folios & keep Constraints",
+    "as": "b134"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b134",
+    "role": "Context",
+    "text": "Book I, Ch. 15 — Hovering above an abandoned spice crawler, Paul and Duke Leto watch a giant sandworm engulf the machine.",
+    "as": "b135"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b135",
+    "role": "SpecimenProse",
+    "text": "Flecks of dust shadowed the sand around the crawler now. The big machine began to tip down to the right. A gigantic sand whirlpool began forming there to the right of the crawler. It moved faster and faster. Sand and dust filled the air now for hundreds of meters around.",
+    "as": "b136"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b136",
+    "role": "SpecimenProse",
+    "text": "A wide hole emerged from the sand. Sunlight flashed from glistening white spokes within it. The hole’s diameter was at least twice the length of the crawler, Paul estimated. He watched as the machine slid into that opening in a billow of dust and sand. The hole pulled back.",
+    "as": "b137"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b137",
+    "role": "SpecimenCadence",
+    "text": "“Bless the Maker and His water,” Kynes murmured. “Bless the coming and going of Him. May His passage cleanse the world. May He keep the world for His people.”",
+    "as": "b138"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b138",
+    "role": "Body",
+    "text": "In traditional web editors, screen preview and PDF print drift apart because floating-point CSS pixels round differently from page to page. Angstrom snaps every sheet dimension in crates/engine/src/pages.rs to exact 64ths of a pixel—matching Chromium’s internal layout unit—so the page breaks you see while typing are bit-for-bit identical to @media print PDF export.",
+    "as": "b139"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b139",
+    "role": "RuleCode",
+    "text": "Page           { size: A4; orientation: portrait; folio: \"Page 1 of 1\"; folio-position: bottom-center; }",
+    "as": "b140"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b140",
+    "role": "RuleCode",
+    "text": "Page 1         { folio: none; }",
+    "as": "b141"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b141",
+    "role": "RuleCodeEnd",
+    "text": "Page Landscape { orientation: landscape; folio: \"Page 1 of 1\"; folio-position: bottom-right; }",
+    "as": "b142"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b142",
+    "role": "Point",
+    "text": "Three Page rule scopes: bare Page sets document defaults (A3, A4, A5, Letter, or Legal; portrait or landscape); Page <N> overrides from page N onward (for instance, Page 1 { folio: none; } hides the folio on this manual’s cover page); Page <Name> defines a reusable named sheet geometry invoked by any block’s page field.",
+    "as": "b143"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b143",
+    "role": "Point",
+    "text": "Folio patterns: write none or a quoted string with up to two standalone 1 tokens—the first prints the current page number, the second prints the total page count (\"1\", \"Page 1 of 1\")—anchored at any of six folio-position corners (top/bottom × left/center/right).",
+    "as": "b144"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b144",
+    "role": "Point",
+    "text": "Combinable keep rules & 2-line widow/orphan floor: keep accepts none or any combination of next (stay with following block), previous (stay with preceding block), and together (never split this paragraph across pages). Even when omitted, default_keep protects headings (next together), table captions (next), and figure captions (previous), while a fixed 2-line widow/orphan minimum ensures paragraphs under four lines never split awkwardly.",
+    "as": "b145"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b145",
+    "role": "Heading2",
+    "text": "Named Pages in Motion: Riding the Maker onto a Landscape Spread",
+    "as": "b146"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b146",
+    "role": "Context",
+    "text": "Book III, Ch. 42 — Standing in the path of a wild sandworm from the deep erg, Paul plants his maker hooks and mounts Shai-Hulud.",
+    "as": "b147"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b147",
+    "role": "SpecimenProse",
+    "text": "The wave lifted his feet. Surface dust swept across him. He steadied himself, his world dominated by the passage of that sand-clouded curving wall, that segmented cliff, the ring lines sharply defined in it.",
+    "as": "b148"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b148",
+    "role": "SpecimenProse",
+    "text": "Paul lifted his hooks, sighted along them, leaned in. He felt them bite and pull. He leaped upward, planting his feet against that wall, leaning out against the clinging barbs. This was the true instant of the testing: if he had planted the hooks correctly at the leading edge of a ring segment, opening the segment, the worm would not roll down and crush him.",
+    "as": "b149"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b149",
+    "role": "SpecimenProse",
+    "text": "The worm slowed. It glided across the thumper, silencing it. Slowly, it began to roll—up, up—bringing those irritant barbs as high as possible, away from the sand that threatened the soft inner lapping of its ring segment.",
+    "as": "b150"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b150",
+    "role": "SpecimenProse",
+    "text": "Paul found himself riding upright atop the worm. He felt exultant, like an emperor surveying his world. He suppressed a sudden urge to cavort there, to turn the worm, to show off his mastery of this creature.",
+    "as": "b151"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b151",
+    "role": "Body",
+    "text": "Wide comparative ledgers should never be crushed into unreadable portrait columns. In Angstrom, assigning a named page such as page: \"Landscape\"—via Alt+P in the editor or angstrom page in the CLI—switches sheet geometry from that block onward. To return cleanly to portrait after a mid-document landscape spread, define a matching Page Portrait rule and assign page: \"Portrait\" to the next section heading (as Section 7 does right after Table 5). In starter templates that define only Page Landscape, place wide landscape schedules at the end of the report.",
+    "as": "b152"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b152",
+    "role": "TableCaption",
+    "text": "Topography of Arrakis — canonical altitudes and coordinates from Cartographic Notes (set on Page Landscape)",
+    "as": "b153"
+  },
+  {
+    "op": "page",
+    "first": "$b153",
+    "last": "$b153",
+    "name": "Landscape"
+  },
+  {
+    "op": "insert-table",
+    "after": "$b153",
+    "content": "Feature\tRegion / Reference\tElevation vs. Great Bled (m)\tKey Cartographic Detail\nRimwall West\tArrakeen Shield Wall\t4,600\tHigh scarp rising out of the Arrakeen Shield Wall\nOld Gap\tArrakeen Shield Wall\t2,240\tCrevasse blasted out of the Shield Wall by Paul-Muad’Dib\nSietch Tabr Outcroppings\tSouth of Sietch Tabr\t200\tRock outcroppings rising toward southern sietch communities\nGreat Flat\tRock blending into erg\t100\tOpen depression holding Pardot Kynes’s discovered salt pan\nGreat Bled\t60° N to 70° S\t0\tAltitude baseline; open flat desert of sand and basement rock\nPolar Sink\tNorthern basin\t−500\tDepressed polar basin below Great Bled baseline\nRed Chasm\tDeep desert trench\t−1,582\tDeepest recorded elevation below Great Bled level",
+    "format": "tsv",
+    "as": "t_topo"
+  },
+  {
+    "op": "grid",
+    "table": "$t_topo",
+    "grid": {
+      "type": "widths",
+      "widths": [
+        175,
+        165,
+        165,
+        435
+      ]
+    }
+  },
+  {
+    "op": "grid",
+    "table": "$t_topo",
+    "grid": {
+      "type": "freeze",
+      "rows": 1
+    }
+  },
+  {
+    "op": "page",
+    "first": "$t_topo",
+    "last": "$t_topo",
+    "name": "Landscape"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$t_topo",
+    "role": "Note",
+    "text": "Source: Frank Herbert, Dune, Cartographic Notes (altitude baseline: Great Bled; meridian basis: Observatory Mountain). Carthag lies ~200 km northeast of Arrakeen; the Palmaries of the South lie near 40° south latitude.",
+    "as": "b154"
+  },
+  {
+    "op": "page",
+    "first": "$b154",
+    "last": "$b154",
+    "name": "Landscape"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b154",
+    "role": "TableCaption",
+    "text": "Almanak en-Ashraf — Imperial chronology of principal figures from Appendix IV and Chapter 5 (Page Landscape)",
+    "as": "b155"
+  },
+  {
+    "op": "page",
+    "first": "$b155",
+    "last": "$b155",
+    "name": "Landscape"
+  },
+  {
+    "op": "insert-table",
+    "after": "$b155",
+    "content": "Figure\tHouse / Order\tBorn (Stdrd)\tDied (Stdrd)\tSpan (Yrs)\tCanonical Historical Note\nDr. Wellington Yueh\tSuk Medical School\t10,082\t10,191\t109\tImperial Conditioning broken by Harkonnen leverage (Ch. 5)\nVladimir Harkonnen\tHouse Harkonnen\t10,110\t10,193\t83\tSiridar-Baron; consolidated wealth via Arrakis melange\nCount Glossu Rabban\tHouse Harkonnen\t10,132\t10,193\t61\tCount of Lankiveil; eldest nephew of Baron Harkonnen\nCount Hasimir Fenring\tHouse Corrino (distaff)\t10,133\t10,225\t92\tImperial Agent on Arrakis; Siridar-Absentia of Caladan\nShaddam IV\tHouse Corrino (81st)\t10,134\t10,202\t68\tReigned 10,156–10,196; five daughters, no legal sons\nDuke Leto Atreides\tHouse Atreides\t10,140\t10,191\t51\t20th generation on Caladan; entombed at Skull Tomb\nLady Jessica\tBene Gesserit / Atreides\t10,154\t10,256\t102\tGraduated Wallach IX B.G. School; mother of Muad’Dib\nLady Alia Atreides\tHouse Atreides\t10,191\t—\t—\tBorn ~8 months after Leto’s death; St. Alia-of-the-Knife",
+    "format": "tsv",
+    "as": "t_almanak"
+  },
+  {
+    "op": "grid",
+    "table": "$t_almanak",
+    "grid": {
+      "type": "widths",
+      "widths": [
+        160,
+        165,
+        92,
+        92,
+        78,
+        353
+      ]
+    }
+  },
+  {
+    "op": "grid",
+    "table": "$t_almanak",
+    "grid": {
+      "type": "freeze",
+      "rows": 1
+    }
+  },
+  {
+    "op": "page",
+    "first": "$t_almanak",
+    "last": "$t_almanak",
+    "name": "Landscape"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$t_almanak",
+    "role": "Note",
+    "text": "Source: Frank Herbert, Dune, Appendix IV (The Almanak en-Ashraf) and Chapter 5 epigraph. Both Landscape tables share Page Landscape (folio bottom-right); Section 7 switches back to A4 portrait via page: \"Portrait\".",
+    "as": "b156"
+  },
+  {
+    "op": "page",
+    "first": "$b156",
+    "last": "$b156",
+    "name": "Landscape"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b156",
+    "role": "Heading",
+    "text": "Composability, Template Swapping & CLI Workflows",
+    "as": "b157"
+  },
+  {
+    "op": "page",
+    "first": "$b157",
+    "last": "$b157",
+    "name": "Portrait"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b157",
+    "role": "Heading2",
+    "text": "Four Orthogonal Axes — Pattern Without Fixity",
+    "as": "b158"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b158",
+    "role": "Context",
+    "text": "Book III, Ch. 40 — Muad’Dib reflects on symmetry, elegance, and the danger hidden inside ultimate fixity.",
+    "as": "b159"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b159",
+    "role": "Epigraph",
+    "text": "There is in all things a pattern that is part of our universe. It has symmetry, elegance, and grace—those qualities you find always in that which the true artist captures. You can find it in the turning of the seasons, in the way sand trails along a ridge, in the branch clusters of the creosote bush or the pattern of its leaves. We try to copy these patterns in our lives and our society, seeking the rhythms, the dances, the forms that comfort. Yet, it is possible to see peril in the finding of ultimate perfection. It is clear that the ultimate pattern contains its own fixity. In such perfection, all things move toward death.",
+    "as": "b160"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b160",
+    "role": "Attribution",
+    "text": "From “Collected Sayings of Muad’Dib” by the Princess Irulan · Book III, Ch. 40",
+    "as": "b161"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b161",
+    "role": "Body",
+    "text": "Why do complex word-processor documents shatter the moment you reformat a report into an essay? Because formatting is welded to text runs. In Angstrom, every rule belongs to one of four orthogonal axes that compose cleanly without mutating each other:",
+    "as": "b162"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b162",
+    "role": "Point",
+    "text": "Axis 1 — Sheet geometry (Page, Page <N>, Page <Name>): paper size, orientation, and folios change freely without altering a single paragraph rule.",
+    "as": "b163"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b163",
+    "role": "Point",
+    "text": "Axis 2 — Visual hierarchy (Body + named roles): single-level inheritance means editing Body re-tunes the entire document while role overrides stay isolated.",
+    "as": "b164"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b164",
+    "role": "Point",
+    "text": "Axis 3 — Structural behavior (next, marker, keep): typing transitions, derived counter trees, and page-break adhesion stay intact across visual restyling.",
+    "as": "b165"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b165",
+    "role": "Point",
+    "text": "Axis 4 — Tabular truth (Table + grid ops): one booktabs rule styles every table uniformly while freeze, widths, and spans preserve data semantics.",
+    "as": "b166"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b166",
+    "role": "Context",
+    "text": "Book II, Ch. 30 — Dying in the deep desert, Liet-Kynes recalls his father’s threshold for transforming an entire planet.",
+    "as": "b167"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b167",
+    "role": "SpecimenProse",
+    "text": "“Our timetable will achieve the stature of a natural phenomenon,” his father said. “A planet’s life is a vast, tightly interwoven fabric. Vegetation and animal changes will be determined at first by the raw physical forces we manipulate. As they establish themselves, though, our changes will become controlling influences in their own right—and we will have to deal with them, too. Keep in mind, though, that we need control only three per cent of the energy surface—only three per cent—to tip the entire structure over into our self-sustaining system.”",
+    "as": "b168"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b168",
+    "role": "Body",
+    "text": "Pardot Kynes needed to control only three percent of Arrakis’s energy surface to tip the entire planetary system into a new equilibrium. A well-structured Angstrom template works the same way: define Body cleanly, declare only the minimal deltas on each semantic role, and the entire publication locks into typographic harmony.",
+    "as": "b169"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b169",
+    "role": "Heading2",
+    "text": "The 15-Role Core Contract & Lossless --strict Swaps",
+    "as": "b170"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b170",
+    "role": "Context",
+    "text": "Book II, Ch. 25 — Irulan explains how a single choice of words reshapes the entire terrain of prophecy.",
+    "as": "b171"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b171",
+    "role": "SpecimenProse",
+    "text": "Muad’Dib could indeed see the Future, but you must understand the limits of this power. Think of sight. You have eyes, yet cannot see without light. If you are on the floor of a valley, you cannot see beyond your valley. Just so, Muad’Dib could not always choose to look across the mysterious terrain. He tells us that a single obscure decision of prophecy, perhaps the choice of one word over another, could change the entire aspect of the future. He tells us “The vision of time is broad, but when you pass through it, time becomes a narrow door.” And always, he fought the temptation to choose a clear, safe course, warning “That path leads ever down into stagnation.”",
+    "as": "b172"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b172",
+    "role": "Body",
+    "text": "All four starter templates shipped with Angstrom Text—Proposal, Engineering Report, Essay, and Notes—implement a shared 15-role core contract: Title, Subtitle, Meta, Heading, Heading2, Heading3, Body, Point, Callout, Finding, Quote, Caption, TableCaption, FigureCaption, and Note. Any document authored solely with those 15 roles transforms losslessly across every conforming template in one click or one CLI call.",
+    "as": "b173"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b173",
+    "role": "Body",
+    "text": "When a target template omits a specialized role or named page, angstrom template migrates those paragraphs cleanly to Body and reports every affected block ID on stderr (or in structured --json output). Pass --strict to enforce zero-loss contracts in CI or scripts: if any role would fall back to Body or any named page would reset, Angstrom exits with code 3 and writes nothing.",
+    "as": "b174"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b174",
+    "role": "Heading2",
+    "text": "Atomic Batch Authoring & Export Pipelines",
+    "as": "b175"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b175",
+    "role": "Context",
+    "text": "Book III, Ch. 48 — In the ruined Residency of Arrakeen, Paul claims absolute control over the spice and Jessica delivers the closing verdict of history.",
+    "as": "b176"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b176",
+    "role": "SpecimenProse",
+    "text": "“Do it!” Paul barked. “The power to destroy a thing is the absolute control over it. You’ve agreed I have that power. We are not here to discuss or to negotiate or to compromise. You will obey my orders or suffer the immediate consequences!”",
+    "as": "b177"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b177",
+    "role": "SpecimenProse",
+    "text": "“Do you know so little of my son?” Jessica whispered. “See that princess standing there, so haughty and confident. They say she has pretensions of a literary nature. Let us hope she finds solace in such things; she’ll have little else.” A bitter laugh escaped Jessica. “Think on it, Chani: that princess will have the name, yet she’ll live as less than a concubine—never to know a moment of tenderness from the man to whom she’s bound. While we, Chani, we who carry the name of concubine—history will call us wives.”",
+    "as": "b178"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b178",
+    "role": "Body",
+    "text": "This entire manual was constructed headlessly through the angstrom CLI without hand-editing raw JSON layout or opening a word processor. The companion script examples/dune-typesetting-manual/build.sh demonstrates the full reproducible pipeline:",
+    "as": "b179"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b179",
+    "role": "RuleCode",
+    "text": "angstrom new base.angst dune-manual.template",
+    "as": "b180"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b180",
+    "role": "RuleCode",
+    "text": "angstrom apply --strict base.angst built.angst ops.json",
+    "as": "b181"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b181",
+    "role": "RuleCode",
+    "text": "angstrom numbers dune-manual.angst",
+    "as": "b182"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b182",
+    "role": "RuleCode",
+    "text": "angstrom outline dune-manual.angst",
+    "as": "b183"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b183",
+    "role": "RuleCode",
+    "text": "angstrom export-docx dune-manual.angst dune-manual.docx",
+    "as": "b184"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b184",
+    "role": "RuleCode",
+    "text": "angstrom export-angst dune-manual.angst dune-manual-portable.angst",
+    "as": "b185"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b185",
+    "role": "RuleCodeEnd",
+    "text": "scripts/page-images.sh dune-manual.angst preview/",
+    "as": "b186"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b186",
+    "role": "Finding",
+    "text": "Try it live: explore examples/same-words-four-worlds/ to see one 15-role Dune dossier transformed losslessly across five templates with --strict, or open examples/practice/ with angstrom serve --file to edit rules live and watch pages reflow in under a millisecond.",
+    "as": "b187"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b187",
+    "role": "Break",
+    "text": "",
+    "as": "b188"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$b188",
+    "role": "Colophon",
+    "text": "COLOPHON — Set in Source Serif 4 and Source Sans 3 (SIL Open Font License 1.1) using Angstrom Text (.angst v2). All literary specimens are verbatim passages from Frank Herbert’s Dune (Book I: Dune, Book II: Muad’Dib, Book III: The Prophet, Appendix I, Appendix IV, and Cartographic Notes). Built atomically with angstrom new, angstrom apply, and angstrom export-docx.",
+    "as": "b189"
+  }
+]

@@ -1,0 +1,26 @@
+[
+  {
+    "kind": "italic",
+    "substring": "Poison in the point?",
+    "text_contains": "Jessica withdrew the blade from its sheath. How it glittered! She directed the p",
+    "occurrence": 1
+  },
+  {
+    "kind": "italic",
+    "substring": "Winds to seven or eight hundred kilometers an hour,",
+    "text_contains": "Winds to seven or eight hundred kilometers an hour, she thought. Adrenaline edgi",
+    "occurrence": 1
+  },
+  {
+    "kind": "italic",
+    "substring": "I must not fear,",
+    "text_contains": "Winds to seven or eight hundred kilometers an hour, she thought. Adrenaline edgi",
+    "occurrence": 1
+  },
+  {
+    "kind": "italic",
+    "substring": "Fear is the mind-killer.",
+    "text_contains": "Winds to seven or eight hundred kilometers an hour, she thought. Adrenaline edgi",
+    "occurrence": 1
+  }
+]

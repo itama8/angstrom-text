@@ -1,0 +1,110 @@
+[
+  {
+    "op": "style",
+    "id": "p1",
+    "role": "Title"
+  },
+  {
+    "op": "edit",
+    "id": "p1",
+    "text": "Practice 02 · Derived Counters & Parallel Streams"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "p1",
+    "role": "Heading",
+    "text": "The Circular Spice-Water Cycle (Appendix I)",
+    "as": "e1"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$e1",
+    "role": "Body",
+    "text": "Now they had the circular relationship: little maker to pre-spice mass; little maker to shai-hulud; shai-hulud to scatter the spice upon which fed microscopic creatures called sand plankton; the sand plankton, food for shai-hulud, growing, burrowing, becoming little makers.",
+    "as": "e2"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$e2",
+    "role": "Heading2",
+    "text": "Fixing the Downwind Slipface",
+    "as": "e3"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$e3",
+    "role": "Stage",
+    "text": "Poverty grass anchors movable sand grains along the downwind face.",
+    "as": "e4"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$e4",
+    "role": "Body",
+    "text": "Downwind sides of old dunes provided the first plantation areas. The Fremen aimed first for a cycle of poverty grass with peatlike hair cilia to intertwine, mat and fix the dunes by depriving the wind of its big weapon: movable grains.",
+    "as": "e5"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$e5",
+    "role": "Heading2",
+    "text": "Raising Barrier Dunes",
+    "as": "e6"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$e6",
+    "role": "Stage",
+    "text": "Prevailing westerlies build anchored barrier sifs over 1,500 meters high.",
+    "as": "e7"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$e7",
+    "role": "Body",
+    "text": "Adaptive zones were laid out in the deep south far from Harkonnen watchers. The mutated poverty grasses were planted first along the downwind (slipface) of the chosen dunes that stood across the path of the prevailing westerlies. With the downwind face anchored, the windward face grew higher and higher and the grass was moved to keep pace. Giant sifs (long dunes with sinuous crests) of more than 1,500 meters height were produced this way.",
+    "as": "e8"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$e8",
+    "role": "Heading",
+    "text": "The Ecological Principle (Appendix I)",
+    "as": "e9"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$e9",
+    "role": "Stage",
+    "text": "Over 200 food plant species establish a closed, self-sustaining equilibrium.",
+    "as": "e10"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$e10",
+    "role": "Body",
+    "text": "“The thing the ecologically illiterate don’t realize about an ecosystem,” Kynes said, “is that it’s a system. A system! A system maintains a certain fluid stability that can be destroyed by a misstep in just one niche. A system has order, a flowing from point to point. If something dams that flow, order collapses. The untrained might miss that collapse until it was too late. That’s why the highest function of ecology is the understanding of consequences.”",
+    "as": "e11"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$e11",
+    "role": "Heading2",
+    "text": "Try These Edits Live",
+    "as": "e12"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$e12",
+    "role": "Prompt",
+    "text": "Change Stage’s marker from \"Phase 1:\" to \"Phase 1.1:\": watch it automatically bind to Heading (1.) and restart per chapter (Phase 1.1:, Phase 1.2:, Phase 2.1:).",
+    "as": "e13"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$e13",
+    "role": "Prompt",
+    "text": "Run angstrom numbers 02-markers-ecology.angst to inspect every derived counter with zero numbers stored in paragraph text.",
+    "as": "e14"
+  }
+]

@@ -1143,7 +1143,7 @@ fn apply_aliases_let_insertions_read_in_order() {
         .iter()
         .filter_map(|block| match block {
             angstrom_engine::Block::Paragraph(paragraph) => Some(paragraph.text.as_str()),
-            angstrom_engine::Block::Table(_) => None,
+            angstrom_engine::Block::Table(_) | angstrom_engine::Block::Generated(_) => None,
         })
         .collect();
     assert_eq!(texts, vec!["Report", "First", "Second"]);

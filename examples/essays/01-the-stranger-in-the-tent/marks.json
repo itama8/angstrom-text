@@ -1,0 +1,68 @@
+[
+  {
+    "kind": "italic",
+    "substring": "Here’s an important fact.",
+    "text_contains": "But he felt nothing except: Here’s an important fact.",
+    "occurrence": 1
+  },
+  {
+    "kind": "italic",
+    "substring": "Now is the time to carry out my father’s wish,",
+    "text_contains": "Paul stared into the tent’s darkness at the dimly discerned movements of his mot",
+    "occurrence": 1
+  },
+  {
+    "kind": "italic",
+    "substring": "I must give her his message now while she has time for grief. Grief would inconvenience us later.",
+    "text_contains": "Paul stared into the tent’s darkness at the dimly discerned movements of his mot",
+    "occurrence": 1
+  },
+  {
+    "kind": "italic",
+    "substring": "What a stupid waste of the body’s water!",
+    "text_contains": "She brushed the tears coursing down her cheeks, thought: What a stupid waste of ",
+    "occurrence": 1
+  },
+  {
+    "kind": "italic",
+    "substring": "Leto, my Leto,",
+    "text_contains": "She brushed the tears coursing down her cheeks, thought: What a stupid waste of ",
+    "occurrence": 1
+  },
+  {
+    "kind": "italic",
+    "substring": "What terrible things we do to those we love!",
+    "text_contains": "She brushed the tears coursing down her cheeks, thought: What a stupid waste of ",
+    "occurrence": 1
+  },
+  {
+    "kind": "italic",
+    "substring": "I have no grief,",
+    "text_contains": "Paul heard his mother’s grief and felt the emptiness within himself. I have no g",
+    "occurrence": 1
+  },
+  {
+    "kind": "italic",
+    "substring": "Why? Why?",
+    "text_contains": "Paul heard his mother’s grief and felt the emptiness within himself. I have no g",
+    "occurrence": 1
+  },
+  {
+    "kind": "italic",
+    "substring": "There’s no more childhood in his voice,",
+    "text_contains": "There’s no more childhood in his voice, she thought. And she said: “I hoped the ",
+    "occurrence": 1
+  },
+  {
+    "kind": "italic",
+    "substring": "They’ve prepared a way for us in the desert,",
+    "text_contains": "They’ve prepared a way for us in the desert, Jessica told herself. But how can h",
+    "occurrence": 1
+  },
+  {
+    "kind": "italic",
+    "substring": "But how can he know of the Missionaria Protectiva?",
+    "text_contains": "They’ve prepared a way for us in the desert, Jessica told herself. But how can h",
+    "occurrence": 1
+  }
+]

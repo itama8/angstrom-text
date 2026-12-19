@@ -75,6 +75,7 @@ fn block_id(block: &Block) -> &str {
     match block {
         Block::Paragraph(paragraph) => &paragraph.id,
         Block::Table(table) => &table.id,
+        Block::Generated(generated) => &generated.id,
     }
 }
 
@@ -82,6 +83,7 @@ fn block_page(block: &Block) -> Option<&str> {
     match block {
         Block::Paragraph(paragraph) => paragraph.page.as_deref(),
         Block::Table(table) => table.page.as_deref(),
+        Block::Generated(generated) => generated.page.as_deref(),
     }
 }
 
@@ -107,6 +109,9 @@ impl IdAllocator {
                             }
                         }
                     }
+                }
+                Block::Generated(generated) => {
+                    used.insert(generated.id.clone());
                 }
             }
         }
@@ -1116,6 +1121,7 @@ mod tests {
                     }
                     v
                 }
+                Block::Generated(g) => vec![g.id.clone()],
             })
             .collect();
         assert_eq!(ids.len(), 1 + 1 + 3 + 1);

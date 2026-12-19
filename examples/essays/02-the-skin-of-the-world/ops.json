@@ -1,0 +1,761 @@
+[
+  {
+    "op": "style",
+    "id": "p1",
+    "role": "Title"
+  },
+  {
+    "op": "edit",
+    "id": "p1",
+    "text": "The Skin of the World"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "p1",
+    "role": "Subtitle",
+    "text": "Arrakis Felt Through Thirst, Flesh, and Metaphor — Selected Passages from Dune",
+    "as": "x1"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x1",
+    "role": "Meta",
+    "text": "Frank Herbert · Arranged from Books I, II, and III",
+    "as": "x2"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x2",
+    "role": "Callout",
+    "text": "“Arrakis teaches the attitude of the knife—chopping off what’s incomplete and saying: ‘Now, it’s complete because it’s ended here.’”",
+    "as": "x3"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x3",
+    "role": "Heading",
+    "text": "Rumor of a Dry World",
+    "as": "x4"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x4",
+    "role": "Heading2",
+    "text": "Book I · Chapter 4",
+    "as": "x5"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x5",
+    "role": "Caption",
+    "text": "Castle Caladan, before the Atreides leave their ocean home. Thufir Hawat briefs Paul on Arrakis, and Paul recalls the Reverend Mother’s words.",
+    "as": "x6"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x6",
+    "role": "Dialogue",
+    "text": "“That’s too cautious a word: bad. Those storms build up across six or seven thousand kilometers of flatlands, feed on anything that can give them a push—coriolis force, other storms, anything that has an ounce of energy in it. They can blow up to seven hundred kilometers an hour, loaded with everything loose that’s in their way—sand, dust, everything. They can eat flesh off bones and etch the bones to slivers.”",
+    "as": "x7"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x7",
+    "role": "Body",
+    "text": "Paul swallowed, suddenly aware of the moisture in his mouth, remembering a dream of thirst. That people could want so for water they had to recycle their body moisture struck him with a feeling of desolation. “Water’s precious there,” he said.",
+    "as": "x8"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x8",
+    "role": "Dialogue",
+    "text": "“You’ll learn about the funeral plains,” she’d said, “about the wilderness that is empty, the wasteland where nothing lives except the spice and the sandworms. You’ll stain your eyepits to reduce the sun glare. Shelter will mean a hollow out of the wind and hidden from view. You’ll ride upon your own two feet without ’thopter or groundcar or mount.”",
+    "as": "x9"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x9",
+    "role": "Body",
+    "text": "And Paul had been caught more by her tone—singsong and wavering—than by her words.",
+    "as": "x10"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x10",
+    "role": "Break",
+    "text": "",
+    "as": "x11"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x11",
+    "role": "Heading",
+    "text": "Arrival in Arrakeen",
+    "as": "x12"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x12",
+    "role": "Heading2",
+    "text": "Book I · Chapter 7",
+    "as": "x13"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x13",
+    "role": "Caption",
+    "text": "Jessica’s first afternoon inside the stone Residency of Arrakeen, meeting the Fremen housekeeper Mapes.",
+    "as": "x14"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x14",
+    "role": "Lead",
+    "text": "Jessica stood in the center of the hall. She moved in a slow turn, looking up and around at shadowed carvings, crannies and deeply recessed windows. This giant anachronism of a room reminded her of the Sisters’ Hall at her Bene Gesserit school. But at the school the effect had been of warmth. Here, all was bleak stone.",
+    "as": "x15"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x15",
+    "role": "Body",
+    "text": "They heightened her feelings of confusion. She shuddered, glanced at the slit windows high overhead. It was still early afternoon here, and in these latitudes the sky looked black and cold—so much darker than the warm blue of Caladan. A pang of homesickness throbbed through her.",
+    "as": "x16"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x16",
+    "role": "Body",
+    "text": "Jessica whirled, stared down at a knobby, gray-haired woman in a shapeless sack dress of bondsman brown. The woman looked as wrinkled and desiccated as any member of the mob that had greeted them along the way from the landing field that morning. Every native she had seen on this planet, Jessica thought, looked prune dry and undernourished. Yet, Leto had said they were strong and vital. And there were the eyes, of course—that wash of deepest, darkest blue without any white—secretive, mysterious. Jessica forced herself not to stare.",
+    "as": "x17"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x17",
+    "role": "Dialogue",
+    "text": "“Only a water-seller, my Lady. But you’ve no need to interest yourself in such as they. The cistern here holds fifty thousand liters and it’s always kept full.” She glanced down at her dress. “Why, you know, my Lady, I don’t even have to wear my stillsuit here?” She cackled. “And me not even dead!”",
+    "as": "x18"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x18",
+    "role": "Body",
+    "text": "Slowly, Mapes reached into the neck of her dress, brought out a dark sheath. A black handle with deep finger ridges protruded from it. She took sheath in one hand and handle in the other, withdrew a milk-white blade, held it up. The blade seemed to shine and glitter with a light of its own. It was double-edged like a kindjal and the blade was perhaps twenty centimeters long.",
+    "as": "x19"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x19",
+    "role": "Body",
+    "text": "Mapes returned knife to sheath, said: “This is an unfixed blade, my Lady. Keep it near you. More than a week away from flesh and it begins to disintegrate. It’s yours, a tooth of shai-hulud, for as long as you live.”",
+    "as": "x20"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x20",
+    "role": "Body",
+    "text": "With a gasp, Mapes dropped the sheathed knife into Jessica’s hand, tore open the brown bodice, wailing: “Take the water of my life!”",
+    "as": "x21"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x21",
+    "role": "Body",
+    "text": "Jessica withdrew the blade from its sheath. How it glittered! She directed the point toward Mapes, saw a fear greater than death-panic come over the woman. Poison in the point? Jessica wondered. She tipped up the point, drew a delicate scratch with the blade’s edge above Mapes’ left breast. There was a thick welling of blood that stopped almost immediately. Ultrafast coagulation, Jessica thought. A moisture-conserving mutation?",
+    "as": "x22"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x22",
+    "role": "Dialogue",
+    "text": "“Ah, no! The body’s water is scant enough ’thout gushing a wasteful lot of it into the air. You did the thing right.”",
+    "as": "x23"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x23",
+    "role": "Body",
+    "text": "And Jessica, noting the words and manner, caught the deeper implications in the phrase, “the body’s water.” Again she felt a sense of oppression at the importance of water on Arrakis.",
+    "as": "x24"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x24",
+    "role": "Heading2",
+    "text": "Book I · Chapter 8",
+    "as": "x25"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x25",
+    "role": "Caption",
+    "text": "From a window of the Residency, Dr. Yueh watches townspeople pass the twenty date palms fenced behind the house shield.",
+    "as": "x26"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x26",
+    "role": "Lead",
+    "text": "Jessica crossed to his side, looked to the left toward the front of the house where Yueh’s attention was focused. A line of twenty palm trees grew there, the ground beneath them swept clean, barren. A screen fence separated them from the road upon which robed people were passing. Jessica detected a faint shimmering in the air between her and the people—a house shield—and went on to study the passing throng, wondering why Yueh found them so absorbing.",
+    "as": "x27"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x27",
+    "role": "Body",
+    "text": "The pattern emerged and she put a hand to her cheek. The way the passing people looked at the palm trees! She saw envy, some hate…even a sense of hope. Each person raked those trees with a fixity of expression.",
+    "as": "x28"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x28",
+    "role": "Dialogue",
+    "text": "“Do you know what they’re thinking?” Yueh asked.",
+    "as": "x29"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x29",
+    "role": "Dialogue",
+    "text": "“You profess to read minds?” she asked.",
+    "as": "x30"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x30",
+    "role": "Dialogue",
+    "text": "“Those minds,” he said. “They look at those trees and they think: ‘There are one hundred of us.’ That’s what they think.”",
+    "as": "x31"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x31",
+    "role": "Body",
+    "text": "She turned a puzzled frown on him. “Why?”",
+    "as": "x32"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x32",
+    "role": "Dialogue",
+    "text": "“Those are date palms,” he said. “One date palm requires forty liters of water a day. A man requires but eight liters. A palm, then, equals five men. There are twenty palms out there—one hundred men.”",
+    "as": "x33"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x33",
+    "role": "Dialogue",
+    "text": "“But some of those people look at the trees hopefully.”",
+    "as": "x34"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x34",
+    "role": "Dialogue",
+    "text": "“They but hope some dates will fall, except it’s the wrong season.”",
+    "as": "x35"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x35",
+    "role": "Break",
+    "text": "",
+    "as": "x36"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x36",
+    "role": "Heading",
+    "text": "Night, Thirst, and Storm",
+    "as": "x37"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x37",
+    "role": "Heading2",
+    "text": "Book I · Chapter 13",
+    "as": "x38"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x38",
+    "role": "Caption",
+    "text": "Duke Leto stands outside before dawn looking over the Arrakeen basin.",
+    "as": "x39"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x39",
+    "role": "Lead",
+    "text": "A predawn hush had come over the desert basin. He looked up. Straight overhead, the stars were a sequin shawl flung over blue-black. Low on the southern horizon, the night’s second moon peered through a thin dust haze—an unbelieving moon that looked at him with a cynical light.",
+    "as": "x40"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x40",
+    "role": "Heading2",
+    "text": "Book II · Chapter 23",
+    "as": "x41"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x41",
+    "role": "Caption",
+    "text": "Paul and Jessica wait out a sandstorm buried inside their stilltent, then dig out into the desert night.",
+    "as": "x42"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x42",
+    "role": "Lead",
+    "text": "The undemanding emptiness of her words helped restore some of his calm. His mind focused on the storm as he had seen it begin through the transparent end of their stilltent—cold dribbles of sand crossing the basin, then runnels and tails furrowing the sky. He had looked up to a rock spire, seen it change shape under the blast, becoming a low, cheddar-colored wedge. Sand funneled into their basin had shadowed the sky with dull curry, then blotted out all light as the tent was covered.",
+    "as": "x43"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x43",
+    "role": "Body",
+    "text": "Tent bows had creaked once as they accepted the pressure, then—silence broken only by the dim bellows wheezing of their sand snorkel pumping air from the surface.",
+    "as": "x44"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x44",
+    "role": "Body",
+    "text": "He found his stillsuit’s watertube in its clip at his neck, drew a warm swallow into his mouth, and he thought that here he truly began an Arrakeen existence—living on reclaimed moisture from his own breath and body. It was flat and tasteless water, but it soothed his throat.",
+    "as": "x45"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x45",
+    "role": "Body",
+    "text": "Jessica heard Paul drinking, felt the slickness of her own stillsuit clinging to her body, but she refused to accept her thirst. To accept it would require awakening fully into the terrible necessities of Arrakis where they must guard even fractional traces of moisture, hoarding the few drops in the tent’s catchpockets, begrudging a breath wasted on the open air.",
+    "as": "x46"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x46",
+    "role": "Body",
+    "text": "Now she saw only the circle of stars. They were like the luminous tips of weapons aimed down at her. A shower of meteors crossed her patch of night. The meteors seemed to her like a warning, like tiger stripes, like luminous grave slats clabbering her blood. And she felt the chill of the price on their heads.",
+    "as": "x47"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x47",
+    "role": "Heading2",
+    "text": "Book II · Chapter 25",
+    "as": "x48"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x48",
+    "role": "Caption",
+    "text": "Pursued by Harkonnen ornithopters, Paul banks their craft directly into the boiling wall of a Coriolis storm.",
+    "as": "x49"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x49",
+    "role": "Lead",
+    "text": "Paul stubbed the wings, banked hard left into the deceptively slow boiling of the storm wall, felt his cheeks pull in the G-force.",
+    "as": "x50"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x50",
+    "role": "Body",
+    "text": "They appeared to glide into a slow clouding of dust that grew heavier and heavier until it blotted out the desert and the moon. The aircraft became a long, horizontal whisper of darkness lighted only by the green luminosity of the instrument panel.",
+    "as": "x51"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x51",
+    "role": "Body",
+    "text": "Through Jessica’s mind flashed all the warnings about such storms—that they cut metal like butter, etched flesh to bone and ate away the bones. She felt the buffeting of dust-blanketed wind. It twisted them as Paul fought the controls. She saw him chop the power, felt the ship buck. The metal around them hissed and trembled.",
+    "as": "x52"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x52",
+    "role": "Beat",
+    "text": "But she could feel them sinking deeper into the maelstrom.",
+    "as": "x53"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x53",
+    "role": "Body",
+    "text": "Paul sent the wings to their full soaring length, heard them creak with the strain. He kept his eyes fixed on the instruments, gliding by instinct, fighting for altitude.",
+    "as": "x54"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x54",
+    "role": "Beat",
+    "text": "The sound of their passage diminished.",
+    "as": "x55"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x55",
+    "role": "Body",
+    "text": "Jessica had the eerie feeling that they were standing still, that all motion was external. A vague tan flowing against the windows, a rumbling hiss reminded her of the powers around them.",
+    "as": "x56"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x56",
+    "role": "Body",
+    "text": "Winds to seven or eight hundred kilometers an hour, she thought. Adrenaline edginess gnawed at her. I must not fear, she told herself, mouthing the words of the Bene Gesserit litany. Fear is the mind-killer.",
+    "as": "x57"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x57",
+    "role": "Beat",
+    "text": "Slowly her long years of training prevailed.",
+    "as": "x58"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x58",
+    "role": "Break",
+    "text": "",
+    "as": "x59"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x59",
+    "role": "Heading",
+    "text": "Noon in the Open Erg",
+    "as": "x60"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x60",
+    "role": "Heading2",
+    "text": "Book II · Chapter 30",
+    "as": "x61"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x61",
+    "role": "Caption",
+    "text": "Left in the deep desert without water or stillsuit by Harkonnen troopers, Planetologist Liet-Kynes crawls across a dune crest under the noon sun.",
+    "as": "x62"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x62",
+    "role": "Lead",
+    "text": "The man crawled across a dune top. He was a mote caught in the glare of the noon sun. He was dressed only in torn remnants of a jubba cloak, his skin bare to the heat through the tatters. The hood had been ripped from the cloak, but the man had fashioned a turban from a torn strip of cloth. Wisps of sandy hair protruded from it, matched by a sparse beard and thick brows. Beneath the blue-within-blue eyes, remains of a dark stain spread down to his cheeks. A matted depression across mustache and beard showed where a stillsuit tube had marked out its path from nose to catchpockets.",
+    "as": "x63"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x63",
+    "role": "Body",
+    "text": "The man stopped half across the dune crest, arms stretched down the slipface. Blood had clotted on his back and on his arms and legs. Patches of yellow-gray sand clung to the wounds. Slowly, he brought his hands under him, pushed himself to his feet, stood there swaying. And even in this almost-random action there remained a trace of once-precise movement.",
+    "as": "x64"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x64",
+    "role": "Dialogue",
+    "text": "“I am Liet-Kynes,” he said, addressing himself to the empty horizon, and his voice was a hoarse caricature of the strength it had known. “I am His Imperial Majesty’s Planetologist,” he whispered, “planetary ecologist for Arrakis. I am steward of this land.”",
+    "as": "x65"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x65",
+    "role": "Body",
+    "text": "He tried to think of moisture in the air—grass covering this dune…open water somewhere beneath him, a long qanat flowing with water open to the sky except in text illustrations. Open water…irrigation water…it took five thousand cubic meters of water to irrigate one hectare of land per growing season, he remembered.",
+    "as": "x66"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x66",
+    "role": "Body",
+    "text": "The thought of that water beneath him was maddening. He imagined it now—sealed off in strata of porous rock by the leathery half-plant, half-animal little makers—and the thin rupture that was pouring a cool stream of clearest, pure, liquid, soothing water into….",
+    "as": "x67"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x67",
+    "role": "Body",
+    "text": "He could feel frustration sapping what little strength remained to him. Water so near—only a hundred meters or so beneath him; a worm sure to come, but no way to trap it on the surface and use it.",
+    "as": "x68"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x68",
+    "role": "Body",
+    "text": "Every Fremen knew the sound, could distinguish it immediately from the noises of worms or other desert life. Somewhere beneath him, the pre-spice mass had accumulated enough water and organic matter from the little makers, had reached the critical stage of wild growth. A gigantic bubble of carbon dioxide was forming deep in the sand, heaving upward in an enormous “blow” with a dust whirlpool at its center. It would exchange what had been formed deep in the sand for whatever lay on the surface.",
+    "as": "x69"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x69",
+    "role": "Break",
+    "text": "",
+    "as": "x70"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x70",
+    "role": "Heading",
+    "text": "Shai-Hulud",
+    "as": "x71"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x71",
+    "role": "Heading2",
+    "text": "Book I · Chapter 15",
+    "as": "x72"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x72",
+    "role": "Caption",
+    "text": "Duke Leto, Paul, and Liet-Kynes circle in an ornithopter above a stranded spice crawler as a sandworm breaches beneath it.",
+    "as": "x73"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x73",
+    "role": "Lead",
+    "text": "Paul, crushed into a corner beside a window, stared down at the silent machine on the sand. The wormsign had broken off about four hundred meters from the crawler. And now, there appeared to be turbulence in the sand around the factory.",
+    "as": "x74"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x74",
+    "role": "Dialogue",
+    "text": "“The worm is now beneath the crawler,” Kynes said. “You are about to witness a thing few have seen.”",
+    "as": "x75"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x75",
+    "role": "Body",
+    "text": "Flecks of dust shadowed the sand around the crawler now. The big machine began to tip down to the right. A gigantic sand whirlpool began forming there to the right of the crawler. It moved faster and faster. Sand and dust filled the air now for hundreds of meters around.",
+    "as": "x76"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x76",
+    "role": "Beat",
+    "text": "Then they saw it!",
+    "as": "x77"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x77",
+    "role": "Body",
+    "text": "A wide hole emerged from the sand. Sunlight flashed from glistening white spokes within it. The hole’s diameter was at least twice the length of the crawler, Paul estimated. He watched as the machine slid into that opening in a billow of dust and sand. The hole pulled back.",
+    "as": "x78"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x78",
+    "role": "Dialogue",
+    "text": "“Gods, what a monster!” muttered a man beside Paul.",
+    "as": "x79"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x79",
+    "role": "Beat",
+    "text": "In the silence that followed, they heard Kynes.",
+    "as": "x80"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x80",
+    "role": "Litany",
+    "text": "“Bless the Maker and His water,” Kynes murmured. “Bless the coming and going of Him. May His passage cleanse the world. May He keep the world for His people.”",
+    "as": "x81"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x81",
+    "role": "Heading2",
+    "text": "Book III · Chapter 42",
+    "as": "x82"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x82",
+    "role": "Caption",
+    "text": "Paul stands alone on foot in the path of a wild sandworm summoned by his thumper, waiting with maker hooks to mount it.",
+    "as": "x83"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x83",
+    "role": "Lead",
+    "text": "The thing was only minutes away now, filling the morning with the friction-hissing of its passage. Its great teeth within the cavern-circle of its mouth spread like some enormous flower. The spice odor from it dominated the air.",
+    "as": "x84"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x84",
+    "role": "Body",
+    "text": "Now the thumper’s deep drumming blended with the hiss of the approaching worm. Paul breathed deeply, smelling mineral bitterness of sand even through his filters. The wild maker, the old man of the desert, loomed almost on him. Its cresting front segments threw a sandwave that would sweep across his knees.",
+    "as": "x85"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x85",
+    "role": "Thought",
+    "text": "Come up, you lovely monster, he thought. Up. You hear me calling. Come up. Come up.",
+    "as": "x86"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x86",
+    "role": "Body",
+    "text": "The wave lifted his feet. Surface dust swept across him. He steadied himself, his world dominated by the passage of that sand-clouded curving wall, that segmented cliff, the ring lines sharply defined in it.",
+    "as": "x87"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x87",
+    "role": "Body",
+    "text": "Paul lifted his hooks, sighted along them, leaned in. He felt them bite and pull. He leaped upward, planting his feet against that wall, leaning out against the clinging barbs. This was the true instant of the testing: if he had planted the hooks correctly at the leading edge of a ring segment, opening the segment, the worm would not roll down and crush him.",
+    "as": "x88"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x88",
+    "role": "Body",
+    "text": "The worm slowed. It glided across the thumper, silencing it. Slowly, it began to roll—up, up—bringing those irritant barbs as high as possible, away from the sand that threatened the soft inner lapping of its ring segment.",
+    "as": "x89"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x89",
+    "role": "Body",
+    "text": "Paul found himself riding upright atop the worm. He felt exultant, like an emperor surveying his world. He suppressed a sudden urge to cavort there, to turn the worm, to show off his mastery of this creature.",
+    "as": "x90"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x90",
+    "role": "Break",
+    "text": "",
+    "as": "x91"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x91",
+    "role": "Heading",
+    "text": "Inside the Stone",
+    "as": "x92"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x92",
+    "role": "Heading2",
+    "text": "Book II · Chapter 29",
+    "as": "x93"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x93",
+    "role": "Caption",
+    "text": "Crossing moonlit open sand on foot, Paul teaches Jessica the broken stride that disguises human footsteps as wind.",
+    "as": "x94"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x94",
+    "role": "Dialogue",
+    "text": "“We must walk without rhythm,” Paul said and he called up memory of men walking the sand…both prescient memory and real memory.",
+    "as": "x95"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x95",
+    "role": "Body",
+    "text": "Jessica studied his progress for ten steps, followed, imitating him. She saw the sense of it: they must sound like the natural shifting of sand…like the wind. But muscles protested this unnatural, broken pattern: Step…drag…drag…step…step…wait…drag…step….",
+    "as": "x96"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x96",
+    "role": "Body",
+    "text": "They moved in a moonlit bowl punctured by that hollowed thumping. Down and up through spilling dunes: step…drag…wait…step…. Across pea sand that rolled under their feet: drag…wait…step….",
+    "as": "x97"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x97",
+    "role": "Heading2",
+    "text": "Book III · Chapter 41",
+    "as": "x98"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x98",
+    "role": "Caption",
+    "text": "Two years later, resting alone in a Fremen sietch cavern while Paul faces his sandrider test.",
+    "as": "x99"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x99",
+    "role": "Lead",
+    "text": "Jessica sat in her resting chamber, catching a moment of quiet between the night’s classes. It was a pleasant chamber, but not as large as the one she had enjoyed in Sietch Tabr before their flight from the pogrom. Still, this place had thick rugs on the floor, soft cushions, a low coffee table near at hand, multicolored hangings on the walls, and soft yellow glowglobes overhead. The room was permeated with the distinctive acrid furry odor of a Fremen sietch that she had come to associate with a sense of security.",
+    "as": "x100"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x100",
+    "role": "Body",
+    "text": "Yet she knew she would never overcome a feeling of being in an alien place. It was the harshness that the rugs and hangings attempted to conceal.",
+    "as": "x101"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x101",
+    "role": "Body",
+    "text": "A dark hand inserted itself through the hangings beside her, deposited a cup upon the table and withdrew. From the cup arose the aroma of spiced coffee.",
+    "as": "x102"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x102",
+    "role": "Thought",
+    "text": "An offering from the birth celebration, Jessica thought.",
+    "as": "x103"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x103",
+    "role": "Body",
+    "text": "She took the coffee and sipped it, smiling at herself. In what other society of our universe, she asked herself, could a person of my station accept an anonymous drink and quaff that drink without fear? I could alter any poison now before it did me harm, of course, but the donor doesn’t realize this.",
+    "as": "x104"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x104",
+    "role": "Body",
+    "text": "She drained the cup, feeling the energy and lift of its contents—hot and delicious.",
+    "as": "x105"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x105",
+    "role": "Body",
+    "text": "And she wondered what other society would have such a natural regard for her privacy and comfort that the giver would intrude only enough to deposit the gift and not inflict her with the donor? Respect and love had sent the gift—with only a slight tinge of fear.",
+    "as": "x106"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x106",
+    "role": "Body",
+    "text": "Another element of the incident forced itself into her awareness: she had thought of coffee and it had appeared. There was nothing of telepathy here, she knew. It was the tau, the oneness of the sietch community, a compensation from the subtle poison of the spice diet they shared. The great mass of the people could never hope to attain the enlightenment the spice seed brought to her; they had not been trained and prepared for it. Their minds rejected what they could not understand or encompass. Still they felt and reacted sometimes like a single organism.",
+    "as": "x107"
+  }
+]

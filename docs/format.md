@@ -114,6 +114,24 @@ Every block has a unique, non-empty `id`. Ids are stable across edits and anchor
 - `value` *(optional)* — a typed scalar: boolean, finite number, or string, stored alongside the cell's rendered paragraphs.
 - `paragraphs` — non-empty array of paragraph objects (same shape as top-level paragraphs, without `type`). Each paragraph id is unique document-wide.
 
+### Generated contents and lists
+
+```json
+{ "type": "generated", "id": "gen1", "kind": "toc", "levels": [1, 3] }
+```
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `type` | `"generated"` | Live block whose entries are derived, never stored. |
+| `id` | string | Unique across the whole document. |
+| `kind` | string | `"toc"` (table of contents), `"lot"` (list of tables), or `"lof"` (list of figures). |
+| `title` | string *(optional)* | Overrides the default heading ("Table of Contents", "List of Tables", "List of Figures"). |
+| `levels` | array *(optional)* | For `toc`: `[from, to]` inclusive heading levels, default `[1, 3]`. Headings map `Heading`→1, `Heading2`/`Subheading`→2, `Heading3`→3, `Heading4`→4, `Heading5`→5. |
+| `label` | string *(optional)* | For `lot`/`lof`: caption prefix to match, default `"Table"` / `"Figure"`. Matches `TableCaption`/`FigureCaption` roles, or `Caption` paragraphs whose marker/text starts with the label. |
+| `page` | string *(optional)* | Named page rule. |
+
+Entries carry the target paragraph's derived marker, text, heading level, and target id. Page numbers are supplied by the host's pagination. In Word exports a generated block becomes a dirty `TOC` field (`\o "1-3"` for contents, `\c "Table"` / `\c "Figure"` for lists) inside a structured document tag, with heading outline levels on the matching role styles.
+
 ---
 
 ## Inline marks

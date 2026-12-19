@@ -1,0 +1,831 @@
+[
+  {
+    "op": "style",
+    "id": "p1",
+    "role": "Title"
+  },
+  {
+    "op": "edit",
+    "id": "p1",
+    "text": "Minds Made of Flesh"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "p1",
+    "role": "Subtitle",
+    "text": "Humanity After the Thinking Machines — Selected Passages from Dune",
+    "as": "x1"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x1",
+    "role": "Meta",
+    "text": "Frank Herbert · Arranged from Books I–III & Terminology of the Imperium",
+    "as": "x2"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x2",
+    "role": "Callout",
+    "text": "“Thou shalt not make a machine to counterfeit a human mind.”",
+    "as": "x3"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x3",
+    "role": "Heading",
+    "text": "The Great Revolt",
+    "as": "x4"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x4",
+    "role": "Heading2",
+    "text": "Book I · Chapter 1",
+    "as": "x5"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x5",
+    "role": "Caption",
+    "text": "Castle Caladan, immediately after Paul survives the gom jabbar test. Reverend Mother Mohiam explains why machines were destroyed and why the human schools exist.",
+    "as": "x6"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x6",
+    "role": "Lead",
+    "text": "Paul looked down at the hand that had known pain, then up to the Reverend Mother. The sound of her voice had contained a difference then from any other voice in his experience. The words were outlined in brilliance. There was an edge to them. He felt that any question he might ask her would bring an answer that could lift him out of his flesh-world into something greater.",
+    "as": "x7"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x7",
+    "role": "Dialogue",
+    "text": "“Why do you test for humans?” he asked.",
+    "as": "x8"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x8",
+    "role": "Dialogue",
+    "text": "“To set you free.”",
+    "as": "x9"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x9",
+    "role": "Dialogue",
+    "text": "“Once, men turned their thinking over to machines in the hope that this would set them free. But that only permitted other men with machines to enslave them.”",
+    "as": "x10"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x10",
+    "role": "Dialogue",
+    "text": "“‘Thou shalt not make a machine in the likeness of a man’s mind,’” Paul quoted.",
+    "as": "x11"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x11",
+    "role": "Dialogue",
+    "text": "“Right out of the Butlerian Jihad and the Orange Catholic Bible,” she said. “But what the O.C. Bible should’ve said is: ‘Thou shalt not make a machine to counterfeit a human mind.’ Have you studied the Mentat in your service?”",
+    "as": "x12"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x12",
+    "role": "Dialogue",
+    "text": "“I’ve studied with Thufir Hawat.”",
+    "as": "x13"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x13",
+    "role": "Dialogue",
+    "text": "“The Great Revolt took away a crutch,” she said. “It forced human minds to develop. Schools were started to train human talents.”",
+    "as": "x14"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x14",
+    "role": "Dialogue",
+    "text": "“Bene Gesserit schools?”",
+    "as": "x15"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x15",
+    "role": "Body",
+    "text": "She nodded. “We have two chief survivors of those ancient schools: the Bene Gesserit and the Spacing Guild. The Guild, so we think, emphasizes almost pure mathematics. Bene Gesserit performs another function.”",
+    "as": "x16"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x16",
+    "role": "Dialogue",
+    "text": "“Politics,” he said.",
+    "as": "x17"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x17",
+    "role": "Body",
+    "text": "The Reverend Mother returned her attention to Paul. “You did that on remarkably few clues,” she said. “Politics indeed. The original Bene Gesserit school was directed by those who saw the need of a thread of continuity in human affairs. They saw there could be no such continuity without separating human stock from animal stock—for breeding purposes.”",
+    "as": "x18"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x18",
+    "role": "Dialogue",
+    "text": "“The drug’s dangerous,” she said, “but it gives insight. When a Truthsayer’s gifted by the drug, she can look many places in her memory—in her body’s memory. We look down so many avenues of the past…but only feminine avenues.” Her voice took on a note of sadness. “Yet, there’s a place where no Truthsayer can see. We are repelled by it, terrorized. It is said a man will come one day and find in the gift of the drug his inward eye. He will look where we cannot—into both feminine and masculine pasts.”",
+    "as": "x19"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x19",
+    "role": "Dialogue",
+    "text": "“Your Kwisatz Haderach?”",
+    "as": "x20"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x20",
+    "role": "Dialogue",
+    "text": "“Yes, the one who can be many places at once: the Kwisatz Haderach. Many men have tried the drug…so many, but none has succeeded.”",
+    "as": "x21"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x21",
+    "role": "Dialogue",
+    "text": "“They tried and failed, all of them?”",
+    "as": "x22"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x22",
+    "role": "Dialogue",
+    "text": "“Oh, no.” She shook her head. “They tried and died.”",
+    "as": "x23"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x23",
+    "role": "Heading2",
+    "text": "Terminology of the Imperium",
+    "as": "x24"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x24",
+    "role": "Caption",
+    "text": "Imperial lexicon entries defining the Butlerian Jihad, Mentats, Bene Gesserit conditioning, and the Kwisatz Haderach.",
+    "as": "x25"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x25",
+    "role": "Lexicon",
+    "text": "JIHAD, BUTLERIAN: (see also Great Revolt)—the crusade against computers, thinking machines, and conscious robots begun in 201 B.G. and concluded in 108 B.G. Its chief commandment remains in the O.C. Bible as “Thou shalt not make a machine in the likeness of a human mind.”",
+    "as": "x26"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x26",
+    "role": "Lexicon",
+    "text": "MENTAT: that class of Imperial citizens trained for supreme accomplishments of logic. “Human computers.”",
+    "as": "x27"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x27",
+    "role": "Lexicon",
+    "text": "SAPHO: high-energy liquid extracted from barrier roots of Ecaz. Commonly used by Mentats who claim it amplifies mental powers. Users develop deep ruby stains on mouth and lips.",
+    "as": "x28"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x28",
+    "role": "Lexicon",
+    "text": "TRAINING: when applied to Bene Gesserit, this otherwise common term assumes special meaning, referring to that conditioning of nerve and muscle (see Bindu and Prana) which is carried to the last possible notch permitted by natural function.",
+    "as": "x29"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x29",
+    "role": "Lexicon",
+    "text": "KWISATZ HADERACH: “Shortening of the Way.” This is the label applied by the Bene Gesserit to the unknown for which they sought a genetic solution: a male Bene Gesserit whose organic mental powers would bridge space and time.",
+    "as": "x30"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x30",
+    "role": "Break",
+    "text": "",
+    "as": "x31"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x31",
+    "role": "Heading",
+    "text": "The Human Computers",
+    "as": "x32"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x32",
+    "role": "Heading2",
+    "text": "Book I · Chapter 6 & Chapter 4",
+    "as": "x33"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x33",
+    "role": "Caption",
+    "text": "Before leaving Caladan, Duke Leto reveals to Paul that he has been trained in secret as a Mentat; earlier, Paul recites the First Law of Mentat to Thufir Hawat.",
+    "as": "x34"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x34",
+    "role": "Dialogue",
+    "text": "“But I thought Mentat training had to start during infancy and the subject couldn’t be told because it might inhibit the early….” He broke off, all his past circumstances coming to focus in one flashing computation. “I see,” he said.",
+    "as": "x35"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x35",
+    "role": "Dialogue",
+    "text": "“A day comes,” the Duke said, “when the potential Mentat must learn what’s being done. It may no longer be done to him. The Mentat has to share in the choice of whether to continue or abandon the training. Some can continue; some are incapable of it. Only the potential Mentat can tell this for sure about himself.”",
+    "as": "x36"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x36",
+    "role": "Dialogue",
+    "text": "“You’ll be the Duke someday, Son,” his father said. “A Mentat Duke would be formidable indeed. Can you decide now…or do you need more time?”",
+    "as": "x37"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x37",
+    "role": "Dialogue",
+    "text": "“Formidable indeed,” the Duke murmured, and Paul saw the proud smile on his father’s face. The smile shocked Paul: it had a skull look on the Duke’s narrow features. Paul closed his eyes, feeling the terrible purpose reawaken within him. Perhaps being a Mentat is terrible purpose, he thought.",
+    "as": "x38"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x38",
+    "role": "Heading2",
+    "text": "Book I · Chapter 4",
+    "as": "x39"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x39",
+    "role": "Caption",
+    "text": "Paul repeats the First Law of Mentat in the training room of Castle Caladan.",
+    "as": "x40"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x40",
+    "role": "Dialogue",
+    "text": "“I think she got mad. She said the mystery of life isn’t a problem to solve, but a reality to experience. So I quoted the First Law of Mentat at her: ‘A process cannot be understood by stopping it. Understanding must move with the flow of the process, must join it and flow with it.’ That seemed to satisfy her.”",
+    "as": "x41"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x41",
+    "role": "Heading2",
+    "text": "Book I · Chapter 12 & Chapter 17",
+    "as": "x42"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x42",
+    "role": "Caption",
+    "text": "On Arrakis, Paul looks at the aging Mentat Thufir Hawat; later, Jessica confronts Hawat over his suspicion that she is the traitor.",
+    "as": "x43"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x43",
+    "role": "Lead",
+    "text": "Paul looked at his father, back to Hawat, suddenly conscious of the Mentat’s great age, aware that the old man had served three generations of Atreides. Aged. It showed in the rheumy shine of the brown eyes, in the cheeks cracked and burned by exotic weathers, in the rounded curve of the shoulders and the thin set of his lips with the cranberry-colored stain of sapho juice.",
+    "as": "x44"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x44",
+    "role": "Heading2",
+    "text": "Book I · Chapter 17",
+    "as": "x45"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x45",
+    "role": "Caption",
+    "text": "Jessica challenges Hawat’s faith in pure Mentat logic.",
+    "as": "x46"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x46",
+    "role": "Lead",
+    "text": "She sighed. “Thufir, I want you to examine your own emotional involvement in this. The natural human’s an animal without logic. Your projections of logic onto all affairs is unnatural, but suffered to continue for its usefulness. You’re the embodiment of logic—a Mentat. Yet, your problem solutions are concepts that, in a very real sense, are projected outside yourself, there to be studied and rolled around, examined from all sides.”",
+    "as": "x47"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x47",
+    "role": "Dialogue",
+    "text": "“You’re deliberately attempting to undermine my faith in my abilities as a Mentat,” he rasped. “Were I to find one of our people attempting thus to sabotage any other weapon in our arsenal, I should not hesitate to denounce and destroy him.”",
+    "as": "x48"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x48",
+    "role": "Dialogue",
+    "text": "“The finest Mentats have a healthy respect for the error factor in their computations,” she said.",
+    "as": "x49"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x49",
+    "role": "Heading2",
+    "text": "Book I · Chapter 2",
+    "as": "x50"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x50",
+    "role": "Caption",
+    "text": "On Giedi Prime, Baron Vladimir Harkonnen confers with his Tleilaxu-twisted Mentat assassin, Piter de Vries.",
+    "as": "x51"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x51",
+    "role": "Dialogue",
+    "text": "“He says: ‘The art of kanly still has admirers in the Empire.’ He signs it: ‘Duke Leto of Arrakis.’” Piter began to laugh. “Of Arrakis! Oh, my! This is almost too rich!”",
+    "as": "x52"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x52",
+    "role": "Dialogue",
+    "text": "“Be silent, Piter,” the Baron said, and the laughter stopped as though shut off with a switch. “Kanly, is it?” the Baron asked. “Vendetta, heh? And he uses the nice old word so rich in tradition to be sure I know he means it.”",
+    "as": "x53"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x53",
+    "role": "Dialogue",
+    "text": "“You made the peace gesture,” Piter said. “The forms have been obeyed.”",
+    "as": "x54"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x54",
+    "role": "Dialogue",
+    "text": "“For a Mentat, you talk too much, Piter,” the Baron said. And he thought: I must do away with that one soon. He has almost outlived his usefulness. The Baron stared across the room at his Mentat assassin, seeing the feature about him that most people noticed first: the eyes, the shaded slits of blue within blue, the eyes without any white in them at all.",
+    "as": "x55"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x55",
+    "role": "Body",
+    "text": "A grin flashed across Piter’s face. It was like a mask grimace beneath those eyes like holes. “But, Baron! Never has revenge been more beautiful. It is to see a plan of the most exquisite treachery: to make Leto exchange Caladan for Dune—and without alternative because the Emperor orders it. How waggish of you!”",
+    "as": "x56"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x56",
+    "role": "Body",
+    "text": "In a cold voice, the Baron said: “You have a flux of the mouth, Piter.”",
+    "as": "x57"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x57",
+    "role": "Dialogue",
+    "text": "“But I am happy, my Baron. Whereas you…you are touched by jealousy.”",
+    "as": "x58"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x58",
+    "role": "Dialogue",
+    "text": "“Piter!”",
+    "as": "x59"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x59",
+    "role": "Dialogue",
+    "text": "“Ah-ah, Baron! Is it not regrettable you were unable to devise this delicious scheme by yourself?”",
+    "as": "x60"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x60",
+    "role": "Dialogue",
+    "text": "“Someday I will have you strangled, Piter.”",
+    "as": "x61"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x61",
+    "role": "Heading2",
+    "text": "Book II · Chapter 24 & Chapter 26",
+    "as": "x62"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x62",
+    "role": "Caption",
+    "text": "After the fall of Arrakeen, Hawat waits with his surviving men before dawn; meanwhile, Baron Harkonnen explains how a Mentat is broken.",
+    "as": "x63"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x63",
+    "role": "Dialogue",
+    "text": "“I’ve always prided myself on seeing things the way they truly are,” Thufir Hawat said. “That’s the curse of being a Mentat. You can’t stop analyzing your data.”",
+    "as": "x64"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x64",
+    "role": "Body",
+    "text": "The leathered old face appeared composed in the predawn dimness as he spoke. His sapho-stained lips were drawn into a straight line with radial creases spreading upward.",
+    "as": "x65"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x65",
+    "role": "Body",
+    "text": "But still he did not know what this Fremen wanted and this rankled. Mentat training was supposed to give a man the power to see motives.",
+    "as": "x66"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x66",
+    "role": "Heading2",
+    "text": "Book II · Chapter 26",
+    "as": "x67"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x67",
+    "role": "Caption",
+    "text": "Baron Harkonnen instructs his guard captain Nefud on turning the captured Thufir Hawat.",
+    "as": "x68"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x68",
+    "role": "Dialogue",
+    "text": "“This is a Mentat you speak of,” the Baron growled. “One doesn’t waste a Mentat. Has he spoken? What does he say of his defeat? Could he know the extent of…but no.”",
+    "as": "x69"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x69",
+    "role": "Dialogue",
+    "text": "“The way to control and direct a Mentat, Nefud, is through his information. False information—false results.”",
+    "as": "x70"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x70",
+    "role": "Break",
+    "text": "",
+    "as": "x71"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x71",
+    "role": "Heading",
+    "text": "Within the Cell",
+    "as": "x72"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x72",
+    "role": "Heading2",
+    "text": "Book II · Chapter 37",
+    "as": "x73"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x73",
+    "role": "Caption",
+    "text": "In Sietch Tabr, Jessica drinks the poisonous Water of Life to become a Fremen Reverend Mother, unaware she is exposing her unborn daughter to the drug.",
+    "as": "x74"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x74",
+    "role": "Thought",
+    "text": "Why is time suspended? she asked herself. She stared at the frozen expressions around her, seeing a dust mote above Chani’s head, stopped there.",
+    "as": "x75"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x75",
+    "role": "Beat",
+    "text": "Waiting.",
+    "as": "x76"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x76",
+    "role": "Body",
+    "text": "The answer to this instant came like an explosion in her consciousness: her personal time was suspended to save her life.",
+    "as": "x77"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x77",
+    "role": "Body",
+    "text": "She focused on the psychokinesthetic extension of herself, looking within, and was confronted immediately with a cellular core, a pit of blackness from which she recoiled.",
+    "as": "x78"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x78",
+    "role": "Thought",
+    "text": "That is the place where we cannot look, she thought. There is the place the Reverend Mothers are so reluctant to mention—the place where only a Kwisatz Haderach may look.",
+    "as": "x79"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x79",
+    "role": "Body",
+    "text": "This realization returned a small measure of confidence, and again she ventured to focus on the psychokinesthetic extension, becoming a mote-self that searched within her for danger.",
+    "as": "x80"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x80",
+    "role": "Body",
+    "text": "She found it within the drug she had swallowed.",
+    "as": "x81"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x81",
+    "role": "Body",
+    "text": "The stuff was dancing particles within her, its motions so rapid that even frozen time could not stop them. Dancing particles. She began recognizing familiar structures, atomic linkages: a carbon atom here, helical wavering…a glucose molecule. An entire chain of molecules confronted her, and she recognized a protein…a methyl-protein configuration.",
+    "as": "x82"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x82",
+    "role": "Beat",
+    "text": "Ah-h-h!",
+    "as": "x83"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x83",
+    "role": "Body",
+    "text": "It was a soundless mental sigh within her as she saw the nature of the poison.",
+    "as": "x84"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x84",
+    "role": "Body",
+    "text": "With her psychokinesthetic probing, she moved into it, shifted an oxygen mote, allowed another carbon mote to link, reattached a linkage of oxygen…hydrogen.",
+    "as": "x85"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x85",
+    "role": "Body",
+    "text": "The change spread…faster and faster as the catalyzed reaction opened its surface of contact.",
+    "as": "x86"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x86",
+    "role": "Body",
+    "text": "The suspension of time relaxed its hold upon her, and she sensed motion. The tube spout from the sack was touched to her mouth—gently, collecting a drop of moisture.",
+    "as": "x87"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x87",
+    "role": "Thought",
+    "text": "Chani’s taking the catalyst from my body to change the poison in that sack, Jessica thought. Why?",
+    "as": "x88"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x88",
+    "role": "Heading2",
+    "text": "Book II · Chapter 37 (continued)",
+    "as": "x89"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x89",
+    "role": "Caption",
+    "text": "Having transmuted the poison, Jessica is joined mind-to-mind with the dying Reverend Mother Ramallo.",
+    "as": "x90"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x90",
+    "role": "Lead",
+    "text": "And there was another psychokinesthetic mote within her awareness! Jessica tried to reject it, but the mote swept closer…closer.",
+    "as": "x91"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x91",
+    "role": "Beat",
+    "text": "They touched!",
+    "as": "x92"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x92",
+    "role": "Body",
+    "text": "It was like an ultimate simpatico, being two people at once: not telepathy, but mutual awareness.",
+    "as": "x93"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x93",
+    "role": "Body",
+    "text": "But Jessica saw that the Reverend Mother didn’t think of herself as old. An image unfolded before the mutual mind’s eye: a young girl with a dancing spirit and tender humor.",
+    "as": "x94"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x94",
+    "role": "Body",
+    "text": "Within the mutual awareness, the young girl said, “Yes, that is how I am.”",
+    "as": "x95"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x95",
+    "role": "Body",
+    "text": "Experiences began to unroll before Jessica. It was like a lecture strip in a subliminal training projector at the Bene Gesserit school…but faster…blindingly faster.",
+    "as": "x96"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x96",
+    "role": "Beat",
+    "text": "Yet…distinct.",
+    "as": "x97"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x97",
+    "role": "Body",
+    "text": "There was no time now to think of what this might be doing to the daughter fetus, only time to accept and record. The experiences poured in on Jessica—birth, life, death—important matters and unimportant, an outpouring of single-view time.",
+    "as": "x98"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x98",
+    "role": "Thought",
+    "text": "Why should a fall of sand from a clifftop stick in the memory? she asked herself.",
+    "as": "x99"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x99",
+    "role": "Body",
+    "text": "Too late, Jessica saw what was happening: the old woman was dying and, in dying, pouring her experiences into Jessica’s awareness as water is poured into a cup. The other mote faded back into pre-birth awareness as Jessica watched it. And, dying-in-conception, the old Reverend Mother left her life in Jessica’s memory with one last sighing blur of words.",
+    "as": "x100"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x100",
+    "role": "Dialogue",
+    "text": "“I’ve been a long time waiting for you,” she said. “Here is my life.”",
+    "as": "x101"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x101",
+    "role": "Beat",
+    "text": "There it was, encapsuled, all of it.",
+    "as": "x102"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x102",
+    "role": "Beat",
+    "text": "Even the moment of death.",
+    "as": "x103"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x103",
+    "role": "Thought",
+    "text": "I am now a Reverend Mother, Jessica realized.",
+    "as": "x104"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x104",
+    "role": "Body",
+    "text": "A terrible sense of loneliness crept through Jessica in the realization of what had happened to her. She saw her own life as a pattern that had slowed and all life around her speeded up so that the dancing interplay became clearer.",
+    "as": "x105"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x105",
+    "role": "Break",
+    "text": "",
+    "as": "x106"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x106",
+    "role": "Heading",
+    "text": "The Narrow Door",
+    "as": "x107"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x107",
+    "role": "Heading2",
+    "text": "Book III · Chapter 48",
+    "as": "x108"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x108",
+    "role": "Caption",
+    "text": "In the Residency of Arrakeen, Paul faces the Spacing Guild agents whose Navigators fold space through limited spice-prescience.",
+    "as": "x109"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x109",
+    "role": "Lead",
+    "text": "And he thought then about the Guild—the force that had specialized for so long that it had become a parasite, unable to exist independently of the life upon which it fed. They had never dared grasp the sword…and now they could not grasp it. They might have taken Arrakis when they realized the error of specializing on the melange awareness-spectrum narcotic for their navigators. They could have done this, lived their glorious day and died. Instead, they’d existed from moment to moment, hoping the seas in which they swam might produce a new host when the old one died.",
+    "as": "x110"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x110",
+    "role": "Body",
+    "text": "The Guild navigators, gifted with limited prescience, had made the fatal decision: they’d chosen always the clear, safe course that leads ever downward into stagnation.",
+    "as": "x111"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x111",
+    "role": "Dialogue",
+    "text": "“The eye that looks ahead to the safe course is closed forever,” Paul said. “The Guild is crippled. Humans become little isolated clusters on their isolated planets. You know, I might do this thing out of pure spite…or out of ennui.”",
+    "as": "x112"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x112",
+    "role": "Dialogue",
+    "text": "“They have a narrow vision of time,” Paul said. “They can see ahead to a blank wall marking the consequences of disobedience. Every Guild navigator on every ship over us can look ahead to that same wall. They’ll obey.”",
+    "as": "x113"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x113",
+    "role": "Dialogue",
+    "text": "“Stop playing the fool,” Paul barked. “The Guild is like a village beside a river. They need the water, but can only dip out what they require. They cannot dam the river and control it, because that focuses attention on what they take, it brings down eventual destruction. The spice flow, that’s their river, and I have built a dam. But my dam is such that you cannot destroy it without destroying the river.”",
+    "as": "x114"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x114",
+    "role": "Heading2",
+    "text": "Book II · Chapter 25 Epigraph",
+    "as": "x115"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x115",
+    "role": "Caption",
+    "text": "From Princess Irulan’s history, Arrakis Awakening, on the limits of prescient sight.",
+    "as": "x116"
+  },
+  {
+    "op": "insert-paragraph",
+    "after": "$x116",
+    "role": "Lead",
+    "text": "Muad’Dib could indeed see the Future, but you must understand the limits of this power. Think of sight. You have eyes, yet cannot see without light. If you are on the floor of a valley, you cannot see beyond your valley. Just so, Muad’Dib could not always choose to look across the mysterious terrain. He tells us that a single obscure decision of prophecy, perhaps the choice of one word over another, could change the entire aspect of the future. He tells us “The vision of time is broad, but when you pass through it, time becomes a narrow door.” And always, he fought the temptation to choose a clear, safe course, warning “That path leads ever down into stagnation.”",
+    "as": "x117"
+  }
+]

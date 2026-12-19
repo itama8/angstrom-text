@@ -34,6 +34,14 @@
             <div class="tool-row">
               <button id="page-btn" title="Change the kind of page from this page on (Alt+P)">Page <span id="page-kind" class="page-kind">Portrait</span> <kbd>Alt P</kbd></button>
               <button id="print-btn" title="Print / Save PDF (Ctrl+P)">Print</button>
+              <div class="save-as insert-as">
+                <button id="insert-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="insert-menu" title="Insert a live table of contents, tables, or figures">Insert</button>
+                <div id="insert-menu" class="save-as-menu" role="menu" aria-label="Insert" hidden>
+                  <button type="button" role="menuitem" data-insert-generated="toc">Table of contents</button>
+                  <button type="button" role="menuitem" data-insert-generated="lot">List of tables</button>
+                  <button type="button" role="menuitem" data-insert-generated="lof">List of figures</button>
+                </div>
+              </div>
               <div class="save-as">
                 <button id="save-as-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="save-as-menu" title="Save a copy as Word or PDF">Save as…</button>
                 <div id="save-as-menu" class="save-as-menu" role="menu" aria-label="Save a copy as" hidden>
@@ -121,12 +129,12 @@
           <button id="library-back" type="button" aria-label="Back to templates" class="phone-library-back" hidden>‹</button>
           <span id="library-title">Templates</span>
         </div>
-        <div id="library-list" class="library-list"></div>
-        <div id="library-status" class="library-status" role="status"></div>
         <form id="library-save" class="library-save">
           <input id="library-name" placeholder="Save this template as…" autocomplete="off" />
-          <button type="submit">Save</button>
+          <button type="submit" title="Save template" aria-label="Save template"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 3v6h7V3M8 21v-7h8v7"/></svg></button>
         </form>
+        <div id="library-status" class="library-status" role="status"></div>
+        <div id="library-list" class="library-list"></div>
       </aside>
       <nav id="phone-workspace-nav" class="phone-only" aria-label="Workspace views">
         <button id="phone-workspace-back" type="button" class="phone-back" aria-label="Back to editor tools"></button>

@@ -364,12 +364,21 @@ pub(crate) fn styles_xml(styles: &[RoleStyle]) -> String {
         "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/></w:style>",
     );
     for style in styles {
+        let outline = match style.role.as_str() {
+            "Heading" | "Chapter" => "<w:outlineLvl w:val=\"0\"/>",
+            "Heading2" | "Subheading" => "<w:outlineLvl w:val=\"1\"/>",
+            "Heading3" => "<w:outlineLvl w:val=\"2\"/>",
+            "Heading4" => "<w:outlineLvl w:val=\"3\"/>",
+            "Heading5" => "<w:outlineLvl w:val=\"4\"/>",
+            _ => "",
+        };
         out.push_str(&format!(
-            "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"{}\"><w:name w:val=\"{}\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"{}\"/><w:qFormat/><w:pPr>{}{}</w:pPr><w:rPr>{}</w:rPr></w:style>",
+            "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"{}\"><w:name w:val=\"{}\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"{}\"/><w:qFormat/><w:pPr>{}{}{}</w:pPr><w:rPr>{}</w:rPr></w:style>",
             escape(&style.role),
             escape(&style.role),
             escape(&style.next),
             if style.keep.next { "<w:keepNext/>" } else { "" },
+            outline,
             style_ppr(style, 0, 0),
             run_rpr(style, style.weight_600, style.italic, false)
         ));

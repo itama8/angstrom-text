@@ -26,7 +26,7 @@ Most document tools force a bad trade-off: word processors let ad-hoc formatting
 
 ## One-click templates
 
-All sixteen starter templates share a **15-role core contract** (`Title`, `Subtitle`, `Meta`, `Heading`, `Heading2`, `Heading3`, `Body`, `Point`, `Callout`, `Finding`, `Quote`, `Caption`, `TableCaption`, `FigureCaption`, `Note`). Switch templates at any time and your entire document restyles — fonts, scale, rhythm, numbering, and table rules — without touching a word. Roles and named pages are kept when you switch templates: a role missing from the target template renders with `Body` and returns to its own styling when you switch back.
+All twenty-five starter templates share a **15-role core contract** (`Title`, `Subtitle`, `Meta`, `Heading`, `Heading2`, `Heading3`, `Body`, `Point`, `Callout`, `Finding`, `Quote`, `Caption`, `TableCaption`, `FigureCaption`, `Note`). Switch templates at any time and your entire document restyles — fonts, scale, rhythm, numbering, and table rules — without touching a word. Roles and named pages are kept when you switch templates: a role missing from the target template renders with `Body` and returns to its own styling when you switch back.
 
 <p align="center">
   <img src="media/template-swap.gif" alt="Switching the same document live across Proposal, Engineering Report, Essay, and Notes templates" width="100%" />
@@ -50,6 +50,15 @@ All sixteen starter templates share a **15-role core contract** (`Title`, `Subti
 | **Resume** (`templates/resume.template`) | A4 single-column ATS-friendly CV: name and contact block, tracked uppercase section headings, role/date meta lines, bullet points, and no folio. |
 | **Meeting Minutes** (`templates/meeting-minutes.template`) | A4 minutes with title and meeting meta, numbered agenda items, `→` decisions, `☐` actions, signature lines, and action tables. |
 | **Invoice** (`templates/invoice.template`) | A4 invoice with right-aligned title and meta, party blocks, line-item table with tabular numerals, right-aligned `Total` role, payment notes, and no folio. |
+| **Press Release** (`templates/press-release.template`) | A4 release with headline, subheadline, tracked `FOR IMMEDIATE RELEASE` meta, dateline, body, quotes, `###` end mark, boilerplate, and media contact. |
+| **SOP** (`templates/sop.template`) | A4 controlled-document layout: doc number/version meta, numbered sections (`1.`, `1.1.`), numbered `Step` procedures, `Warning` callouts, approval signature, and revision tables. |
+| **Lab Report** (`templates/lab-report.template`) | A4 IMRaD report with centred title block, indented `Abstract`, section headings, numbered tables and figures, and `[1]` references. |
+| **Thesis Chapter** (`templates/thesis-chapter.template`) | A4 double-spaced 12 pt serif with `Chapter 1` markers, `1.1.` / `1.1.1.` sections, 36 pt indents, block quotes, hanging references, and `Table 1:` / `Figure 1:` captions. |
+| **Policy Brief** (`templates/policy-brief.template`) | A4 brief with serif deck, numbered sections, derived `Key message 1:` callouts, shaded tables, and `[1]` references. |
+| **Grant Application** (`templates/grant-application.template`) | US Letter, 11 pt Source Sans 3, no folio, unnumbered aims/sections, hanging references, and `Table 1:` / `Figure 1:` captions for NIH/NSF-style submissions. |
+| **Recipe Card** (`templates/recipe.template`) | A5 card with warm palette, yield/prep meta, uppercase section headings, bullet ingredients, and `1.` numbered method steps. |
+| **Personal Planner** (`templates/planner.template`) | A5 daily planner with date/focus meta, green tracked headings, `☐` actions, `→` decisions, nested `–` details, and tracker tables. |
+| **Newsletter** (`templates/newsletter.template`) | A4 newsletter with masthead, issue meta, `Lead` intro, story headings, callouts, contact footer, and shaded tables. |
 
 Every template can be edited in place. Modified starter templates gain a **compare / reset** button in the template menu; resetting the library copy does not alter documents already using an earlier copy. The template library is shared across devices under `--workspace`, and browser-only otherwise.
 
@@ -147,7 +156,7 @@ angstrom-text/
 │   ├── wasm/     # Thin wasm-bindgen JSON bridge over the engine
 │   └── cli/      # Single native binary: headless CLI, `serve`, and shared `workspace`
 ├── web/          # Plain ES modules + CSS + prebuilt WASM (`web/pkg/`) + SIL OFL fonts (`web/fonts/`)
-├── templates/    # 16 starter templates: proposal, report, essay, notes, papers, letters, exam, memo, docs, resume, minutes, invoice
+├── templates/    # 25 starter templates: report, essay, notes, academic, letters, memo, docs, resume, minutes, invoice, press, SOP, lab, thesis, brief, grant, recipe, planner, newsletter
 ├── docs/         # `.angst` format (format.md), typographic rationale (report-formatting.md), document standards wiki (document-conventions.md) & LAN storage model (storage.md)
 ├── scripts/      # DOCX pagination check (check-docx-pagination.sh) & storage smoke check (check-storage.cjs)
 └── RULES.md      # Governing buildathon rules, guardrails, and compliance checklist

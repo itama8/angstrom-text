@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, HashMap};
 use super::props;
 use super::styles::{run_rpr, style_ppr, Ctx, Numerals, RoleStyle};
 use super::xml::escape;
-use crate::document::{Block, Document, MarkKind, Table as DocTable};
+use crate::document::{Block, Document, Generated, GeneratedKind, MarkKind, Table as DocTable};
 use crate::flow::WIDOW_LINES;
 use crate::markers::number_blocks;
 use crate::pages::{FolioPosition, Sheet};
@@ -731,6 +731,52 @@ fn carrier(sect_pr_xml: Option<String>) -> String {
 }
 
 /// Build `word/document.xml` and the header/footer parts.
+/// A live Word TOC/TOF field block: a structured document tag wrapping a
+/// dirty TOC field so Word refreshes entries on open.
+fn generated_xml(block: &Generated) -> String {
+    let gallery = match block.kind {
+        GeneratedKind::Toc => "Table of Contents",
+        GeneratedKind::Lot | GeneratedKind::Lof => "Table of Figures",
+    };
+    let instruction = match block.kind {
+        GeneratedKind::Toc => {
+            let (from, to) = match &block.levels {
+                Some(levels) if levels.len() == 2 => (levels[0], levels[1]),
+                _ => (1, 3),
+            };
+            format!("TOC \\o \"{from}-{to}\" \\h \\z \\u")
+        }
+        GeneratedKind::Lot => format!(
+            "TOC \\h \\z \\c \"{}\"",
+            block.label.as_deref().unwrap_or("Table")
+        ),
+        GeneratedKind::Lof => format!(
+            "TOC \\h \\z \\c \"{}\"",
+            block.label.as_deref().unwrap_or("Figure")
+        ),
+    };
+    let default_title = match block.kind {
+        GeneratedKind::Toc => "Table of Contents",
+        GeneratedKind::Lot => "List of Tables",
+        GeneratedKind::Lof => "List of Figures",
+    };
+    let title = block.title.as_deref().unwrap_or(default_title);
+    let mut content = String::new();
+    if !title.is_empty() {
+        content.push_str(&format!(
+            "<w:p><w:pPr><w:pStyle w:val=\"Normal\"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>{}</w:t></w:r></w:p>",
+            escape(title)
+        ));
+    }
+    content.push_str(&format!(
+        "<w:p><w:r><w:fldChar w:fldCharType=\"begin\" w:dirty=\"true\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>Update field in Word to populate.</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>",
+        escape(&instruction)
+    ));
+    format!(
+        "<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val=\"{gallery}\"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"
+    )
+}
+
 pub(crate) fn build(
     ctx: &mut Ctx,
     doc: &Document,
@@ -762,7 +808,7 @@ pub(crate) fn build(
         .iter()
         .filter_map(|block| match block {
             Block::Paragraph(paragraph) => Some(paragraph.role.as_str()),
-            Block::Table(_) => None,
+            Block::Table(_) | Block::Generated(_) => None,
         })
         .collect();
     let markers = number_blocks(&roles, ctx.template);
@@ -783,7 +829,7 @@ pub(crate) fn build(
         .enumerate()
         .filter_map(|(i, block)| match block {
             Block::Paragraph(p) => Some((p.id.as_str(), i)),
-            Block::Table(_) => None,
+            Block::Table(_) | Block::Generated(_) => None,
         })
         .collect();
     let style_of = |index: usize| -> Option<RoleStyle> {
@@ -836,6 +882,14 @@ pub(crate) fn build(
                         &table_settings,
                         bind_next,
                     ));
+                }
+                Block::Generated(generated) => {
+                    body.push_str(&generated_xml(generated));
+                    if let Some(sect) = &sect {
+                        if index + 1 == section.end {
+                            body.push_str(&carrier(Some(format!("<w:sectPr>{sect}</w:sectPr>"))));
+                        }
+                    }
                 }
                 Block::Paragraph(paragraph) => {
                     let style = styles_by_role

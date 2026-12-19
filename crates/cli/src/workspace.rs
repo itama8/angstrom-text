@@ -149,6 +149,15 @@ fn valid_catalog(data: &Value) -> bool {
                     | "resume"
                     | "meeting-minutes"
                     | "invoice"
+                    | "press-release"
+                    | "sop"
+                    | "lab-report"
+                    | "thesis-chapter"
+                    | "policy-brief"
+                    | "grant-application"
+                    | "recipe"
+                    | "planner"
+                    | "newsletter"
             ) && valid_source(source)
         })
     })

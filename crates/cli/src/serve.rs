@@ -23,7 +23,7 @@ use crate::fonts::{
     SANS_REGULAR, SANS_SEMIBOLD, SERIF_ITALIC, SERIF_REGULAR, SERIF_SEMIBOLD, SERIF_SEMIBOLD_ITALIC,
 };
 
-const TEMPLATES: [(&str, &str); 16] = [
+const TEMPLATES: [(&str, &str); 25] = [
     (
         "/templates/proposal.template",
         include_str!("../../../templates/proposal.template"),
@@ -87,6 +87,42 @@ const TEMPLATES: [(&str, &str); 16] = [
     (
         "/templates/invoice.template",
         include_str!("../../../templates/invoice.template"),
+    ),
+    (
+        "/templates/press-release.template",
+        include_str!("../../../templates/press-release.template"),
+    ),
+    (
+        "/templates/sop.template",
+        include_str!("../../../templates/sop.template"),
+    ),
+    (
+        "/templates/lab-report.template",
+        include_str!("../../../templates/lab-report.template"),
+    ),
+    (
+        "/templates/thesis-chapter.template",
+        include_str!("../../../templates/thesis-chapter.template"),
+    ),
+    (
+        "/templates/policy-brief.template",
+        include_str!("../../../templates/policy-brief.template"),
+    ),
+    (
+        "/templates/grant-application.template",
+        include_str!("../../../templates/grant-application.template"),
+    ),
+    (
+        "/templates/recipe.template",
+        include_str!("../../../templates/recipe.template"),
+    ),
+    (
+        "/templates/planner.template",
+        include_str!("../../../templates/planner.template"),
+    ),
+    (
+        "/templates/newsletter.template",
+        include_str!("../../../templates/newsletter.template"),
     ),
 ];
 

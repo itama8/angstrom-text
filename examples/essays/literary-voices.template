@@ -1,0 +1,191 @@
+Page {
+  size: A4;
+  orientation: portrait;
+  folio: "1";
+  folio-position: bottom-center;
+}
+Page 1 {
+  folio: none;
+}
+Title {
+  font-family: "Source Serif 4", serif;
+  font-size: 29pt;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  color: #161311;
+  text-align: center;
+  text-indent: 0pt;
+  padding-top: 32pt;
+  padding-bottom: 8pt;
+  next: Subtitle;
+  keep: next together;
+}
+Subtitle {
+  font-size: 13.5pt;
+  font-style: italic;
+  line-height: 1.4;
+  color: #4f4943;
+  text-align: center;
+  text-indent: 0pt;
+  padding-bottom: 12pt;
+  next: Meta;
+  keep: next together;
+}
+Meta {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 8pt;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #6b635b;
+  text-align: center;
+  text-indent: 0pt;
+  padding-bottom: 26pt;
+  next: Callout;
+}
+Callout {
+  font-size: 14pt;
+  font-style: italic;
+  line-height: 1.45;
+  color: #2c3d4f;
+  text-align: center;
+  text-indent: 0pt;
+  padding-left: 64pt;
+  padding-right: 64pt;
+  padding-top: 8pt;
+  padding-bottom: 16pt;
+  next: Heading;
+}
+Heading {
+  font-size: 14.5pt;
+  font-style: italic;
+  line-height: 1.3;
+  color: #161311;
+  text-align: left;
+  text-indent: 0pt;
+  padding-left: 38pt;
+  padding-right: 38pt;
+  padding-top: 18pt;
+  padding-bottom: 4pt;
+  next: Heading2;
+  keep: next together;
+}
+Heading2 {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 8pt;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #7a4b32;
+  text-align: left;
+  text-indent: 0pt;
+  padding-left: 38pt;
+  padding-right: 38pt;
+  padding-top: 14pt;
+  padding-bottom: 2pt;
+  next: Caption;
+  keep: next together;
+}
+Caption {
+  font-size: 9.5pt;
+  font-style: italic;
+  line-height: 1.42;
+  color: #59534d;
+  text-align: left;
+  text-indent: 0pt;
+  padding-left: 38pt;
+  padding-right: 38pt;
+  padding-bottom: 12pt;
+  next: Lead;
+  keep: next;
+}
+Lead {
+  text-indent: 0pt;
+  padding-top: 0pt;
+  padding-bottom: 0pt;
+  next: Body;
+}
+Body {
+  font-family: "Source Serif 4", serif;
+  font-size: 11.5pt;
+  line-height: 1.52;
+  color: #262320;
+  text-align: justify;
+  text-indent: 15pt;
+  font-variant-numeric: oldstyle-nums proportional-nums;
+  padding-left: 38pt;
+  padding-right: 38pt;
+  padding-top: 0pt;
+  padding-bottom: 0pt;
+}
+Dialogue {
+  color: #141210;
+  line-height: 1.48;
+  text-align: left;
+  text-indent: -4.5pt;
+  padding-left: 44pt;
+  padding-right: 38pt;
+  padding-top: 2pt;
+  padding-bottom: 2pt;
+  next: Dialogue;
+}
+Thought {
+  font-style: italic;
+  color: #2c3d4f;
+  line-height: 1.55;
+  letter-spacing: 0.005em;
+  text-align: left;
+  text-indent: 0pt;
+  padding-left: 48pt;
+  padding-right: 44pt;
+  padding-top: 4.5pt;
+  padding-bottom: 4.5pt;
+  next: Body;
+}
+Beat {
+  color: #141210;
+  text-align: left;
+  text-indent: 0pt;
+  padding-left: 38pt;
+  padding-right: 38pt;
+  padding-top: 5pt;
+  padding-bottom: 5pt;
+  next: Body;
+  keep: together;
+}
+Litany {
+  font-style: italic;
+  color: #2c3d4f;
+  line-height: 1.6;
+  word-spacing: 0.45pt;
+  text-align: left;
+  text-indent: 0pt;
+  padding-left: 52pt;
+  padding-right: 52pt;
+  padding-top: 6pt;
+  padding-bottom: 6pt;
+  next: Body;
+  keep: together;
+}
+Lexicon {
+  font-size: 10.5pt;
+  line-height: 1.48;
+  color: #262320;
+  text-align: left;
+  text-indent: -12pt;
+  padding-left: 54pt;
+  padding-right: 40pt;
+  padding-top: 3pt;
+  padding-bottom: 3pt;
+  next: Lexicon;
+}
+Break {
+  text-align: center;
+  text-indent: 0pt;
+  color: #7a4b32;
+  padding-top: 12pt;
+  padding-bottom: 8pt;
+  marker: "* * *";
+  next: Heading;
+  keep: next;
+}

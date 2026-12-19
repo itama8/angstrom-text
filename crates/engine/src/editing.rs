@@ -55,6 +55,7 @@ fn locate(doc: &Document, id: &str) -> Option<Place> {
                     }
                 }
             }
+            Block::Generated(_) => {}
         }
     }
     None
@@ -64,7 +65,7 @@ fn paragraph_at(doc: &Document, place: Place) -> &Paragraph {
     match place {
         Place::Top(index) => match &doc.blocks[index] {
             Block::Paragraph(paragraph) => paragraph,
-            Block::Table(_) => unreachable!("located top-level paragraph"),
+            Block::Table(_) | Block::Generated(_) => unreachable!("located top-level paragraph"),
         },
         Place::Cell {
             block,
@@ -78,7 +79,7 @@ fn paragraph_at(doc: &Document, place: Place) -> &Paragraph {
                     .expect("located cell")
                     .paragraphs[index]
             }
-            Block::Paragraph(_) => unreachable!("located cell paragraph"),
+            Block::Paragraph(_) | Block::Generated(_) => unreachable!("located cell paragraph"),
         },
     }
 }
@@ -87,7 +88,7 @@ fn paragraph_at_mut(doc: &mut Document, place: Place) -> &mut Paragraph {
     match place {
         Place::Top(index) => match &mut doc.blocks[index] {
             Block::Paragraph(paragraph) => paragraph,
-            Block::Table(_) => unreachable!("located top-level paragraph"),
+            Block::Table(_) | Block::Generated(_) => unreachable!("located top-level paragraph"),
         },
         Place::Cell {
             block,
@@ -101,7 +102,7 @@ fn paragraph_at_mut(doc: &mut Document, place: Place) -> &mut Paragraph {
                     .expect("located cell")
                     .paragraphs[index]
             }
-            Block::Paragraph(_) => unreachable!("located cell paragraph"),
+            Block::Paragraph(_) | Block::Generated(_) => unreachable!("located cell paragraph"),
         },
     }
 }
@@ -251,6 +252,7 @@ pub fn replace_range(
                         .flatten()
                         .flat_map(|cell| cell.paragraphs.iter().map(|p| p.id.clone()))
                         .collect(),
+                    Block::Generated(_) => vec![],
                 })
                 .collect();
             let start = (first, from.offset);

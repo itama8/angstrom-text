@@ -4,41 +4,12 @@ const $ = (selector) => document.querySelector(selector);
 const encoder = new TextEncoder();
 const phoneLayout = window.matchMedia("screen and (max-width: 720px)");
 
-/** Screen reading modes for sheets. "comfort" is the default; there is no
-    UI control yet, but a stored preference (or a later setting) can switch
-    to "standard". */
-const READING_MODES = ["comfort", "standard"];
-const DEFAULT_READING_MODE = "comfort";
-const READING_MODE_KEY = "angstrom.readingMode.v1";
-
-function storedReadingMode() {
-  try {
-    const value = localStorage.getItem(READING_MODE_KEY);
-    if (value && READING_MODES.includes(value)) return value;
-  } catch {}
-  return DEFAULT_READING_MODE;
-}
-
-function applyReadingMode(mode = storedReadingMode()) {
-  const next = READING_MODES.includes(mode) ? mode : DEFAULT_READING_MODE;
-  document.documentElement.dataset.reading = next;
-  return next;
-}
-
-function setReadingMode(mode) {
-  const next = applyReadingMode(mode);
-  try {
-    localStorage.setItem(READING_MODE_KEY, next);
-  } catch {}
-  fitScale();
-  return next;
-}
-
 let doc = null;
 let templateInfo = null;
 let activeTemplateId = null;
 let documentId = "legacy";
 let markers = new Map();
+let generatedEntriesCache = new Map();
 let flowState = null;
 let activeParaId = null;
 let activeBlockId = null;
@@ -424,6 +395,19 @@ function refreshMarkers() {
     markers = new Map(entries.map((entry) => [entry.id, entry.marker]));
   } catch (err) {
     showError(String(err));
+  }
+}
+
+function refreshGeneratedEntries() {
+  generatedEntriesCache = new Map();
+  const json = derivedDocJson();
+  for (const block of doc?.blocks ?? []) {
+    if (block.type !== "generated") continue;
+    try {
+      generatedEntriesCache.set(block.id, JSON.parse(callWasm(() => wasm.generated_entries(json, block.id))));
+    } catch {
+      generatedEntriesCache.set(block.id, []);
+    }
   }
 }
 
@@ -1040,8 +1024,134 @@ function commitCell(tableId, row, column, element) {
   }
 }
 
-function buildBlockElement(block, { editable, piece = null }) {
+const GENERATED_TITLES = {
+  toc: "Table of Contents",
+  lot: "List of Tables",
+  lof: "List of Figures",
+};
+const GENERATED_EMPTY = {
+  toc: "No headings yet.",
+  lot: "No table captions yet.",
+  lof: "No figure captions yet.",
+};
+
+/** Map each block index to its 1-based starting page from flow pages. */
+function buildPageMap(pages, count) {
+  const pageOf = new Array(count).fill(null);
+  if (!Array.isArray(pages) || !pages.length || !count) return pageOf;
+  for (let n = 0; n < pages.length; n += 1) {
+    const start = pages[n].block;
+    const next = pages[n + 1];
+    const end = next ? next.block - (next.offset ? 0 : 1) : count - 1;
+    for (let i = Math.max(0, start); i <= Math.min(end, count - 1); i += 1) {
+      if (pageOf[i] === null) pageOf[i] = n + 1;
+    }
+  }
+  return pageOf;
+}
+
+function templateHasRole(role) {
+  return Boolean(activeTemplateInfo().styles?.some((style) => style.name === role));
+}
+
+function buildGeneratedElement(block, { pages = null, measure = false } = {}) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "generated-block";
+  wrapper.dataset.block = block.id;
+  wrapper.contentEditable = "false";
+  const titleText = block.title || GENERATED_TITLES[block.kind] || "Table of Contents";
+  const title = document.createElement("div");
+  title.className = "generated-title";
+  if (templateHasRole("TocTitle")) title.classList.add("role-TocTitle");
+  title.textContent = titleText;
+  if (!measure) {
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "generated-remove";
+    remove.title = "Remove this list";
+    remove.setAttribute("aria-label", `Remove ${titleText}`);
+    remove.textContent = "×";
+    remove.addEventListener("mousedown", (event) => event.preventDefault());
+    remove.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      removeGeneratedBlock(block.id);
+    });
+    wrapper.appendChild(remove);
+  }
+  wrapper.appendChild(title);
+  const entries = generatedEntriesCache.get(block.id) ?? [];
+  if (!entries.length) {
+    const empty = document.createElement("div");
+    empty.className = "toc-empty";
+    empty.textContent = GENERATED_EMPTY[block.kind] || "No entries yet.";
+    wrapper.appendChild(empty);
+    return wrapper;
+  }
+  const list = document.createElement("ol");
+  list.className = "toc-list";
+  const pageOf = measure ? [] : buildPageMap(pages, doc.blocks.length);
+  for (const entry of entries) {
+    const item = document.createElement("li");
+    item.className = "toc-entry";
+    item.dataset.level = String(entry.level);
+    const role = entry.level === 1 ? "TocEntry" : `TocEntry${entry.level}`;
+    if (templateHasRole(role)) item.classList.add(`role-${role}`);
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "toc-row";
+    row.title = `Go to ${entry.text}`;
+    if (entry.marker) {
+      const mark = document.createElement("span");
+      mark.className = "toc-marker";
+      mark.textContent = entry.marker;
+      row.appendChild(mark);
+    }
+    const label = document.createElement("span");
+    label.className = "toc-label";
+    label.textContent = entry.text;
+    row.appendChild(label);
+    const leader = document.createElement("span");
+    leader.className = "toc-leader";
+    leader.setAttribute("aria-hidden", "true");
+    row.appendChild(leader);
+    const page = document.createElement("span");
+    page.className = "toc-page";
+    const targetIndex = doc.blocks.findIndex((candidate) => candidate.id === entry.targetId);
+    const number = measure ? "" : targetIndex >= 0 ? pageOf[targetIndex] : null;
+    page.textContent = measure ? "" : number != null ? String(number) : "…";
+    row.appendChild(page);
+    row.addEventListener("mousedown", (event) => event.preventDefault());
+    row.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const target = sheetsRoot().querySelector(`.para[data-id="${cssEscape(entry.targetId)}"], [data-block="${cssEscape(entry.targetId)}"]`);
+      if (!target) return;
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      target.classList.add("toc-flash");
+      setTimeout(() => target.classList.remove("toc-flash"), 900);
+    });
+    item.appendChild(row);
+    list.appendChild(item);
+  }
+  wrapper.appendChild(list);
+  return wrapper;
+}
+
+function removeGeneratedBlock(id) {
+  try {
+    const next = { ...doc, blocks: doc.blocks.filter((block) => block.id !== id) };
+    if (!next.blocks.length) next.blocks.push({ type: "paragraph", id: "p1", role: "Body", text: "" });
+    validateDocJson(JSON.stringify(next));
+    applyResult(JSON.stringify(next), { templateId: activeTemplateId });
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+function buildBlockElement(block, { editable, piece = null, pages = null }) {
   if (block.type === "paragraph") return buildParagraphElement(block, piece);
+  if (block.type === "generated") return buildGeneratedElement(block, { pages });
   return buildTableElement(block, editable, piece);
 }
 
@@ -1098,6 +1208,34 @@ function lineStarts(element, lines, contentTop, lineHeight) {
 }
 
 function measureBlock(block, bench) {
+  if (block.type === "generated") {
+    const sheet = JSON.parse(
+      callWasm(() => wasm.sheet_metrics(activeTemplateSource(), 0, block.page ?? null)),
+    );
+    const element = buildGeneratedElement(block, { measure: true });
+    element.style.width = `${sheet.measure}px`;
+    bench.appendChild(element);
+    const rect = element.getBoundingClientRect();
+    const computed = getComputedStyle(element);
+    const paddingTop = parseFloat(computed.paddingTop) || 0;
+    const paddingBottom = parseFloat(computed.paddingBottom) || 0;
+    const contentHeight = Math.max(0, rect.height - paddingTop - paddingBottom);
+    bench.removeChild(element);
+    return {
+      page: block.page ?? null,
+      measure: {
+        before: paddingTop,
+        space: paddingTop,
+        after: paddingBottom,
+        tail: 0,
+        ends: [0, contentHeight],
+        starts: [0, 0],
+        least: 1000,
+        rest: 1000,
+        breaks: null,
+      },
+    };
+  }
   const sheet = JSON.parse(
     callWasm(() => wasm.sheet_metrics(activeTemplateSource(), 0, block.page ?? null)),
   );
@@ -1233,6 +1371,7 @@ function editorHasFocus() {
 
 function render() {
   refreshMarkers();
+  refreshGeneratedEntries();
   if (!pendingSelection && editorHasFocus()) pendingSelection = selectionSnapshot();
   const state = computeFlow();
   flowState = state;
@@ -1246,6 +1385,7 @@ function renderSheets(state) {
   const sheetsElement = sheetsRoot();
   sheetsElement.innerHTML = "";
   const sheetInfo = new Map();
+  const pageOfBlock = buildPageMap(pages, doc.blocks.length);
 
   for (let index = 0; index < pages.length; index += 1) {
     const page = pages[index];
@@ -1276,7 +1416,7 @@ function renderSheets(state) {
       const block = doc.blocks[blockIndex];
       const from = blockIndex === startBlock ? page.offset : 0;
       const to = inside ? next.offset : null;
-      sheetElement.appendChild(buildBlockElement(block, { editable: true, piece: { from, to } }));
+      sheetElement.appendChild(buildBlockElement(block, { editable: true, piece: { from, to }, pages: pageOfBlock }));
       if (inside) break;
     }
     // The folio is printed matter, not editable text: a page number in the
@@ -3383,6 +3523,15 @@ const BUILT_IN_TEMPLATES = [
   { id: "resume", label: "Resume" },
   { id: "meeting-minutes", label: "Meeting Minutes" },
   { id: "invoice", label: "Invoice" },
+  { id: "press-release", label: "Press Release" },
+  { id: "sop", label: "SOP" },
+  { id: "lab-report", label: "Lab Report" },
+  { id: "thesis-chapter", label: "Thesis Chapter" },
+  { id: "policy-brief", label: "Policy Brief" },
+  { id: "grant-application", label: "Grant Application" },
+  { id: "recipe", label: "Recipe Card" },
+  { id: "planner", label: "Personal Planner" },
+  { id: "newsletter", label: "Newsletter" },
 ];
 
 function savedTemplates() {
@@ -5123,6 +5272,54 @@ function toggleSaveAsMenu(open) {
   button.setAttribute("aria-expanded", String(open));
 }
 
+function toggleInsertMenu(open) {
+  const menu = $("#insert-menu");
+  const button = $("#insert-btn");
+  if (!menu || !button) return;
+  menu.hidden = !open;
+  button.setAttribute("aria-expanded", String(open));
+}
+
+function insertGenerated(kind) {
+  flushNativeEdits();
+  const afterId = activeBlockId ?? activeParaId ?? doc.blocks[doc.blocks.length - 1]?.id ?? null;
+  try {
+    const json = callWasm(() =>
+      wasm.insert_generated(
+        JSON.stringify(doc),
+        afterId,
+        kind,
+        null,
+        kind === "toc" ? 1 : null,
+        kind === "toc" ? 3 : null,
+        null,
+      ),
+    );
+    applyResult(json);
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+function bindInsertMenu() {
+  const button = $("#insert-btn");
+  const menu = $("#insert-menu");
+  if (!button || !menu) return;
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleInsertMenu(menu.hidden);
+  });
+  for (const item of menu.querySelectorAll("[data-insert-generated]")) {
+    item.addEventListener("click", () => {
+      toggleInsertMenu(false);
+      insertGenerated(item.dataset.insertGenerated);
+    });
+  }
+  document.addEventListener("click", (event) => {
+    if (!menu.hidden && !event.target.closest?.(".insert-as")) toggleInsertMenu(false);
+  });
+}
+
 function bindSaveAs() {
   const button = $("#save-as-btn");
   const menu = $("#save-as-menu");
@@ -5151,6 +5348,7 @@ function bindControls() {
     window.print();
   });
   bindSaveAs();
+  bindInsertMenu();
   for (const button of document.querySelectorAll("aside button")) {
     button.addEventListener("mousedown", (event) => event.preventDefault());
   }
@@ -5359,7 +5557,6 @@ async function loadBundledFonts() {
 }
 
 async function start() {
-  applyReadingMode();
   const templateStyle = document.createElement("style");
   templateStyle.id = "template-css";
   document.head.appendChild(templateStyle);

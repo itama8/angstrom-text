@@ -1,0 +1,59 @@
+Page {
+  size: A4;
+  orientation: portrait;
+  folio: none;
+}
+Title {
+  font-family: "Source Serif 4", serif;
+  font-size: 24pt;
+  font-weight: 600;
+  line-height: 1.15;
+  color: #132a3e;
+  padding-bottom: 6pt;
+  next: Context;
+  keep: next together;
+}
+Context {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 8.5pt;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8c3b14;
+  padding-top: 8pt;
+  padding-bottom: 4pt;
+  next: Body;
+  keep: next together;
+}
+Body {
+  font-family: "Source Serif 4", serif;
+  font-size: 11.5pt;
+  line-height: 1.5;
+  color: #1e1b18;
+  padding-bottom: 7pt;
+}
+Litany {
+  font-size: 13pt;
+  font-style: italic;
+  line-height: 1.65;
+  word-spacing: 0.6pt;
+  color: #132a3e;
+  text-align: center;
+  padding-left: 34pt;
+  padding-right: 34pt;
+  padding-top: 8pt;
+  padding-bottom: 10pt;
+  next: Body;
+  keep: together;
+}
+Prompt {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.45;
+  color: #4a525a;
+  padding-left: 16pt;
+  text-indent: -10pt;
+  padding-bottom: 4pt;
+  marker: "→";
+  next: Prompt;
+}

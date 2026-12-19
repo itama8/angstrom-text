@@ -585,6 +585,7 @@ fn block_ids(doc: &Document) -> Vec<String> {
         .map(|block| match block {
             Block::Paragraph(paragraph) => paragraph.id.clone(),
             Block::Table(table) => table.id.clone(),
+            Block::Generated(generated) => generated.id.clone(),
         })
         .collect()
 }
@@ -709,7 +710,7 @@ fn cmd_numbers(inv: &Invocation) -> CliResult {
         .iter()
         .filter_map(|block| match block {
             Block::Paragraph(paragraph) => Some(paragraph.role.as_str()),
-            Block::Table(_) => None,
+            Block::Table(_) | Block::Generated(_) => None,
         })
         .collect();
     let markers = number_blocks(&roles, &template);
@@ -777,7 +778,7 @@ fn cmd_outline(inv: &Invocation) -> CliResult {
         .iter()
         .filter_map(|block| match block {
             Block::Paragraph(paragraph) => Some(paragraph.role.as_str()),
-            Block::Table(_) => None,
+            Block::Table(_) | Block::Generated(_) => None,
         })
         .collect();
     let markers = number_blocks(&roles, &template);
@@ -809,6 +810,15 @@ fn cmd_outline(inv: &Invocation) -> CliResult {
                         "freeze": table.freeze.as_ref().map(|freeze| json!({"rows": freeze.rows, "columns": freeze.columns})),
                         "page": table.page,
                         "widths": table.widths,
+                    }));
+                }
+                Block::Generated(generated) => {
+                    entries.push(json!({
+                        "id": generated.id,
+                        "kind": "generated",
+                        "generatedKind": generated.kind,
+                        "title": generated.title,
+                        "page": generated.page,
                     }));
                 }
             }
@@ -857,6 +867,20 @@ fn cmd_outline(inv: &Invocation) -> CliResult {
                     columns,
                     table.page.as_deref().unwrap_or("-"),
                     freeze
+                );
+            }
+            Block::Generated(generated) => {
+                let kind = match generated.kind {
+                    angstrom_engine::GeneratedKind::Toc => "toc",
+                    angstrom_engine::GeneratedKind::Lot => "lot",
+                    angstrom_engine::GeneratedKind::Lof => "lof",
+                };
+                outln!(
+                    "{}\tgenerated {}\t-\t{}\t{}",
+                    generated.id,
+                    kind,
+                    generated.page.as_deref().unwrap_or("-"),
+                    generated.title.as_deref().unwrap_or("-")
                 );
             }
         }
@@ -1021,7 +1045,7 @@ fn cmd_style(inv: &Invocation) -> CliResult {
         .iter()
         .filter_map(|block| match block {
             Block::Paragraph(paragraph) => Some(paragraph.id.as_str()),
-            Block::Table(_) => None,
+            Block::Table(_) | Block::Generated(_) => None,
         })
         .nth(number - 1)
         .map(str::to_string);
@@ -1824,7 +1848,7 @@ fn bench_once(
         .iter()
         .filter_map(|block| match block {
             Block::Paragraph(paragraph) => Some(paragraph.role.as_str()),
-            Block::Table(_) => None,
+            Block::Table(_) | Block::Generated(_) => None,
         })
         .collect();
     let markers = number_blocks(&roles, template);
@@ -1882,7 +1906,7 @@ fn cmd_bench(inv: &Invocation) -> CliResult {
                     },
                 }
             }
-            Block::Table(_) => unreachable!("bench document is prose only"),
+            Block::Table(_) | Block::Generated(_) => unreachable!("bench document is prose only"),
         })
         .collect();
     let source = BenchSource {

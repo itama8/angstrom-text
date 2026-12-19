@@ -16,6 +16,7 @@ pub mod draft;
 pub mod editing;
 pub mod error;
 pub mod flow;
+pub mod generated;
 pub mod markers;
 pub mod pages;
 pub mod table_style;
@@ -33,10 +34,11 @@ pub use clipboard::{
     TableClipboard, MAX_CELLS, MAX_INPUT_CHARS,
 };
 pub use document::{
-    apply_template, apply_template_with_report, insert_paragraph, set_page, set_paragraph_text,
-    set_paragraph_text_with_report, style_block, toggle_mark, validate, Block, Cell, CellValue,
-    Document, Freeze, Mark, MarkKind, MarkPoint, PageRename, PageReset, Paragraph, RoleFallback,
-    RoleRename, Table, TemplateContext, TemplateMigration, TextEditReport, MIGRATION_SAMPLE_LIMIT,
+    apply_template, apply_template_with_report, insert_generated, insert_paragraph, set_page,
+    set_paragraph_text, set_paragraph_text_with_report, style_block, toggle_mark, validate, Block,
+    Cell, CellValue, Document, Freeze, Generated, GeneratedKind, Mark, MarkKind, MarkPoint,
+    PageRename, PageReset, Paragraph, RoleFallback, RoleRename, Table, TemplateContext,
+    TemplateMigration, TextEditReport, MIGRATION_SAMPLE_LIMIT,
 };
 pub use docx::{export_docx, DocxExport, FontFace};
 pub use draft::{check as check_draft, check_all as check_draft_all, Diagnostic};
@@ -46,6 +48,7 @@ pub use flow::{
     at_top, reflow, resume, shift, FlowSource, FlowState, Keep, MeasuredBlock, Page, Position,
     WIDOW_LINES,
 };
+pub use generated::{entries as generated_entries, role_level as toc_role_level, GeneratedEntry};
 pub use markers::{
     counter_parent, digit_path, marker_prefix, number_blocks, outer_path, parse_marker,
 };
