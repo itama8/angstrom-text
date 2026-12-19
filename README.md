@@ -117,7 +117,9 @@ See [docs/storage.md](docs/storage.md) for where workspace files live, how condi
 
 ## Quick start: try the full app from your terminal
 
-With Rust and Cargo installed ([rustup](https://rustup.rs)), run:
+macOS (arm64) binaries are built by the **Release** GitHub Actions workflow (run it from the Actions tab, or push a `v*` tag). Linux and Windows binaries are built locally with `./scripts/build-release.sh` (Windows cross-compiling needs `mingw-w64-gcc`, e.g. `sudo pacman -S mingw-w64-gcc`). Unzip the archive and run `angstrom launch` (on Windows, `angstrom.exe launch`).
+
+Or with Rust and Cargo installed ([rustup](https://rustup.rs)), run:
 
 ```bash
 cargo install --locked --git https://github.com/itama8/angstrom-text angstrom-cli
