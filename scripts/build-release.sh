@@ -4,6 +4,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Prefer the rustup toolchain so cross-compilation targets are visible even
+# when a distro cargo/rustc shadows it.
+if [ -x "$HOME/.cargo/bin/cargo" ]; then
+  export PATH="$HOME/.cargo/bin:$PATH"
+fi
+
 OUT=dist
 mkdir -p "$OUT"
 TMP="$(mktemp -d)"
