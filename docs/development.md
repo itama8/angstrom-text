@@ -6,6 +6,21 @@
 - [wasm-pack](https://rustwasm.github.io/wasm-pack/) when rebuilding WASM.
 - If a system `cargo`/`rustc` shadows rustup's, prefix commands with `PATH="$HOME/.cargo/bin:$PATH"`.
 
+## Install & run
+
+```bash
+cargo install --locked --git https://github.com/itama8/angstrom-text angstrom-cli
+angstrom launch
+```
+
+- **Guided workspace:** `angstrom launch` creates/opens the **Angstrom Text** folder in your home directory with a starter report. Reinstalling the CLI does not replace it. To upgrade, stop the running server, repeat `cargo install` with `--force`, and run `angstrom launch` again.
+- **Bare `angstrom`:** opens the browser-only editor (no files on disk, drafts in `localStorage`).
+- **Shared workspace:** `angstrom serve --workspace ./writing` shares documents and the template library across devices on the same Wi-Fi and prints the LAN URL + QR code.
+- **Single file:** `angstrom serve --file report.angst` serves one existing document instead.
+- **Ports & host:** `serve` accepts `[--port N] [--host H] [--no-open]`. The default port is 3000; if it is busy, pass `--port 3001`.
+- **Windows:** run `angstrom.exe launch` (or `angstrom.exe serve ...`).
+- **Prebuilt binaries:** macOS (arm64) archives come from the **Release** GitHub Actions workflow; Linux and Windows archives are built locally with `./scripts/build-release.sh` (see [Releases](#releases)).
+
 ## Build & test
 
 ```bash
