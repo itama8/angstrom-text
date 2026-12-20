@@ -1,0 +1,963 @@
+{
+  "version": 2,
+  "template": "Page {\n  size: A4;\n  orientation: portrait;\n  folio: \"1\";\n  folio-position: bottom-center;\n}\nPage 1 {\n  folio: none;\n}\nTitle {\n  font-family: \"Source Serif 4\", serif;\n  font-size: 29pt;\n  line-height: 1.1;\n  letter-spacing: -0.015em;\n  color: #161311;\n  text-align: center;\n  text-indent: 0pt;\n  padding-top: 32pt;\n  padding-bottom: 8pt;\n  next: Subtitle;\n  keep: next together;\n}\nSubtitle {\n  font-size: 13.5pt;\n  font-style: italic;\n  line-height: 1.4;\n  color: #4f4943;\n  text-align: center;\n  text-indent: 0pt;\n  padding-bottom: 12pt;\n  next: Meta;\n  keep: next together;\n}\nMeta {\n  font-family: \"Source Sans 3\", sans-serif;\n  font-size: 8pt;\n  font-weight: 600;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n  color: #6b635b;\n  text-align: center;\n  text-indent: 0pt;\n  padding-bottom: 26pt;\n  next: Callout;\n}\nCallout {\n  font-size: 14pt;\n  font-style: italic;\n  line-height: 1.45;\n  color: #2c3d4f;\n  text-align: center;\n  text-indent: 0pt;\n  padding-left: 64pt;\n  padding-right: 64pt;\n  padding-top: 8pt;\n  padding-bottom: 16pt;\n  next: Heading;\n}\nHeading {\n  font-size: 14.5pt;\n  font-style: italic;\n  line-height: 1.3;\n  color: #161311;\n  text-align: left;\n  text-indent: 0pt;\n  padding-left: 38pt;\n  padding-right: 38pt;\n  padding-top: 18pt;\n  padding-bottom: 4pt;\n  next: Heading2;\n  keep: next together;\n}\nHeading2 {\n  font-family: \"Source Sans 3\", sans-serif;\n  font-size: 8pt;\n  font-weight: 600;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n  color: #7a4b32;\n  text-align: left;\n  text-indent: 0pt;\n  padding-left: 38pt;\n  padding-right: 38pt;\n  padding-top: 14pt;\n  padding-bottom: 2pt;\n  next: Caption;\n  keep: next together;\n}\nCaption {\n  font-size: 9.5pt;\n  font-style: italic;\n  line-height: 1.42;\n  color: #59534d;\n  text-align: left;\n  text-indent: 0pt;\n  padding-left: 38pt;\n  padding-right: 38pt;\n  padding-bottom: 12pt;\n  next: Lead;\n  keep: next;\n}\nLead {\n  text-indent: 0pt;\n  padding-top: 0pt;\n  padding-bottom: 0pt;\n  next: Body;\n}\nBody {\n  font-family: \"Source Serif 4\", serif;\n  font-size: 11.5pt;\n  line-height: 1.52;\n  color: #262320;\n  text-align: justify;\n  text-indent: 15pt;\n  font-variant-numeric: oldstyle-nums proportional-nums;\n  padding-left: 38pt;\n  padding-right: 38pt;\n  padding-top: 0pt;\n  padding-bottom: 0pt;\n}\nDialogue {\n  color: #141210;\n  line-height: 1.48;\n  text-align: left;\n  text-indent: -4.5pt;\n  padding-left: 44pt;\n  padding-right: 38pt;\n  padding-top: 2pt;\n  padding-bottom: 2pt;\n  next: Dialogue;\n}\nThought {\n  font-style: italic;\n  color: #2c3d4f;\n  line-height: 1.55;\n  letter-spacing: 0.005em;\n  text-align: left;\n  text-indent: 0pt;\n  padding-left: 48pt;\n  padding-right: 44pt;\n  padding-top: 4.5pt;\n  padding-bottom: 4.5pt;\n  next: Body;\n}\nBeat {\n  color: #141210;\n  text-align: left;\n  text-indent: 0pt;\n  padding-left: 38pt;\n  padding-right: 38pt;\n  padding-top: 5pt;\n  padding-bottom: 5pt;\n  next: Body;\n  keep: together;\n}\nLitany {\n  font-style: italic;\n  color: #2c3d4f;\n  line-height: 1.6;\n  word-spacing: 0.45pt;\n  text-align: left;\n  text-indent: 0pt;\n  padding-left: 52pt;\n  padding-right: 52pt;\n  padding-top: 6pt;\n  padding-bottom: 6pt;\n  next: Body;\n  keep: together;\n}\nLexicon {\n  font-size: 10.5pt;\n  line-height: 1.48;\n  color: #262320;\n  text-align: left;\n  text-indent: -12pt;\n  padding-left: 54pt;\n  padding-right: 40pt;\n  padding-top: 3pt;\n  padding-bottom: 3pt;\n  next: Lexicon;\n}\nBreak {\n  text-align: center;\n  text-indent: 0pt;\n  color: #7a4b32;\n  padding-top: 12pt;\n  padding-bottom: 8pt;\n  marker: \"* * *\";\n  next: Heading;\n  keep: next;\n}\n",
+  "blocks": [
+    {
+      "type": "paragraph",
+      "id": "p1",
+      "role": "Title",
+      "text": "The Stranger in the Tent"
+    },
+    {
+      "type": "paragraph",
+      "id": "p2",
+      "role": "Subtitle",
+      "text": "Paul Atreides and Lady Jessica — Selected Passages from Dune"
+    },
+    {
+      "type": "paragraph",
+      "id": "p3",
+      "role": "Meta",
+      "text": "Frank Herbert · Arranged from Books I, II, and III"
+    },
+    {
+      "type": "paragraph",
+      "id": "p4",
+      "role": "Callout",
+      "text": "“I’m afraid of my son; I fear his strangeness; I fear what he may see ahead of us, what he may tell me.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p5",
+      "role": "Heading",
+      "text": "Caladan"
+    },
+    {
+      "type": "paragraph",
+      "id": "p6",
+      "role": "Heading2",
+      "text": "Book I · Chapter 1"
+    },
+    {
+      "type": "paragraph",
+      "id": "p7",
+      "role": "Caption",
+      "text": "Castle Caladan, the week before House Atreides departs for Arrakis. Paul lies awake as his mother admits the Bene Gesserit Reverend Mother to his room; the next morning, Jessica waits outside while the old woman tests Paul with the box of pain and the gom jabbar."
+    },
+    {
+      "type": "paragraph",
+      "id": "p8",
+      "role": "Lead",
+      "text": "By the half-light of a suspensor lamp, dimmed and hanging near the floor, the awakened boy could see a bulky female shape at his door, standing one step ahead of his mother. The old woman was a witch shadow—hair like matted spiderwebs, hooded ’round darkness of features, eyes like glittering jewels."
+    },
+    {
+      "type": "paragraph",
+      "id": "p9",
+      "role": "Dialogue",
+      "text": "“Good,” she said. “You pass the first test. Now, here’s the way of the rest of it: If you withdraw your hand from the box you die. This is the only rule. Keep your hand in the box and live. Withdraw it and die.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p10",
+      "role": "Dialogue",
+      "text": "“Servants will not pass your mother who stands guard outside that door. Depend on it. Your mother survived this test. Now it’s your turn. Be honored. We seldom administer this to men-children.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p11",
+      "role": "Body",
+      "text": "Curiosity reduced Paul’s fear to a manageable level. He heard truth in the old woman’s voice, no denying it. If his mother stood guard out there…if this were truly a test…. And whatever it was, he knew himself caught in it, trapped by that hand at his neck: the gom jabbar. He recalled the response from the Litany against Fear as his mother had taught him out of the Bene Gesserit rite."
+    },
+    {
+      "type": "paragraph",
+      "id": "p12",
+      "role": "Litany",
+      "text": "“I must not fear. Fear is the mind-killer. Fear is the little-death that brings total obliteration. I will face my fear. I will permit it to pass over me and through me. And when it has gone past I will turn the inner eye to see its path. Where the fear has gone there will be nothing. Only I will remain.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p13",
+      "role": "Body",
+      "text": "Pain throbbed up his arm. Sweat stood out on his forehead. Every fiber cried out to withdraw the hand from that burning pit…but…the gom jabbar. Without turning his head, he tried to move his eyes to see that terrible needle poised beside his neck. He sensed that he was breathing in gasps, tried to slow his breaths and couldn’t."
+    },
+    {
+      "type": "paragraph",
+      "id": "p14",
+      "role": "Beat",
+      "text": "Pain!"
+    },
+    {
+      "type": "paragraph",
+      "id": "p15",
+      "role": "Body",
+      "text": "His world emptied of everything except that hand immersed in agony, the ancient face inches away staring at him."
+    },
+    {
+      "type": "paragraph",
+      "id": "p16",
+      "role": "Break",
+      "text": ""
+    },
+    {
+      "type": "paragraph",
+      "id": "p17",
+      "role": "Heading",
+      "text": "The Stilltent"
+    },
+    {
+      "type": "paragraph",
+      "id": "p18",
+      "role": "Heading2",
+      "text": "Book I · Chapter 22"
+    },
+    {
+      "type": "paragraph",
+      "id": "p19",
+      "role": "Caption",
+      "text": "Hours after the Harkonnen attack on Arrakeen. Paul and Jessica hide inside a sealed stilltent in the desert basin. Duke Leto is dead; Jessica does not yet know."
+    },
+    {
+      "type": "paragraph",
+      "id": "p20",
+      "role": "Lead",
+      "text": "Something had happened to his awareness this night—he saw with sharpened clarity every circumstance and occurrence around him. He felt unable to stop the inflow of data or the cold precision with which each new item was added to his knowledge and the computation was centered in his awareness. It was Mentat power and more."
+    },
+    {
+      "type": "paragraph",
+      "id": "p21",
+      "role": "Body",
+      "text": "But he felt nothing except: Here’s an important fact."
+    },
+    {
+      "type": "paragraph",
+      "id": "p22",
+      "role": "Beat",
+      "text": "It was one with all the other facts."
+    },
+    {
+      "type": "paragraph",
+      "id": "p23",
+      "role": "Body",
+      "text": "All the while his mind was adding sense impressions, extrapolating, computing."
+    },
+    {
+      "type": "paragraph",
+      "id": "p24",
+      "role": "Thought",
+      "text": "Perhaps that’s it, Paul thought. I’ll mourn my father later…when there’s time."
+    },
+    {
+      "type": "paragraph",
+      "id": "p25",
+      "role": "Body",
+      "text": "But he felt no letup in the cold precision of his being. He sensed that his new awareness was only a beginning, that it was growing. The sense of terrible purpose he’d first experienced in his ordeal with the Reverend Mother Gaius Helen Mohiam pervaded him. His right hand—the hand of remembered pain—tingled and throbbed."
+    },
+    {
+      "type": "paragraph",
+      "id": "p26",
+      "role": "Heading2",
+      "text": "Book I · Chapter 22 (continued)"
+    },
+    {
+      "type": "paragraph",
+      "id": "p27",
+      "role": "Caption",
+      "text": "In the dark of the tent, Paul decides to deliver his father’s final message."
+    },
+    {
+      "type": "paragraph",
+      "id": "p28",
+      "role": "Lead",
+      "text": "Paul stared into the tent’s darkness at the dimly discerned movements of his mother revealed by the manual’s glowtab. Now is the time to carry out my father’s wish, he thought. I must give her his message now while she has time for grief. Grief would inconvenience us later. And he found himself shocked by precise logic."
+    },
+    {
+      "type": "paragraph",
+      "id": "p29",
+      "role": "Dialogue",
+      "text": "“Mother,” he said."
+    },
+    {
+      "type": "paragraph",
+      "id": "p30",
+      "role": "Dialogue",
+      "text": "“Yes?”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p31",
+      "role": "Body",
+      "text": "She heard the change in his voice, felt coldness in her entrails at the sound. Never had she heard such harsh control."
+    },
+    {
+      "type": "paragraph",
+      "id": "p32",
+      "role": "Dialogue",
+      "text": "“My father is dead,” he said."
+    },
+    {
+      "type": "paragraph",
+      "id": "p33",
+      "role": "Body",
+      "text": "She searched within herself for the coupling of fact and fact and fact—the Bene Gesserit way of assessing data—and it came to her: the sensation of terrifying loss."
+    },
+    {
+      "type": "paragraph",
+      "id": "p34",
+      "role": "Beat",
+      "text": "Jessica nodded, unable to speak."
+    },
+    {
+      "type": "paragraph",
+      "id": "p35",
+      "role": "Dialogue",
+      "text": "“My father charged me once,” Paul said, “to give you a message if anything happened to him. He feared you might believe he distrusted you.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p36",
+      "role": "Dialogue",
+      "text": "“He wanted you to know he never suspected you,” Paul said, and explained the deception, adding: “He wanted you to know he always trusted you completely, always loved you and cherished you. He said he would sooner have mistrusted himself and he had but one regret—that he never made you his Duchess.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p37",
+      "role": "Body",
+      "text": "She brushed the tears coursing down her cheeks, thought: What a stupid waste of the body’s water! But she knew this thought for what it was—the attempt to retreat from grief into anger. Leto, my Leto, she thought. What terrible things we do to those we love! With a violent motion, she extinguished the little manual’s glowtab."
+    },
+    {
+      "type": "paragraph",
+      "id": "p38",
+      "role": "Beat",
+      "text": "Sobs shook her."
+    },
+    {
+      "type": "paragraph",
+      "id": "p39",
+      "role": "Body",
+      "text": "Paul heard his mother’s grief and felt the emptiness within himself. I have no grief, he thought. Why? Why? He felt the inability to grieve as a terrible flaw."
+    },
+    {
+      "type": "paragraph",
+      "id": "p40",
+      "role": "Heading2",
+      "text": "Book I · Chapter 22 (continued)"
+    },
+    {
+      "type": "paragraph",
+      "id": "p41",
+      "role": "Caption",
+      "text": "While Jessica weeps, spice-heightened prescience breaks open in Paul’s awareness."
+    },
+    {
+      "type": "paragraph",
+      "id": "p42",
+      "role": "Lead",
+      "text": "Paul’s mind had gone on in its chilling precision. He saw the avenues ahead of them on this hostile planet. Without even the safety valve of dreaming, he focused his prescient awareness, seeing it as a computation of most probable futures, but with something more, an edge of mystery—as though his mind dipped into some timeless stratum and sampled the winds of the future."
+    },
+    {
+      "type": "paragraph",
+      "id": "p43",
+      "role": "Body",
+      "text": "Abruptly, as though he had found a necessary key, Paul’s mind climbed another notch in awareness. He felt himself clinging to this new level, clutching at a precarious hold and peering about. It was as though he existed within a globe with avenues radiating away in all directions…yet this only approximated the sensation."
+    },
+    {
+      "type": "paragraph",
+      "id": "p44",
+      "role": "Body",
+      "text": "He remembered once seeing a gauze kerchief blowing in the wind and now he sensed the future as though it twisted across some surface as undulant and impermanent as that of the windblown kerchief."
+    },
+    {
+      "type": "paragraph",
+      "id": "p45",
+      "role": "Beat",
+      "text": "He saw people."
+    },
+    {
+      "type": "paragraph",
+      "id": "p46",
+      "role": "Body",
+      "text": "He felt the heat and cold of uncounted probabilities."
+    },
+    {
+      "type": "paragraph",
+      "id": "p47",
+      "role": "Body",
+      "text": "He knew names and places, experienced emotions without number, reviewed data of innumerable unexplored crannies. There was time to probe and test and taste, but no time to shape."
+    },
+    {
+      "type": "paragraph",
+      "id": "p48",
+      "role": "Body",
+      "text": "The thing was a spectrum of possibilities from the most remote past to the most remote future—from the most probable to the most improbable. He saw his own death in countless ways. He saw new planets, new cultures."
+    },
+    {
+      "type": "paragraph",
+      "id": "p49",
+      "role": "Thought",
+      "text": "I have another kind of sight. I see another kind of terrain: the available paths."
+    },
+    {
+      "type": "paragraph",
+      "id": "p50",
+      "role": "Body",
+      "text": "The awareness conveyed both reassurance and alarm—so many places on that other kind of terrain dipped or turned out of his sight."
+    },
+    {
+      "type": "paragraph",
+      "id": "p51",
+      "role": "Heading2",
+      "text": "Book I · Chapter 22 (continued)"
+    },
+    {
+      "type": "paragraph",
+      "id": "p52",
+      "role": "Caption",
+      "text": "Paul pulls away from his mother’s hands and confronts her in the darkness."
+    },
+    {
+      "type": "paragraph",
+      "id": "p53",
+      "role": "Dialogue",
+      "text": "“Let go of me,” he said."
+    },
+    {
+      "type": "paragraph",
+      "id": "p54",
+      "role": "Body",
+      "text": "She heard the iron in his voice, obeyed. “Do you want to tell me what’s wrong, Paul?”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p55",
+      "role": "Dialogue",
+      "text": "“Did you know what you were doing when you trained me?” he asked."
+    },
+    {
+      "type": "paragraph",
+      "id": "p56",
+      "role": "Body",
+      "text": "There’s no more childhood in his voice, she thought. And she said: “I hoped the thing any parent hopes—that you’d be…superior, different.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p57",
+      "role": "Dialogue",
+      "text": "“Different?”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p58",
+      "role": "Dialogue",
+      "text": "“You didn’t want a son!” he said. “You wanted a Kwisatz Haderach! You wanted a male Bene Gesserit!”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p59",
+      "role": "Body",
+      "text": "She recoiled from his bitterness. “But Paul….”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p60",
+      "role": "Dialogue",
+      "text": "“Did you ever consult my father in this?”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p61",
+      "role": "Body",
+      "text": "She spoke gently out of the freshness of her grief: “Whatever you are, Paul, the heredity is as much your father as me.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p62",
+      "role": "Dialogue",
+      "text": "“But not the training,” he said. “Not the things that…awakened…the sleeper.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p63",
+      "role": "Dialogue",
+      "text": "“Sleeper?”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p64",
+      "role": "Dialogue",
+      "text": "“It’s here.” He put a hand to his head and then to his breast. “In me. It goes on and on and on and on and—”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p65",
+      "role": "Dialogue",
+      "text": "“Paul!”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p66",
+      "role": "Body",
+      "text": "She had heard the hysteria edging his voice."
+    },
+    {
+      "type": "paragraph",
+      "id": "p67",
+      "role": "Dialogue",
+      "text": "“The spice,” he said. “It’s in everything here—the air, the soil, the food, the geriatric spice. It’s like the Truthsayer drug. It’s a poison!”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p68",
+      "role": "Body",
+      "text": "His voice lowered and he repeated: “A poison—so subtle, so insidious…so irreversible. It won’t even kill you unless you stop taking it. We can’t leave Arrakis unless we take part of Arrakis with us.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p69",
+      "role": "Body",
+      "text": "The terrifying presence of his voice brooked no dispute."
+    },
+    {
+      "type": "paragraph",
+      "id": "p70",
+      "role": "Dialogue",
+      "text": "“You and the spice,” Paul said. “The spice changes anyone who gets this much of it, but thanks to you, I could bring the change to consciousness. I don’t get to leave it in the unconscious where its disturbance can be blanked out. I can see it.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p71",
+      "role": "Dialogue",
+      "text": "“I see it!” he repeated."
+    },
+    {
+      "type": "paragraph",
+      "id": "p72",
+      "role": "Body",
+      "text": "She heard madness in his voice, didn’t know what to do."
+    },
+    {
+      "type": "paragraph",
+      "id": "p73",
+      "role": "Body",
+      "text": "But he spoke again, and she heard the iron control return to him: “We’re trapped here.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p74",
+      "role": "Heading2",
+      "text": "Book I · Chapter 22 (continued)"
+    },
+    {
+      "type": "paragraph",
+      "id": "p75",
+      "role": "Caption",
+      "text": "Paul tells Jessica she is carrying a daughter and switches on the glowtab—then reveals her Harkonnen bloodline."
+    },
+    {
+      "type": "paragraph",
+      "id": "p76",
+      "role": "Dialogue",
+      "text": "“I must tell you about my waking dream,” Paul said. (Now there was fury in his voice.) “To be sure you accept what I say, I’ll tell you first I know you’ll bear a daughter, my sister, here on Arrakis.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p77",
+      "role": "Body",
+      "text": "Jessica placed her hands against the tent floor, pressed back against the curving fabric wall to still a pang of fear. She knew her pregnancy could not show yet. Only her own Bene Gesserit training had allowed her to read the first faint signals of her body, to know of the embryo only a few weeks old."
+    },
+    {
+      "type": "paragraph",
+      "id": "p78",
+      "role": "Dialogue",
+      "text": "“We’ll find a home among the Fremen,” Paul said, “where your Missionaria Protectiva has bought us a bolt hole.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p79",
+      "role": "Body",
+      "text": "They’ve prepared a way for us in the desert, Jessica told herself. But how can he know of the Missionaria Protectiva? She found it increasingly difficult to subdue her terror at the overpowering strangeness in Paul."
+    },
+    {
+      "type": "paragraph",
+      "id": "p80",
+      "role": "Body",
+      "text": "He studied the dark shadow of her, seeing her fear and every reaction with his new awareness as though she were outlined in blinding light. A beginning of compassion for her crept over him."
+    },
+    {
+      "type": "paragraph",
+      "id": "p81",
+      "role": "Body",
+      "text": "He fell silent as memory of that seeing filled him. No prescient dream, no experience of his life had quite prepared him for the totality with which the veils had been ripped away to reveal naked time."
+    },
+    {
+      "type": "paragraph",
+      "id": "p82",
+      "role": "Body",
+      "text": "Jessica found the tent’s glowtab control, activated it."
+    },
+    {
+      "type": "paragraph",
+      "id": "p83",
+      "role": "Body",
+      "text": "Dim green light drove back the shadows, easing her fear. She looked at Paul’s face, his eyes—the inward stare. And she knew where she had seen such a look before: pictured in records of disasters—on the faces of children who experienced starvation or terrible injury. The eyes were like pits, mouth a straight line, cheeks indrawn."
+    },
+    {
+      "type": "paragraph",
+      "id": "p84",
+      "role": "Thought",
+      "text": "It’s the look of terrible awareness, she thought, of someone forced to the knowledge of his own mortality."
+    },
+    {
+      "type": "paragraph",
+      "id": "p85",
+      "role": "Beat",
+      "text": "He was, indeed, no longer a child."
+    },
+    {
+      "type": "paragraph",
+      "id": "p86",
+      "role": "Dialogue",
+      "text": "“Don’t be so sure you know where to draw the line,” he said. “We carry our past with us. And, mother mine, there’s a thing you don’t know and should—we are Harkonnens.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p87",
+      "role": "Body",
+      "text": "Her mind did a terrifying thing: it blanked out as though it needed to shut off all sensation. But Paul’s voice went on at that implacable pace, dragging her with it."
+    },
+    {
+      "type": "paragraph",
+      "id": "p88",
+      "role": "Dialogue",
+      "text": "“When next you find a mirror, study your face—study mine now. The traces are there if you don’t blind yourself. Look at my hands, the set of my bones. And if none of this convinces you, then take my word for it. I’ve walked the future, I’ve looked at a record, I’ve seen a place, I have all the data. We’re Harkonnens.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p89",
+      "role": "Dialogue",
+      "text": "“You’re the Baron’s own daughter,” he said, and watched the way she pressed her hands to her mouth. “The Baron sampled many pleasures in his youth, and once permitted himself to be seduced. But it was for the genetic purposes of the Bene Gesserit, by one of you.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p90",
+      "role": "Body",
+      "text": "As though he saw inside her mind, Paul said: “They thought they were reaching for me. But I’m not what they expected, and I’ve arrived before my time. And they don’t know it.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p91",
+      "role": "Beat",
+      "text": "Jessica pressed her hands to her mouth."
+    },
+    {
+      "type": "paragraph",
+      "id": "p92",
+      "role": "Thought",
+      "text": "Great Mother! He’s the Kwisatz Haderach!"
+    },
+    {
+      "type": "paragraph",
+      "id": "p93",
+      "role": "Body",
+      "text": "She felt exposed and naked before him, realizing then that he saw her with eyes from which little could be hidden. And that, she knew, was the basis of her fear."
+    },
+    {
+      "type": "paragraph",
+      "id": "p94",
+      "role": "Dialogue",
+      "text": "“You’re thinking I’m the Kwisatz Haderach,” he said. “Put that out of your mind. I’m something unexpected.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p95",
+      "role": "Dialogue",
+      "text": "“If you’re not the Kwisatz Haderach,” Jessica said, “what—”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p96",
+      "role": "Dialogue",
+      "text": "“You couldn’t possibly know,” he said. “You won’t believe it until you see it.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p97",
+      "role": "Thought",
+      "text": "And he thought: I’m a seed."
+    },
+    {
+      "type": "paragraph",
+      "id": "p98",
+      "role": "Body",
+      "text": "He suddenly saw how fertile was the ground into which he had fallen, and with this realization, the terrible purpose filled him, creeping through the empty place within, threatening to choke him with grief."
+    },
+    {
+      "type": "paragraph",
+      "id": "p99",
+      "role": "Break",
+      "text": ""
+    },
+    {
+      "type": "paragraph",
+      "id": "p100",
+      "role": "Heading",
+      "text": "The Open Sand & Sietch Tabr"
+    },
+    {
+      "type": "paragraph",
+      "id": "p101",
+      "role": "Heading2",
+      "text": "Book II · Chapter 27"
+    },
+    {
+      "type": "paragraph",
+      "id": "p102",
+      "role": "Caption",
+      "text": "Days later, on a rock ledge overlooking the open desert, Jessica notices the tone she has begun using with Paul."
+    },
+    {
+      "type": "paragraph",
+      "id": "p103",
+      "role": "Thought",
+      "text": "And she thought: How stiffly formal I speak to my own son! Then, because it was the Bene Gesserit way to seek within for the answer to such an oddity, she searched and found the source of her formality: I’m afraid of my son; I fear his strangeness; I fear what he may see ahead of us, what he may tell me."
+    },
+    {
+      "type": "paragraph",
+      "id": "p104",
+      "role": "Heading2",
+      "text": "Book II · Chapter 33"
+    },
+    {
+      "type": "paragraph",
+      "id": "p105",
+      "role": "Caption",
+      "text": "Inside Sietch Tabr, seconds after Paul kills the Fremen warrior Jamis in a knife duel."
+    },
+    {
+      "type": "paragraph",
+      "id": "p106",
+      "role": "Lead",
+      "text": "Jessica pressed through toward her son. She felt that she swam in a sea of robed and stinking backs, a throng strangely silent."
+    },
+    {
+      "type": "paragraph",
+      "id": "p107",
+      "role": "Thought",
+      "text": "Now is the terrible moment, she thought. He has killed a man in clear superiority of mind and muscle. He must not grow to enjoy such a victory."
+    },
+    {
+      "type": "paragraph",
+      "id": "p108",
+      "role": "Body",
+      "text": "Jessica stared at her son. Paul’s eyes were bright. He breathed heavily, permitting the ministrations to his body rather than helping them."
+    },
+    {
+      "type": "paragraph",
+      "id": "p109",
+      "role": "Body",
+      "text": "Chani stood at one side, her eyes focused on Paul. Jessica saw the girl’s excitement, the admiration in the elfin face."
+    },
+    {
+      "type": "paragraph",
+      "id": "p110",
+      "role": "Thought",
+      "text": "It must be done now and swiftly, Jessica thought."
+    },
+    {
+      "type": "paragraph",
+      "id": "p111",
+      "role": "Body",
+      "text": "She compressed ultimate scorn into her voice and manner, said: “Well-l-l, now—how does it feel to be a killer?”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p112",
+      "role": "Body",
+      "text": "Paul stiffened as though he had been struck. He met his mother’s cold glare and his face darkened with a rush of blood. Involuntarily he glanced toward the place on the cavern floor where Jamis had lain."
+    },
+    {
+      "type": "paragraph",
+      "id": "p113",
+      "role": "Body",
+      "text": "Stilgar pressed through to Jessica’s side, returning from the cave depths where the body of Jamis had been taken. He spoke to Paul in a bitter, controlled tone: “When the time comes for you to call me out and try for my burda, do not think you will play with me the way you played with Jamis.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p114",
+      "role": "Body",
+      "text": "Jessica sensed the way her own words and Stilgar’s sank into Paul, doing their harsh work on the boy. The mistake these people made—it served a purpose now. She searched the faces around them as Paul was doing, seeing what he saw. Admiration, yes, and fear…and in some—loathing. She looked at Stilgar, saw his fatalism, knew how the fight had seemed to him."
+    },
+    {
+      "type": "paragraph",
+      "id": "p115",
+      "role": "Body",
+      "text": "Paul looked at his mother. “You know what it was,” he said."
+    },
+    {
+      "type": "paragraph",
+      "id": "p116",
+      "role": "Body",
+      "text": "She heard the return to sanity, the remorse in his voice. Jessica swept her glance across the troop, said: “Paul has never before killed a man with a naked blade.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p117",
+      "role": "Dialogue",
+      "text": "“I wasn’t playing with him,” Paul said. He pressed in front of his mother, straightening his robe, glanced at the dark place of Jamis’ blood on the cavern floor. “I did not want to kill him.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p118",
+      "role": "Break",
+      "text": ""
+    },
+    {
+      "type": "paragraph",
+      "id": "p119",
+      "role": "Heading",
+      "text": "Arrakeen"
+    },
+    {
+      "type": "paragraph",
+      "id": "p120",
+      "role": "Heading2",
+      "text": "Book III · Chapter 48"
+    },
+    {
+      "type": "paragraph",
+      "id": "p121",
+      "role": "Caption",
+      "text": "The ruined Residency of Arrakeen, moments before Paul’s duel with Feyd-Rautha before the Emperor and the Guild."
+    },
+    {
+      "type": "paragraph",
+      "id": "p122",
+      "role": "Thought",
+      "text": "They’re accustomed to seeing the future, Paul thought. In this place and time they’re blind…even as I am. And he sampled the time-winds, sensing the turmoil, the storm nexus that now focused on this moment place. Even the faint gaps were closed now. Here was the unborn jihad, he knew. Here was the race consciousness that he had known once as his own terrible purpose. Here was reason enough for a Kwisatz Haderach or a Lisan al-Gaib or even the halting schemes of the Bene Gesserit. The race of humans had felt its own dormancy, sensed itself grown stale and knew now only the need to experience turmoil in which the genes would mingle and the strong new mixtures survive. All humans were alive as an unconscious single organism in this moment, experiencing a kind of sexual heat that could override any barrier."
+    },
+    {
+      "type": "paragraph",
+      "id": "p123",
+      "role": "Body",
+      "text": "And Paul saw how futile were any efforts of his to change any smallest bit of this. He had thought to oppose the jihad within himself, but the jihad would be. His legions would rage out from Arrakis even without him. They needed only the legend he already had become. He had shown them the way, given them mastery even over the Guild which must have the spice to exist."
+    },
+    {
+      "type": "paragraph",
+      "id": "p124",
+      "role": "Thought",
+      "text": "This is the climax, Paul thought. From here, the future will open, the clouds part onto a kind of glory. And if I die here, they’ll say I sacrificed myself that my spirit might lead them. And if I live, they’ll say nothing can oppose Muad’Dib."
+    },
+    {
+      "type": "paragraph",
+      "id": "p125",
+      "role": "Heading2",
+      "text": "Book III · Chapter 48 (continued)"
+    },
+    {
+      "type": "paragraph",
+      "id": "p126",
+      "role": "Caption",
+      "text": "After the duel, the Padishah Emperor yields. Paul crosses the hall to instruct Jessica and Chani on the terms of surrender."
+    },
+    {
+      "type": "paragraph",
+      "id": "p127",
+      "role": "Lead",
+      "text": "Paul, hearing the secret tears in her voice, touched her cheek. “My Sihaya need fear nothing, ever,” he whispered. He dropped his arm, faced his mother. “You will negotiate for me, Mother, with Chani by your side. She has wisdom and sharp eyes. And it is wisely said that no one bargains tougher than a Fremen. She will be looking through the eyes of her love for me and with the thought of her sons to be, what they will need. Listen to her.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p128",
+      "role": "Body",
+      "text": "Jessica sensed the harsh calculation in her son, put down a shudder. “What are your instructions?” she asked."
+    },
+    {
+      "type": "paragraph",
+      "id": "p129",
+      "role": "Dialogue",
+      "text": "“The Emperor’s entire CHOAM Company holdings as dowry,” he said."
+    },
+    {
+      "type": "paragraph",
+      "id": "p130",
+      "role": "Dialogue",
+      "text": "“Entire?” She was shocked almost speechless."
+    },
+    {
+      "type": "paragraph",
+      "id": "p131",
+      "role": "Dialogue",
+      "text": "“He is to be stripped. I’ll want an earldom and CHOAM directorship for Gurney Halleck, and him in the fief of Caladan. There will be titles and attendant power for every surviving Atreides man, not excepting the lowliest trooper.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p132",
+      "role": "Dialogue",
+      "text": "“What of the Fremen?” Jessica asked."
+    },
+    {
+      "type": "paragraph",
+      "id": "p133",
+      "role": "Dialogue",
+      "text": "“The Fremen are mine,” Paul said. “What they receive shall be dispensed by Muad’Dib. It’ll begin with Stilgar as Governor on Arrakis, but that can wait.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p134",
+      "role": "Dialogue",
+      "text": "“And for me?” Jessica asked."
+    },
+    {
+      "type": "paragraph",
+      "id": "p135",
+      "role": "Dialogue",
+      "text": "“Perhaps Caladan,” she said, looking at Gurney. “I’m not certain. I’ve become too much the Fremen…and the Reverend Mother. I need a time of peace and stillness in which to think.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p136",
+      "role": "Body",
+      "text": "Jessica nodded, feeling suddenly old and tired. She looked at Chani. “And for the royal concubine?”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p137",
+      "role": "Dialogue",
+      "text": "“No title for me,” Chani whispered. “Nothing. I beg of you.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p138",
+      "role": "Body",
+      "text": "Paul stared down into her eyes, remembering her suddenly as she had stood once with little Leto in her arms, their child now dead in this violence. “I swear to you now,” he whispered, “that you’ll need no title. That woman over there will be my wife and you but a concubine because this is a political thing and we must weld peace out of this moment, enlist the Great Houses of the Landsraad. We must obey the forms. Yet that princess shall have no more of me than my name. No child of mine nor touch nor softness of glance, nor instant of desire.”"
+    },
+    {
+      "type": "paragraph",
+      "id": "p139",
+      "role": "Dialogue",
+      "text": "“Do you know so little of my son?” Jessica whispered. “See that princess standing there, so haughty and confident. They say she has pretensions of a literary nature. Let us hope she finds solace in such things; she’ll have little else.” A bitter laugh escaped Jessica. “Think on it, Chani: that princess will have the name, yet she’ll live as less than a concubine—never to know a moment of tenderness from the man to whom she’s bound. While we, Chani, we who carry the name of concubine—history will call us wives.”"
+    }
+  ],
+  "marks": [
+    {
+      "kind": "italic",
+      "from": {
+        "id": "p21",
+        "offset": 28
+      },
+      "to": {
+        "id": "p21",
+        "offset": 53
+      }
+    },
+    {
+      "kind": "italic",
+      "from": {
+        "id": "p28",
+        "offset": 118
+      },
+      "to": {
+        "id": "p28",
+        "offset": 164
+      }
+    },
+    {
+      "kind": "italic",
+      "from": {
+        "id": "p28",
+        "offset": 177
+      },
+      "to": {
+        "id": "p28",
+        "offset": 274
+      }
+    },
+    {
+      "kind": "italic",
+      "from": {
+        "id": "p37",
+        "offset": 57
+      },
+      "to": {
+        "id": "p37",
+        "offset": 97
+      }
+    },
+    {
+      "kind": "italic",
+      "from": {
+        "id": "p37",
+        "offset": 186
+      },
+      "to": {
+        "id": "p37",
+        "offset": 200
+      }
+    },
+    {
+      "kind": "italic",
+      "from": {
+        "id": "p37",
+        "offset": 214
+      },
+      "to": {
+        "id": "p37",
+        "offset": 258
+      }
+    },
+    {
+      "kind": "italic",
+      "from": {
+        "id": "p39",
+        "offset": 69
+      },
+      "to": {
+        "id": "p39",
+        "offset": 85
+      }
+    },
+    {
+      "kind": "italic",
+      "from": {
+        "id": "p39",
+        "offset": 98
+      },
+      "to": {
+        "id": "p39",
+        "offset": 107
+      }
+    },
+    {
+      "kind": "italic",
+      "from": {
+        "id": "p56",
+        "offset": 0
+      },
+      "to": {
+        "id": "p56",
+        "offset": 39
+      }
+    },
+    {
+      "kind": "italic",
+      "from": {
+        "id": "p79",
+        "offset": 0
+      },
+      "to": {
+        "id": "p79",
+        "offset": 44
+      }
+    },
+    {
+      "kind": "italic",
+      "from": {
+        "id": "p79",
+        "offset": 67
+      },
+      "to": {
+        "id": "p79",
+        "offset": 117
+      }
+    }
+  ]
+}
