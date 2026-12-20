@@ -3,11 +3,12 @@
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;
+use std::sync::mpsc::{self, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use angstrom_engine::{Document, Template};
 
@@ -130,9 +131,22 @@ struct ServerState {
     file: Option<PathBuf>,
     file_guard: Mutex<()>,
     workspace: Option<Workspace>,
+    /// LAN address without the access key, e.g. `http://192.168.1.4:3000/`.
     lan_url: Option<String>,
     qr_svg: Option<String>,
+    /// Per-run secret other devices must present (link/QR, then a cookie).
+    access_key: String,
+    /// Host name given with `--host`, accepted in the Host header.
+    bound_host: String,
 }
+
+/// Request-handling threads; extra connections wait in a bounded queue.
+const WORKERS: usize = 16;
+/// Connections allowed to wait for a worker before new ones get a 503.
+const QUEUE: usize = 64;
+/// Total time a client gets to send its request headers and body.
+const REQUEST_DEADLINE: Duration = Duration::from_secs(15);
+const KEY_COOKIE: &str = "angstrom_key";
 
 fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
     Some(match path {
@@ -201,10 +215,13 @@ fn write_response_headers(
         204 => "No Content",
         400 => "Bad Request",
         404 => "Not Found",
+        303 => "See Other",
+        403 => "Forbidden",
         405 => "Method Not Allowed",
         409 => "Conflict",
         413 => "Payload Too Large",
         500 => "Internal Server Error",
+        503 => "Service Unavailable",
         _ => "OK",
     };
     let head = format!(
@@ -224,8 +241,126 @@ fn file_tag(content: Option<&[u8]>) -> String {
     format!("\"{:016x}\"", hash.finish())
 }
 
+fn header<'a>(header_text: &'a str, name: &str) -> Option<&'a str> {
+    header_text
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+        .find_map(|(key, value)| key.trim().eq_ignore_ascii_case(name).then(|| value.trim()))
+}
+
+/// Host name part of a Host header or URL authority (`[::1]:3000` → `::1`).
+fn authority_host(authority: &str) -> &str {
+    if let Some(rest) = authority.strip_prefix('[') {
+        return rest.split(']').next().unwrap_or("");
+    }
+    match authority.rsplit_once(':') {
+        Some((host, port)) if port.chars().all(|c| c.is_ascii_digit()) => host,
+        _ => authority,
+    }
+}
+
+/// DNS-rebinding guard: a page on another site can only reach this server
+/// under its own domain name, so the Host header must name an IP address,
+/// `localhost`, or the host the server was started with.
+fn host_allowed(host_header: Option<&str>, bound_host: &str) -> bool {
+    let Some(authority) = host_header.filter(|value| !value.is_empty()) else {
+        return false;
+    };
+    let host = authority_host(authority);
+    host.parse::<IpAddr>().is_ok()
+        || host.eq_ignore_ascii_case("localhost")
+        || host.eq_ignore_ascii_case(bound_host)
+}
+
+/// Cross-site guard: when the browser says where a request came from, it
+/// must be this same origin.
+fn origin_allowed(origin: Option<&str>, host_header: Option<&str>) -> bool {
+    match origin {
+        None => true,
+        Some(origin) => {
+            let authority = origin
+                .strip_prefix("http://")
+                .or_else(|| origin.strip_prefix("https://"));
+            matches!((authority, host_header), (Some(a), Some(h)) if a.eq_ignore_ascii_case(h))
+        }
+    }
+}
+
+fn keys_match(given: &str, expected: &str) -> bool {
+    given.len() == expected.len()
+        && given
+            .bytes()
+            .zip(expected.bytes())
+            .fold(0u8, |diff, (a, b)| diff | (a ^ b))
+            == 0
+}
+
+fn query_key(target: &str) -> Option<&str> {
+    target
+        .split_once('?')?
+        .1
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("key="))
+}
+
+fn cookie_key(header_text: &str) -> Option<&str> {
+    header_text
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(key, _)| key.trim().eq_ignore_ascii_case("cookie"))
+        .flat_map(|(_, value)| value.split(';'))
+        .find_map(|pair| pair.trim().strip_prefix(KEY_COOKIE)?.strip_prefix('='))
+}
+
+/// The request target with any `key=` parameter removed.
+fn without_key(target: &str) -> String {
+    let Some((path, query)) = target.split_once('?') else {
+        return target.to_string();
+    };
+    let rest: Vec<&str> = query
+        .split('&')
+        .filter(|pair| !pair.is_empty() && !pair.starts_with("key="))
+        .collect();
+    if rest.is_empty() {
+        path.to_string()
+    } else {
+        format!("{path}?{}", rest.join("&"))
+    }
+}
+
+/// 128-bit hex key; the OS random source where there is one, otherwise
+/// std's randomly keyed SipHash.
+fn random_key() -> String {
+    let mut bytes = [0u8; 16];
+    let from_os = fs::File::open("/dev/urandom")
+        .and_then(|mut source| source.read_exact(&mut bytes))
+        .is_ok();
+    if !from_os {
+        use std::hash::BuildHasher;
+        let state = std::collections::hash_map::RandomState::new();
+        for (index, chunk) in bytes.chunks_mut(8).enumerate() {
+            let word = state.hash_one((index, std::time::SystemTime::now()));
+            chunk.copy_from_slice(&word.to_le_bytes());
+        }
+    }
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn is_loopback(stream: &TcpStream) -> bool {
+    stream.peer_addr().is_ok_and(|address| match address.ip() {
+        IpAddr::V6(ip) => ip.to_canonical().is_loopback(),
+        ip => ip.is_loopback(),
+    })
+}
+
+const LOCKED_PAGE: &[u8] = b"<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>Angstrom Text</title><p style=\"font:16px system-ui;margin:2em\">This Angstrom Text server needs its access link. Scan the QR code or open the LAN link shown where the server is running.</p>";
+
 fn handle_connection(mut stream: TcpStream, state: &ServerState) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
+    stream.set_write_timeout(Some(Duration::from_secs(10))).ok();
+    let started = Instant::now();
     let mut buffer = Vec::new();
     let mut temp = [0u8; 8192];
     let header_end = loop {
@@ -239,6 +374,9 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> std::io::Res
         }
         if buffer.len() > 128 * 1024 {
             return write_response(&mut stream, 413, "text/plain", b"request too large");
+        }
+        if started.elapsed() > REQUEST_DEADLINE {
+            return Ok(());
         }
     };
 
@@ -272,6 +410,41 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> std::io::Res
         let remaining = content_length - body.len();
         let take = read.min(remaining);
         body.extend_from_slice(&temp[..take]);
+        if started.elapsed() > REQUEST_DEADLINE {
+            return Ok(());
+        }
+    }
+
+    let host = header(&header_text, "host");
+    if !host_allowed(host, &state.bound_host)
+        || !origin_allowed(header(&header_text, "origin"), host)
+    {
+        return write_response(&mut stream, 403, "text/plain", b"forbidden host or origin");
+    }
+    // Other devices on the network must present the per-run access key:
+    // once through the LAN link or QR code, which turns it into a cookie.
+    if !is_loopback(&stream) {
+        let from_link = query_key(target).filter(|key| keys_match(key, &state.access_key));
+        if method == "GET" && from_link.is_some() {
+            let headers = format!(
+                "Location: {}\r\nSet-Cookie: {KEY_COOKIE}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000\r\n",
+                without_key(target),
+                state.access_key
+            );
+            return write_response_headers(&mut stream, 303, "text/plain", b"", &headers);
+        }
+        if !cookie_key(&header_text).is_some_and(|key| keys_match(key, &state.access_key)) {
+            return if path.starts_with("/api/") {
+                write_response(
+                    &mut stream,
+                    403,
+                    "application/json",
+                    br#"{"error":"access key required"}"#,
+                )
+            } else {
+                write_response(&mut stream, 403, "text/html; charset=utf-8", LOCKED_PAGE)
+            };
+        }
     }
 
     if path == "/api/workspace" || path.starts_with("/api/workspace/") {
@@ -293,11 +466,12 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> std::io::Res
         }
         ("GET", "/api/network") => {
             let link = state.lan_url.as_ref().map(|url| {
+                let url = format!("{url}?key={}", state.access_key);
                 target
                     .split_once("?doc=")
                     .map(|(_, id)| id)
                     .filter(|id| state.workspace.is_some() && crate::workspace::valid_id(id))
-                    .map_or_else(|| url.clone(), |id| format!("{url}?doc={id}"))
+                    .map_or_else(|| url.clone(), |id| format!("{url}&doc={id}"))
             });
             let qr = if target.contains("?doc=") {
                 link.as_deref().and_then(qr_svg)
@@ -567,19 +741,25 @@ fn run_server(args: &[String], launch_path: Option<PathBuf>) -> Result<(), Strin
         Some(host.clone())
     };
     let lan_url = lan_host.map(|ip| format!("http://{ip}:{actual_port}/"));
-    let qr_svg = lan_url.as_deref().and_then(qr_svg);
+    let access_key = random_key();
+    let lan_link = lan_url
+        .as_ref()
+        .map(|url| format!("{url}?key={access_key}"));
+    let qr_svg = lan_link.as_deref().and_then(qr_svg);
     let state = Arc::new(ServerState {
         file,
         file_guard: Mutex::new(()),
         workspace,
         lan_url,
         qr_svg,
+        access_key,
+        bound_host: host.clone(),
     });
 
     let local_url = format!("http://127.0.0.1:{actual_port}/");
     println!("Angstrom Text server");
     println!("  Local:  {local_url}");
-    if let Some(url) = &state.lan_url {
+    if let Some(url) = &lan_link {
         println!("  LAN:    {url}");
         println!("  Scan the QR code with a phone on the same network:");
         let_ok_qr(url);
@@ -595,14 +775,37 @@ fn run_server(args: &[String], launch_path: Option<PathBuf>) -> Result<(), Strin
     }
     println!("  Press Ctrl+C to stop.");
 
+    // A fixed pool of workers behind a bounded queue: a flood of
+    // connections waits or is turned away with 503 instead of spawning
+    // a thread each.
+    let (sender, receiver) = mpsc::sync_channel::<TcpStream>(QUEUE);
+    let receiver = Arc::new(Mutex::new(receiver));
+    for _ in 0..WORKERS {
+        let receiver = Arc::clone(&receiver);
+        let state = Arc::clone(&state);
+        thread::spawn(move || loop {
+            let next = match receiver.lock() {
+                Ok(queue) => queue.recv(),
+                Err(_) => return,
+            };
+            match next {
+                Ok(stream) => {
+                    let _ = handle_connection(stream, &state);
+                }
+                Err(_) => return,
+            }
+        });
+    }
     for incoming in listener.incoming() {
         match incoming {
-            Ok(stream) => {
-                let state = Arc::clone(&state);
-                thread::spawn(move || {
-                    let _ = handle_connection(stream, &state);
-                });
-            }
+            Ok(stream) => match sender.try_send(stream) {
+                Ok(()) => {}
+                Err(TrySendError::Full(mut stream)) => {
+                    stream.set_write_timeout(Some(Duration::from_secs(1))).ok();
+                    let _ = write_response(&mut stream, 503, "text/plain", b"server busy");
+                }
+                Err(TrySendError::Disconnected(_)) => break,
+            },
             Err(err) => eprintln!("connection error: {err}"),
         }
     }
@@ -688,5 +891,57 @@ fn let_ok_qr(url: &str) -> bool {
             true
         }
         Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_header_must_name_an_address_or_the_bound_host() {
+        for ok in [
+            "127.0.0.1:3000",
+            "localhost:3000",
+            "[::1]:3000",
+            "192.168.1.4",
+            "Studio.lan:3000",
+        ] {
+            assert!(host_allowed(Some(ok), "studio.lan"), "{ok}");
+        }
+        for bad in [
+            "evil.example",
+            "evil.example:3000",
+            "localhost.evil.example",
+            "",
+        ] {
+            assert!(!host_allowed(Some(bad), "0.0.0.0"), "{bad}");
+        }
+        assert!(!host_allowed(None, "0.0.0.0"));
+    }
+
+    #[test]
+    fn origin_must_match_host_when_present() {
+        let host = Some("192.168.1.4:3000");
+        assert!(origin_allowed(None, host));
+        assert!(origin_allowed(Some("http://192.168.1.4:3000"), host));
+        assert!(!origin_allowed(Some("http://evil.example"), host));
+        assert!(!origin_allowed(Some("null"), host));
+    }
+
+    #[test]
+    fn access_key_is_read_from_link_and_cookie_and_stripped() {
+        assert_eq!(query_key("/?doc=a1&key=abc"), Some("abc"));
+        assert_eq!(query_key("/?doc=a1"), None);
+        assert_eq!(without_key("/?key=abc&doc=a1"), "/?doc=a1");
+        assert_eq!(without_key("/?key=abc"), "/");
+        let headers = "GET / HTTP/1.1\r\nCookie: theme=dark; angstrom_key=abc\r\n\r\n";
+        assert_eq!(cookie_key(headers), Some("abc"));
+        assert!(keys_match("abc", "abc"));
+        assert!(!keys_match("abd", "abc"));
+        assert!(!keys_match("ab", "abc"));
+        let key = random_key();
+        assert_eq!(key.len(), 32);
+        assert_ne!(key, random_key());
     }
 }

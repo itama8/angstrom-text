@@ -13,7 +13,7 @@ Angstrom’s LAN editor is built for **one person moving between a laptop and a 
 
 During design we evaluated local checkouts of **Jot** (WebSockets + real-time editor), **tldraw** (`sync` / `sync-core`), **LocalSend** (LAN discovery and file transfer), and **copyparty** (file serving and WebDAV). Jot and tldraw solve simultaneous coauthoring; LocalSend and copyparty move or expose files without owning editor revision decisions. Keeping the existing Rust HTTP server, QR code, and JSON document model — and adding conditional saves plus a lightweight foreground poll — gives reliable single-writer handoff without a CRDT, WebSocket server, user accounts, or discovery stack.
 
-**Explicit non-goals:** real-time coauthoring, remote internet access, and automatic offline merge. `angstrom serve` has no authentication; run **one server process per shared workspace** on a trusted LAN.
+**Explicit non-goals:** real-time coauthoring, remote internet access, and automatic offline merge. Other devices pair through the LAN link or QR code, which carries a per-run access key (stored as a cookie); the server also checks the Host and Origin headers and serves requests from a fixed worker pool. Run **one server process per shared workspace**.
 
 ---
 

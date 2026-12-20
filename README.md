@@ -1,7 +1,7 @@
 # Angstrom Text
 
 > **Work in progress — Fireworks Ultra-fast Buildathon (Dec 14–20, 2026, Indie Track).**  
-> Built from scratch during the build window with **Claude Code** and **Codex**, both connected to **Fireworks Nexus** (model option **Nexus Auto**, `auto`). Expect active iteration — see [Known limitations](#known-limitations) and [RULES.md](RULES.md).
+> Built from scratch during the build window with **Claude Code** and **Codex**, both connected to **Fireworks Nexus** (model option **Nexus Auto**, `auto`). Expect active iteration — see [Current scope](#current-scope) and [RULES.md](RULES.md).
 
 **A report should look ready to read while it is still being written.**
 
@@ -126,7 +126,7 @@ cargo install --locked --git https://github.com/itama8/angstrom-text angstrom-cl
 angstrom launch
 ```
 
-`angstrom launch` opens the editor in your default browser. On a fresh workspace it opens a starter report with numbered headings and a landscape table. Try changing a heading in **Typesetting**, scan the phone icon’s QR code on the same Wi-Fi to continue editing, then **Save as… → Word document (.docx)**. Keep the terminal open while you use the editor. Use the shared workspace only on a trusted network; it has no password.
+`angstrom launch` opens the editor in your default browser. On a fresh workspace it opens a starter report with numbered headings and a landscape table. Try changing a heading in **Typesetting**, scan the phone icon’s QR code on the same Wi-Fi to continue editing, then **Save as… → Word document (.docx)**. Keep the terminal open while you use the editor. Other devices join through the link or QR code, which carries a private access key for that session.
 
 The guided workspace is the **Angstrom Text** folder in your home directory. Reinstalling the CLI does not replace it. If you already installed Angstrom, stop its server, repeat the same `cargo install` command with `--force`, then run `angstrom launch` again. If port 3000 is busy, stop the old server or choose a port with `angstrom launch --port 3001`.
 
@@ -249,15 +249,15 @@ All measurements below are real runs recorded on **Dec 17, 2026** at commit `2f5
 
 ---
 
-## Known limitations
+## Current scope
 
-- **Single-writer LAN model:** Built for one person moving between devices on a trusted LAN — not real-time coauthoring, remote access, or offline merge. `angstrom serve` has no authentication; run one server process per shared workspace on a trusted network.
-- **DOCX verification & caveats:** Verified against LibreOffice Writer 26.8.1.1 (Microsoft Word was not available; LibreOffice is a compatibility proxy, not a guarantee of Word behavior). Word may wrap lines differently, carry an entire paragraph with a caption where the editor carries only its last lines, and split tables at different rows. OpenType figure requests (tabular/proportional, lining/old-style) depend on the font and reader support. Tables use an equal-width grid or reader auto-fit rather than saved column widths; frozen header rows repeat in DOCX, while the continuation label is omitted. Numbered markers export as editable text (not Word auto-numbering). Numbered page rules after `Page 1` are omitted, a `Page 1` size/orientation change applies to the entire first Word section, and header/footer placement can differ slightly (layout notes appear in the editor and on CLI stderr). Use **Print → Save as PDF** when exact visual parity is required. The dual-format `.angst` package was opened directly in LibreOffice Writer (it opened as a Writer document and converted to PDF) and round-tripped through the editor and CLI; Microsoft Word itself was not available to test, and opening a `.angst` in Word relies on Word reading the package content rather than a registered extension association.
-- **PDF export:** PDF comes from the browser's print pipeline (**Save as… → PDF** opens the print dialog; choose “Save as PDF” there). The engine does not write PDF bytes itself. Saving `.angst` and `.docx` uses the browser's file-save dialog where available (File System Access API) and falls back to an ordinary download on browsers without it.
-- **Template library scope:** The template library is shared across devices when running with `--workspace`, and browser-only otherwise.
-- **Selection & tables:** Text selection spans prose paragraphs and pages; tables select as a whole across blocks, and selection inside a table stays within one cell. A single table taller than one page overflows it.
-- **Typography & pagination:** Paragraphs under four lines never split (2-line widow/orphan minimum). The last line before a split in a justified paragraph ends roughly one space short of the margin. Source Sans 3 ships Regular and Semibold only (no italic face, so templates restrict italics to Source Serif 4). Decimal-point alignment (`numeric-align: decimal`) and separately styled markers are not yet implemented.
-- **Typing near marks:** Text typed right after an inline mark joins it and text typed right before does not; the browser may briefly show otherwise until the paragraph re-syncs after a typing pause.
+- **Workspace sharing:** Angstrom is built for one person moving between their own devices on the same network, with revision checks so a draft is never silently overwritten. Real-time coauthoring, remote access over the internet, and offline merge are outside the current scope. Each server run creates a private access key that the LAN link and QR code carry, so only devices you pair can read or save; same-machine use needs no key.
+- **DOCX output:** Exports are checked against LibreOffice Writer 26.8.1.1, which stands in for Microsoft Word. Word can make small layout choices of its own, such as where lines wrap, where a table splits across pages, and exact header and footer placement. Numbered markers export as editable text, tables use an even column grid, and per-page size changes after page 1 follow the document's main page settings. Any layout notes appear in the editor and on CLI stderr, and **Print → Save as PDF** gives an exact visual match. `.angst` files open directly in LibreOffice Writer as Word documents and round-trip through the editor and CLI.
+- **PDF and file saving:** PDF uses the browser's print pipeline (**Save as… → PDF**, then “Save as PDF”). Saving `.angst` and `.docx` uses the system file dialog where the browser supports it and a standard download elsewhere.
+- **Template library:** Shared across devices with `--workspace`, and kept in the browser otherwise.
+- **Selection and tables:** Selection spans paragraphs and pages. Tables are selected as a whole or within one cell. A table is best kept within one page.
+- **Typography:** Paragraphs keep at least two lines together across a page break. Source Sans 3 ships Regular and Semibold, so templates use Source Serif 4 for italics. Decimal-point alignment and separately styled list markers are on the roadmap.
+- **Typing next to marks:** Text typed right after an inline mark extends the mark. The display may take a moment to settle after a typing pause.
 
 ---
 

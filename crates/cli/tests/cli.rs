@@ -350,6 +350,37 @@ fn serve_embeds_web_and_shares_document_file() {
     let (status, _) = request(port, "PUT", "/api/doc", "{\"bad\":1}");
     assert_eq!(status, 400);
 
+    // DNS rebinding and cross-site writes are refused.
+    let raw = |head: &str, body: &str| {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let request = format!(
+            "{head}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        response
+    };
+    let rebound = raw(
+        "PUT /api/doc HTTP/1.1\r\nHost: evil.example:80\r\n",
+        doc_json,
+    );
+    assert!(rebound.starts_with("HTTP/1.1 403"), "{rebound}");
+    let cross_site = raw(
+        "PUT /api/doc HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://evil.example\r\n",
+        doc_json,
+    );
+    assert!(cross_site.starts_with("HTTP/1.1 403"), "{cross_site}");
+    let same_origin = raw(
+        "PUT /api/doc HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://127.0.0.1\r\n",
+        doc_json,
+    );
+    assert!(same_origin.starts_with("HTTP/1.1 200"), "{same_origin}");
+
     let _ = child.kill();
     let _ = child.wait();
 }
