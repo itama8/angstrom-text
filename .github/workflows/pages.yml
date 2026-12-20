@@ -1,0 +1,62 @@
+name: Web demo on GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Deploy static editor
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble site
+        run: |
+          mkdir -p _site/templates
+          cp web/index.html web/app.js web/styles.css _site/
+          cp -r web/fonts web/pkg _site/
+          cp templates/*.template _site/templates/
+          # The hosted demo opens the Dune essay "The Stranger in the Tent";
+          # it embeds its own literary template in the .angst payload.
+          cp examples/essays/01-the-stranger-in-the-tent/the-stranger-in-the-tent.angst _site/starter.json
+
+      - name: Check assembled site
+        run: |
+          python3 - <<'EOF'
+          import json, pathlib
+          root = pathlib.Path("_site")
+          starter = json.loads((root / "starter.json").read_text())
+          assert starter["version"] == 2, "starter version"
+          assert isinstance(starter.get("template"), str) and starter["template"].strip(), "starter must embed a template"
+          assert starter["blocks"], "starter blocks"
+          templates = sorted(p.stem for p in (root / "templates").glob("*.template"))
+          assert len(templates) == 25, f"expected 25 templates, found {len(templates)}"
+          for asset in ["index.html", "app.js", "styles.css",
+                        "pkg/angstrom_wasm.js", "pkg/angstrom_wasm_bg.wasm",
+                        "fonts/SourceSerif4-Regular.ttf", "fonts/SourceSans3-Regular.ttf"]:
+              assert (root / asset).is_file(), f"missing {asset}"
+          print(f"site OK: {len(templates)} templates, {len(starter['blocks'])} starter blocks")
+          EOF
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - uses: actions/deploy-pages@v4
+        id: deployment

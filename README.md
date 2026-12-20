@@ -2,6 +2,8 @@
 
 > Submitted to the Fireworks Ultra-fast Buildathon (Dec 14–20, 2026, Indie Track). Built with Claude Code and Codex on Fireworks Nexus, with no runtime LLM dependency. Details in [docs/buildathon.md](docs/buildathon.md).
 
+**Try the hosted demo:** <https://itama8.github.io/angstrom-text/> — the *Dune* essay *The Stranger in the Tent* open in the live editor, with all 25 templates one click away. No install; edits save in your browser.
+
 **A report should look ready to read while it is still being written.**
 
 Angstrom Text is a single-binary document editor where words and layout rules stay separate. You write in roles (`Title`, `Heading`, `Body`, `Table`), and a template controls the fonts, spacing, numbering, and page breaks.

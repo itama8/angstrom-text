@@ -605,7 +605,7 @@ async function persistDocument(record, payload) {
 }
 
 async function fetchTemplate(name) {
-  const response = await fetch(`/templates/${name}.template`);
+  const response = await fetch(`./templates/${name}.template`);
   if (!response.ok) throw new Error(`cannot load ${name} template`);
   return await response.text();
 }
@@ -689,16 +689,21 @@ async function openRecord(id) {
 }
 
 async function sampleDocument() {
-  let template;
   try {
-    template = await fetchTemplate("proposal");
-  } catch {
-    template = wasm.default_template();
-  }
-  try {
-    const response = await fetch("/starter.json");
+    const response = await fetch("./starter.json");
     if (!response.ok) throw new Error("Could not load the example document");
-    const json = JSON.stringify({ ...await response.json(), template });
+    const example = await response.json();
+    // A hosted starter may carry its own template (e.g. the literary template
+    // of an essay demo); otherwise pair it with the proposal template.
+    let template = typeof example.template === "string" && example.template.trim() ? example.template : null;
+    if (!template) {
+      try {
+        template = await fetchTemplate("proposal");
+      } catch {
+        template = wasm.default_template();
+      }
+    }
+    const json = JSON.stringify({ ...example, template });
     validateDocJson(json);
     return json;
   } catch (err) {
@@ -5319,7 +5324,7 @@ let exportFontsPromise = null;
 
 function loadExportFonts() {
   exportFontsPromise ??= Promise.all(EXPORT_FONTS.map(async (file) => {
-    const response = await fetch(`/fonts/${file}`);
+    const response = await fetch(`./fonts/${file}`);
     if (!response.ok) throw new Error(`Could not load ${file}`);
     return new Uint8Array(await response.arrayBuffer());
   })).catch((err) => {
