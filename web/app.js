@@ -1451,6 +1451,7 @@ function renderSheets(state) {
   }
   updatePageLabel();
   syncReportPreview();
+  scheduleSelectionFill();
 }
 
 /**
@@ -1816,6 +1817,198 @@ function restoreSelection(snapshot, { scroll = true } = {}) {
     if (rect && (rect.bottom < 0 || rect.top > window.innerHeight)) {
       element.scrollIntoView({ block: "nearest" });
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Selection fill: the browser paints selection over glyphs only, so empty
+// paragraphs and the spacing between paragraphs stay unhighlighted. Paint the
+// missing interior areas on a layer behind the text so a selection reads as
+// one continuous block.
+// ---------------------------------------------------------------------------
+
+let selectionFillFrame = null;
+
+function scheduleSelectionFill() {
+  if (selectionFillFrame !== null) return;
+  selectionFillFrame = requestAnimationFrame(() => {
+    selectionFillFrame = null;
+    updateSelectionFill();
+  });
+}
+
+function selectionFillLayer(sheet) {
+  let layer = sheet.querySelector(":scope > .selection-fill");
+  if (!layer) {
+    layer = document.createElement("div");
+    layer.className = "selection-fill";
+    layer.setAttribute("aria-hidden", "true");
+    sheet.prepend(layer);
+  }
+  return layer;
+}
+
+function addSelectionFillRect(layer, sheetRect, scale, left, top, right, bottom) {
+  if (right - left <= 0 || bottom - top <= 0) return;
+  const rect = document.createElement("div");
+  rect.className = "selection-fill-rect";
+  rect.style.left = `${(left - sheetRect.left) / scale}px`;
+  rect.style.top = `${(top - sheetRect.top) / scale}px`;
+  rect.style.width = `${(right - left) / scale}px`;
+  rect.style.height = `${(bottom - top) / scale}px`;
+  layer.appendChild(rect);
+}
+
+/** Selected line bands and content box of one paragraph piece, in viewport pixels. */
+function selectedParagraphInfo(element, range, scale) {
+  const empty = !element.textContent;
+  const bounds = document.createRange();
+  bounds.selectNodeContents(element);
+  if (empty) {
+    // An empty paragraph has no text to compare offsets in: any selection
+    // boundary on it means the caret is on that line.
+    if (range.compareBoundaryPoints(Range.START_TO_END, bounds) < 0) return null;
+    if (range.compareBoundaryPoints(Range.END_TO_START, bounds) > 0) return null;
+  } else {
+    if (range.compareBoundaryPoints(Range.START_TO_END, bounds) <= 0) return null;
+    if (range.compareBoundaryPoints(Range.END_TO_START, bounds) >= 0) return null;
+  }
+  const clamped = range.cloneRange();
+  if (range.compareBoundaryPoints(Range.START_TO_START, bounds) < 0) {
+    clamped.setStart(bounds.startContainer, bounds.startOffset);
+  }
+  if (range.compareBoundaryPoints(Range.END_TO_END, bounds) > 0) {
+    clamped.setEnd(bounds.endContainer, bounds.endOffset);
+  }
+  if (clamped.collapsed) return null;
+  if (!empty && clamped.toString() === "") return null;
+  const elRect = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  const px = (value) => (parseFloat(value) || 0) * scale;
+  const contentLeft = elRect.left + px(style.paddingLeft);
+  const contentRight = elRect.right - px(style.paddingRight);
+  const contentTop = elRect.top + px(style.paddingTop);
+  const contentBottom = elRect.bottom - px(style.paddingBottom);
+  let bands = [];
+  if (empty) {
+    bands = [{ top: contentTop, bottom: contentBottom, left: contentLeft }];
+  } else {
+    const rects = [...clamped.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
+    // Chrome adds a block-sized rect for a fully selected element; drop it so
+    // the bands stay on the text lines themselves.
+    if (rects.length > 1) {
+      const block = rects.findIndex(
+        (rect) =>
+          Math.abs(rect.left - elRect.left) < 1 &&
+          Math.abs(rect.top - elRect.top) < 1 &&
+          Math.abs(rect.width - elRect.width) < 1 &&
+          Math.abs(rect.height - elRect.height) < 1,
+      );
+      if (block >= 0) rects.splice(block, 1);
+    }
+    rects.sort((a, b) => a.top - b.top || a.left - b.left);
+    for (const rect of rects) {
+      const last = bands[bands.length - 1];
+      const overlap = last ? Math.min(last.bottom, rect.bottom) - Math.max(last.top, rect.top) : 0;
+      if (last && overlap > Math.min(last.bottom - last.top, rect.height) * 0.5) {
+        last.top = Math.min(last.top, rect.top);
+        last.bottom = Math.max(last.bottom, rect.bottom);
+        last.left = Math.min(last.left, rect.left);
+      } else {
+        bands.push({ top: rect.top, bottom: rect.bottom, left: rect.left });
+      }
+    }
+    if (!bands.length) {
+      bands = [{ top: contentTop, bottom: contentBottom, left: contentLeft }];
+    } else {
+      // Range rects are glyph boxes, shorter than the line box, which leaves
+      // hairline gaps between wrapped lines. Snap each band to its line box.
+      const lineHeight = (parseFloat(style.lineHeight) || 0) * scale;
+      if (lineHeight > 0) {
+        bands = bands.map((band) => {
+          const center = (band.top + band.bottom) / 2;
+          const index = Math.max(0, Math.round((center - contentTop) / lineHeight - 0.5));
+          const top = contentTop + index * lineHeight;
+          return { ...band, top, bottom: Math.max(top, Math.min(contentBottom, top + lineHeight)) };
+        });
+      }
+    }
+  }
+  return {
+    contentLeft,
+    contentRight,
+    bands,
+    empty,
+    lastBand: bands[bands.length - 1],
+  };
+}
+
+function paintSheetSelectionFill(sheet, range, layer) {
+  if (!sheet.offsetWidth) return;
+  const sheetRect = sheet.getBoundingClientRect();
+  const scale = sheetRect.width / sheet.offsetWidth;
+  if (!scale) return;
+  const flow = [];
+  for (const child of sheet.children) {
+    if (child === layer || child.classList.contains("folio")) continue;
+    flow.push(
+      child.matches(".para[data-id]") ? selectedParagraphInfo(child, range, scale) : null,
+    );
+  }
+  // Fill the spacing between adjacent selected paragraphs, including the
+  // padding of empty ones.
+  let previous = null;
+  for (const info of flow) {
+    if (!info) {
+      previous = null;
+      continue;
+    }
+    if (previous) {
+      const top = previous.lastBand.bottom;
+      const bottom = info.bands[0].top;
+      if (bottom > top) {
+        addSelectionFillRect(
+          layer,
+          sheetRect,
+          scale,
+          Math.max(previous.contentLeft, info.contentLeft),
+          top,
+          Math.min(previous.contentRight, info.contentRight),
+          bottom,
+        );
+      }
+    }
+    previous = info;
+  }
+  // Fill every selected line but the last to the right margin, and every
+  // selected empty paragraph across its full width.
+  const bands = [];
+  for (const info of flow) {
+    if (!info) continue;
+    for (const band of info.bands) {
+      bands.push({ ...band, contentRight: info.contentRight, empty: info.empty });
+    }
+  }
+  for (let index = 0; index < bands.length; index += 1) {
+    const band = bands[index];
+    if (index === bands.length - 1 && !band.empty) continue;
+    addSelectionFillRect(layer, sheetRect, scale, band.left, band.top, band.contentRight, band.bottom);
+  }
+}
+
+function updateSelectionFill() {
+  const root = sheetsRoot();
+  if (!root) return;
+  const sheets = [...root.querySelectorAll(".sheet")];
+  for (const sheet of sheets) selectionFillLayer(sheet).replaceChildren();
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  if (range.collapsed || !root.contains(range.commonAncestorContainer)) return;
+  if (closestCell(range.startContainer) || closestCell(range.endContainer)) return;
+  for (const sheet of sheets) {
+    if (!range.intersectsNode(sheet)) continue;
+    paintSheetSelectionFill(sheet, range, selectionFillLayer(sheet));
   }
 }
 
@@ -5410,6 +5603,7 @@ function bindControls() {
 
   document.addEventListener("selectionchange", () => {
     scheduleSelectionBar();
+    scheduleSelectionFill();
     if (pendingMarks) {
       const caret = getModelSelection();
       if (!caret || !caret.collapsed || !samePoint(caret.from, pendingMarks.point)) pendingMarks = null;
