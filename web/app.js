@@ -627,6 +627,11 @@ async function getLegacyFile() {
 }
 
 async function startRecord() {
+  // Probe the shared-file endpoint alongside the workspace listing. On a
+  // static host both answer with quick 404s, and the overlap saves a round
+  // trip on every cold open; the probe is awaited where it was before.
+  const legacyProbe = getLegacyFile();
+  legacyProbe.catch(() => {});
   try {
     const response = await fetch("/api/workspace");
     if (response.ok) {
@@ -657,7 +662,7 @@ async function startRecord() {
   const backup = browserRecord("legacy");
   if (!workspaceReady) {
     try {
-      const file = await getLegacyFile();
+      const file = await legacyProbe;
       if (backup?.pending) {
         if (backup.etag) fileRevision = backup.etag;
         // A previously shared file stays pending, even if the server is unreachable.
@@ -4017,12 +4022,14 @@ function bindBuilder() {
 const knownTemplates = new Map();
 
 async function loadKnownTemplates() {
-  for (const entry of BUILT_IN_TEMPLATES) {
+  // Fetch the library in parallel: a serial chain makes a cold open wait
+  // for one round trip per template before anything else can happen.
+  await Promise.all(BUILT_IN_TEMPLATES.map(async (entry) => {
     try {
       const source = entry.id === "default" ? wasm.default_template() : await fetchTemplate(entry.id);
       knownTemplates.set(entry.id, { label: entry.label, source, tidy: wasm.rules_tidy(source) });
     } catch {}
-  }
+  }));
   updateActiveTemplate();
 }
 
@@ -5777,7 +5784,6 @@ async function start() {
     showError(isNetworkError(err) ? friendlyError(err) : `Could not open the document: ${err?.message ?? err}`);
     selectRecord({ id: newDocumentId(), title: "Untitled", shared: false, data: blankDocument(wasm.default_template()) });
   }
-  await loadKnownTemplates();
   bindControls();
   bindDocuments();
   bindShare();
@@ -5786,6 +5792,9 @@ async function start() {
   refreshTemplate();
   await loadBundledFonts();
   afterChange({ save: false });
+  // Template sources only feed the template menu and the active-template
+  // label, so they load in the background and never delay the first page.
+  void loadKnownTemplates();
   if (currentRecord.shared && !currentRecord.pending && currentRecord.revision) storeRecord({ ...currentRecord, data: documentData() });
   if (currentRecord.pending) void saveNow();
   // A face that arrives later (for example an italic first used after a
