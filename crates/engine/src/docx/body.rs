@@ -17,7 +17,10 @@ use std::collections::{BTreeMap, HashMap};
 use super::props;
 use super::styles::{run_rpr, style_ppr, Ctx, Numerals, RoleStyle};
 use super::xml::escape;
-use crate::document::{Block, Document, Generated, GeneratedKind, MarkKind, Table as DocTable};
+use crate::document::{
+    Block, Document, Figure, Generated, GeneratedKind, MarkKind, Table as DocTable,
+};
+use crate::figure::{decode_uri, figure_box, ImageKind, SPACE_AFTER_PT, SPACE_BEFORE_PT};
 use crate::flow::WIDOW_LINES;
 use crate::markers::number_blocks;
 use crate::pages::{FolioPosition, Sheet};
@@ -39,6 +42,8 @@ pub(crate) struct BodyBuild {
     pub parts: Vec<(String, String)>,
     /// Relationships for `word/_rels/document.xml.rels`: (rid, target).
     pub rels: Vec<(String, String)>,
+    /// Picture parts: (part name, bytes).
+    pub media: Vec<(String, Vec<u8>)>,
 }
 
 const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -777,6 +782,56 @@ fn generated_xml(block: &Generated) -> String {
     )
 }
 
+/// CSS pixels to English Metric Units, the drawing unit in Word.
+const EMU_PER_PX: f64 = 9525.0;
+
+/// A figure as an inline Word picture. Word reads the PNG or JPEG; an SVG
+/// travels beside its PNG copy so newer versions draw the sharp one.
+fn figure_xml(
+    ctx: &mut Ctx,
+    figure: &Figure,
+    sheet: &Sheet,
+    index: usize,
+    rels: &mut Vec<(String, String)>,
+    media: &mut Vec<(String, Vec<u8>)>,
+) -> String {
+    let mut add = |uri: &str| -> Option<(ImageKind, String)> {
+        let (kind, bytes) = decode_uri(uri).ok()?;
+        let number = media.len() + 1;
+        let name = format!("word/media/image{number}.{}", kind.extension());
+        let rid = format!("rIdImage{number}");
+        rels.push((rid.clone(), name.clone()));
+        media.push((name, bytes));
+        Some((kind, rid))
+    };
+    let (Some((kind, image)), fallback) = (
+        add(&figure.image),
+        figure.fallback.as_deref().and_then(&mut add),
+    ) else {
+        ctx.warn(format!(
+            "figure {} has unreadable picture data and is left out",
+            figure.id
+        ));
+        return String::new();
+    };
+    let mut extension = String::new();
+    if kind == ImageKind::Svg {
+        extension = format!("<a:extLst><a:ext uri=\"{{96DAC541-7B7A-43D3-8B79-37D633B846F1}}\"><asvg:svgBlip xmlns:asvg=\"http://schemas.microsoft.com/office/drawing/2016/SVG/main\" r:embed=\"{image}\"/></a:ext></a:extLst>");
+        if fallback.is_none() {
+            ctx.warn(format!(
+                "figure {} is an SVG without a PNG copy; Word may not show it",
+                figure.id
+            ));
+        }
+    }
+    let raster = fallback.map_or(image, |(_, rid)| rid);
+    let [width, height] = figure_box(figure.size, figure.width, sheet.measure, sheet.room)
+        .map(|side| (side * EMU_PER_PX).round().max(1.0) as i64);
+    let number = index + 1;
+    let alt = escape(figure.alt.as_deref().unwrap_or_default());
+    format!("<w:r><w:drawing><wp:inline xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{width}\" cy=\"{height}\"/><wp:docPr id=\"{number}\" name=\"Figure {number}\" descr=\"{alt}\"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" noChangeAspect=\"1\"/></wp:cNvGraphicFramePr><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"{number}\" name=\"Figure {number}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"{raster}\">{extension}</a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{width}\" cy=\"{height}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>")
+}
+
 pub(crate) fn build(
     ctx: &mut Ctx,
     doc: &Document,
@@ -808,7 +863,7 @@ pub(crate) fn build(
         .iter()
         .filter_map(|block| match block {
             Block::Paragraph(paragraph) => Some(paragraph.role.as_str()),
-            Block::Table(_) | Block::Generated(_) => None,
+            Block::Table(_) | Block::Generated(_) | Block::Figure(_) => None,
         })
         .collect();
     let markers = number_blocks(&roles, ctx.template);
@@ -829,7 +884,7 @@ pub(crate) fn build(
         .enumerate()
         .filter_map(|(i, block)| match block {
             Block::Paragraph(p) => Some((p.id.as_str(), i)),
-            Block::Table(_) | Block::Generated(_) => None,
+            Block::Table(_) | Block::Generated(_) | Block::Figure(_) => None,
         })
         .collect();
     let style_of = |index: usize| -> Option<RoleStyle> {
@@ -846,6 +901,7 @@ pub(crate) fn build(
 
     let mut parts: Vec<(String, String)> = Vec::new();
     let mut rels: Vec<(String, String)> = Vec::new();
+    let mut media: Vec<(String, Vec<u8>)> = Vec::new();
     let mut body = String::new();
 
     for (section_index, section) in sections.iter().enumerate() {
@@ -890,6 +946,24 @@ pub(crate) fn build(
                             body.push_str(&carrier(Some(format!("<w:sectPr>{sect}</w:sectPr>"))));
                         }
                     }
+                }
+                Block::Figure(figure) => {
+                    let ends_section = index + 1 == section.end;
+                    let mut ppr = String::new();
+                    if !ends_section && style_of(index + 1).is_some_and(|next| next.keep.previous) {
+                        ppr.push_str("<w:keepNext/>");
+                    }
+                    ppr.push_str(&format!(
+                        "<w:spacing w:before=\"{}\" w:after=\"{}\" w:line=\"240\" w:lineRule=\"auto\"/>",
+                        (SPACE_BEFORE_PT * 20.0) as i64,
+                        (SPACE_AFTER_PT * 20.0) as i64
+                    ));
+                    if let Some(sect) = sect.as_ref().filter(|_| ends_section) {
+                        ppr.push_str(&format!("<w:sectPr>{sect}</w:sectPr>"));
+                    }
+                    let drawing =
+                        figure_xml(ctx, figure, &section.sheet, index, &mut rels, &mut media);
+                    body.push_str(&format!("<w:p><w:pPr>{ppr}</w:pPr>{drawing}</w:p>"));
                 }
                 Block::Paragraph(paragraph) => {
                     let style = styles_by_role
@@ -983,6 +1057,7 @@ pub(crate) fn build(
         document_xml,
         parts,
         rels,
+        media,
     }
 }
 

@@ -71,19 +71,21 @@ fn table_error(message: impl Into<String>) -> EngineError {
     }
 }
 
-fn block_id(block: &Block) -> &str {
+pub(crate) fn block_id(block: &Block) -> &str {
     match block {
         Block::Paragraph(paragraph) => &paragraph.id,
         Block::Table(table) => &table.id,
         Block::Generated(generated) => &generated.id,
+        Block::Figure(figure) => &figure.id,
     }
 }
 
-fn block_page(block: &Block) -> Option<&str> {
+pub(crate) fn block_page(block: &Block) -> Option<&str> {
     match block {
         Block::Paragraph(paragraph) => paragraph.page.as_deref(),
         Block::Table(table) => table.page.as_deref(),
         Block::Generated(generated) => generated.page.as_deref(),
+        Block::Figure(figure) => figure.page.as_deref(),
     }
 }
 
@@ -112,6 +114,9 @@ impl IdAllocator {
                 }
                 Block::Generated(generated) => {
                     used.insert(generated.id.clone());
+                }
+                Block::Figure(figure) => {
+                    used.insert(figure.id.clone());
                 }
             }
         }
@@ -1122,6 +1127,7 @@ mod tests {
                     v
                 }
                 Block::Generated(g) => vec![g.id.clone()],
+                Block::Figure(f) => vec![f.id.clone()],
             })
             .collect();
         assert_eq!(ids.len(), 1 + 1 + 3 + 1);

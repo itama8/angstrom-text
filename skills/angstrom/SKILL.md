@@ -44,6 +44,7 @@ Choose the narrowest path for the request. Skip steps that do not apply.
 | Restyle paragraph | `angstrom style-block INPUT OUTPUT ID ROLE` (or 1-based `style`) |
 | Set/clear named page | `angstrom page INPUT OUTPUT FIRST_ID LAST_ID [NAME]` |
 | Insert paragraph / table | `angstrom insert-paragraph` / `angstrom insert-table ... [--tsv\|--html]` |
+| Insert drawing or photo | `angstrom insert-figure INPUT OUTPUT AFTER_ID FILE [--png FILE] [--width PERCENT] [--alt TEXT]`, then a `FigureCaption` paragraph |
 | Edit cell / table grid | `angstrom set-cell` / `angstrom grid` |
 | Switch template | `angstrom template [--strict] INPUT OUTPUT RULES_FILE` |
 | Export Word / portable | `angstrom export-docx` / `angstrom export-angst` |

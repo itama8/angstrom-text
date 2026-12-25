@@ -34,6 +34,7 @@ angstrom style [--json] [--strict] INPUT OUTPUT PARAGRAPH_NUMBER ROLE
 angstrom style-block [--json] [--strict] INPUT OUTPUT PARAGRAPH_ID ROLE
 angstrom page [--json] [--strict] INPUT OUTPUT FIRST_ID LAST_ID [NAME]
 angstrom insert-paragraph [--json] [--strict] INPUT OUTPUT AFTER_ID ROLE TEXT
+angstrom insert-figure [--json] [--strict] INPUT OUTPUT AFTER_ID FILE [--png FILE] [--width PERCENT] [--alt TEXT]
 angstrom insert-table [--json] [--strict] INPUT OUTPUT AFTER_ID FILE [--html|--tsv]
 angstrom set-cell [--json] [--strict] INPUT OUTPUT TABLE_ID ROW COLUMN TEXT
 angstrom grid [--json] [--strict] INPUT OUTPUT TABLE_ID OP_JSON
@@ -46,6 +47,7 @@ Behavior notes:
 - `replace` edits the 0-based UTF-16 half-open range `[FROM, TO)` inside one paragraph (top-level or inside a table cell). `FROM == TO` inserts. Marks outside the range stay intact.
 - `style` targets the 1-based Nth top-level paragraph. `style-block` targets any top-level or cell paragraph by `id`.
 - `insert-paragraph` inherits `AFTER_ID`'s `page` and allocates the first free `pN` ID.
+- `insert-figure` stores a PNG, JPEG or SVG (up to 5 MB) in the document, inherits `AFTER_ID`'s `page` and allocates the first free `figN` ID. Give an SVG a `--png` copy or Word may not show it. `--width` is 10 to 100 percent of the text width.
 - `set-cell` uses 1-based `ROW` and `COLUMN` and replaces the entire cell (removing extra paragraphs in multi-paragraph cells, reported in `warnings` and `changes.removed_paragraph_ids`).
 - `page` sets `NAME` on the contiguous top-level block range `FIRST_ID..=LAST_ID`. Omit `NAME` to clear it.
 
@@ -66,11 +68,12 @@ Operations execute in order on an in-memory copy. On failure, `angstrom` reports
 | `insert-paragraph` | `after`, `role`, `text`, `as`? | Assigns optional alias for later `$alias` refs. |
 | `page` | `first`, `last`, `name`? | Omit `name` or pass `null` to clear. |
 | `insert-table` | `after`, `file` or `content`, `format`?, `as`? | `format` is `"tsv"` or `"html"` (auto-detected if omitted). |
+| `insert-figure` | `after`, `file`, `png`?, `width`?, `alt`?, `as`? | Paths are relative to the working directory. Follow with a `FigureCaption` paragraph. |
 | `set-cell` | `table`, `row`, `column`, `text` | 1-based `row` and `column`. |
 | `grid` | `table`, `grid` | Embeds a grid operation object (0-based coordinates). |
 | `template` | `file` or `content`, `strict`? | Command-level `--strict` overrides per-op `strict: false`. |
 
-**Aliases:** Any `insert-paragraph` or `insert-table` may carry `"as": "name"`. Later ops refer to that generated block ID as `"$name"` in `id`, `after`, `first`, `last`, `table`, or `target`.
+**Aliases:** Any `insert-paragraph`, `insert-figure` or `insert-table` may carry `"as": "name"`. Later ops refer to that generated block ID as `"$name"` in `id`, `after`, `first`, `last`, `table`, or `target`.
 
 ## Grid operations (`grid` command and `apply` `grid` op)
 

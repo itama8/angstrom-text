@@ -6,11 +6,13 @@
 
 use std::collections::BTreeMap;
 
+use angstrom_engine::figure::{SPACE_AFTER_PT, SPACE_BEFORE_PT};
 use angstrom_engine::{
     apply_grid, apply_template as engine_apply_template, check_draft_all, check_rules,
-    complete_rule, export_angst as engine_export_angst, format_folio,
-    generated_entries as engine_generated_entries, insert_generated as engine_insert_generated,
-    insert_table as engine_insert_table, move_rule, next_rule_value, number_blocks,
+    complete_rule, export_angst as engine_export_angst, figure_box, format_folio,
+    generated_entries as engine_generated_entries, insert_figure as engine_insert_figure,
+    insert_generated as engine_insert_generated, insert_table as engine_insert_table,
+    inspect_image as engine_inspect_image, move_rule, next_rule_value, number_blocks,
     parse_grid_op_json, press_rule_key, read_angst as engine_read_angst, read_table_clipboard,
     reflow, replace_range as engine_replace_range, resume, rule_blocks,
     set_cell as engine_set_cell, set_page as engine_set_page,
@@ -226,7 +228,7 @@ pub fn numbers(doc_json: &str) -> Result<String, JsValue> {
         .iter()
         .filter_map(|block| match block {
             Block::Paragraph(paragraph) => Some(paragraph.role.as_str()),
-            Block::Table(_) | Block::Generated(_) => None,
+            Block::Table(_) | Block::Generated(_) | Block::Figure(_) => None,
         })
         .collect();
     let markers = number_blocks(&roles, &template);
@@ -296,6 +298,61 @@ pub fn insert_generated(
     )
     .map_err(to_js)?;
     next.to_json().map_err(to_js)
+}
+
+/// Insert a picture after `after_id`. The editor makes the PNG `fallback` of
+/// an SVG. Returns the new document.
+#[wasm_bindgen]
+pub fn insert_figure(
+    doc_json: &str,
+    after_id: &str,
+    image: &[u8],
+    fallback: Option<Vec<u8>>,
+    alt: Option<String>,
+) -> Result<String, JsValue> {
+    let (doc, template) = load(doc_json).map_err(to_js)?;
+    let (next, _) = engine_insert_figure(
+        &doc,
+        &template,
+        after_id,
+        image,
+        fallback.as_deref(),
+        None,
+        alt,
+    )
+    .map_err(to_js)?;
+    next.to_json().map_err(to_js)
+}
+
+/// Kind and size of a picture file, as JSON `{ mime, width, height }`.
+#[wasm_bindgen]
+pub fn inspect_image(bytes: &[u8]) -> Result<String, JsValue> {
+    let (kind, [width, height]) = engine_inspect_image(bytes).map_err(to_js)?;
+    Ok(json!({ "mime": kind.mime(), "width": width, "height": height }).to_string())
+}
+
+/// Printed size of a figure and the space around it in CSS pixels, as JSON
+/// `{ width, height, percent, before, after }` (`percent` of the text width).
+#[wasm_bindgen]
+pub fn figure_layout(
+    source: &str,
+    page: Option<String>,
+    width: f64,
+    height: f64,
+    percent: Option<f64>,
+) -> Result<String, JsValue> {
+    let template = Template::parse(source).map_err(to_js)?;
+    let sheet = template.page.sheet(0, page.as_deref());
+    let [w, h] = figure_box([width, height], percent, sheet.measure, sheet.room);
+    let px = |points: f64| points * 96.0 / 72.0;
+    Ok(json!({
+        "width": w,
+        "height": h,
+        "percent": w / sheet.measure * 100.0,
+        "before": px(SPACE_BEFORE_PT),
+        "after": px(SPACE_AFTER_PT),
+    })
+    .to_string())
 }
 
 #[wasm_bindgen]
@@ -575,11 +632,7 @@ pub fn reflow_pages(request_json: &str) -> Result<String, JsValue> {
                 block
                     .role
                     .as_deref()
-                    .and_then(|role| {
-                        template
-                            .style(role)
-                            .or_else(|| template.style("Body"))
-                    })
+                    .and_then(|role| template.style(role).or_else(|| template.style("Body")))
                     .map_or(Keep::NONE, |style| style.keep)
             })
         })

@@ -50,7 +50,7 @@ pub fn entries(doc: &Document, template: &Template, block_id: &str) -> Option<Ve
         .iter()
         .map(|candidate| match candidate {
             Block::Paragraph(paragraph) => paragraph.role.as_str(),
-            Block::Table(_) | Block::Generated(_) => "",
+            Block::Table(_) | Block::Generated(_) | Block::Figure(_) => "",
         })
         .collect();
     let markers = number_blocks(&roles, template);

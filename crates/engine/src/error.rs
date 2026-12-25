@@ -48,6 +48,7 @@ pub enum ValidationCode {
     InvalidFreeze,
     InvalidCellValue,
     InvalidGenerated,
+    InvalidFigure,
     InvalidMarkEndpoint,
     MarkDifferentFlows,
     MarkOutOfOrder,
@@ -73,6 +74,7 @@ impl ValidationCode {
             Self::InvalidFreeze => "invalid-freeze",
             Self::InvalidCellValue => "invalid-cell-value",
             Self::InvalidGenerated => "invalid-generated",
+            Self::InvalidFigure => "invalid-figure",
             Self::InvalidMarkEndpoint => "invalid-mark-endpoint",
             Self::MarkDifferentFlows => "mark-different-flows",
             Self::MarkOutOfOrder => "mark-out-of-order",
@@ -125,6 +127,8 @@ pub enum EngineError {
     Table { message: String },
     /// A file's bytes could not be read as an Angstrom document.
     Format { message: String },
+    /// A picture could not be used.
+    Image { message: String },
 }
 
 impl EngineError {
@@ -181,7 +185,7 @@ impl fmt::Display for EngineError {
             } => write!(f, "JSON error at {line}:{column}: {message}"),
             Self::Clipboard { message } => write!(f, "clipboard error: {message}"),
             Self::Table { message } => write!(f, "table error: {message}"),
-            Self::Format { message } => write!(f, "{message}"),
+            Self::Format { message } | Self::Image { message } => write!(f, "{message}"),
         }
     }
 }

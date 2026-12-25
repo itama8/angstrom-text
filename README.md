@@ -82,9 +82,9 @@ Measured **Dec 20, 2026** on `main` unless noted otherwise (earlier buildathon t
 | Metric | Measured |
 | --- | --- |
 | Edit + marker recount + reflow (1,000 paragraphs) | **0.66 ms avg / 0.64 ms min** (`angstrom bench 1000`, release) |
-| Single release binary (CLI, web app, WASM, fonts, 25 templates) | **3.82 MiB** (4,001,048 bytes) |
-| WASM module, gzipped (includes `.angst` and DOCX export) | **230 KiB** (235,761 bytes) |
-| First web payload (`app.js`, `styles.css`, WASM glue + `.wasm`, excl. fonts) | **303 KiB** gzipped (310,146 bytes) |
+| Single release binary (CLI, web app, WASM, fonts, 25 templates) | **3.89 MiB** (4,073,800 bytes, Dec 26) |
+| WASM module, gzipped (includes `.angst` and DOCX export) | **240 KiB** (245,778 bytes, Dec 26) |
+| First web payload (`app.js`, `styles.css`, WASM glue + `.wasm`, excl. fonts) | **316 KiB** gzipped (323,502 bytes, Dec 26) |
 | Print fidelity (`@media print`, Dec 17) | **5 sheets → 5-page A4 PDF**, identical screen breaks |
 | DOCX vs. Chromium PDF pagination (LibreOffice proxy, Dec 17) | **5/5 page counts match, 29/37 page boundaries** |
 | Warm browser load to first keystroke (Dec 17, headless Chromium) | **59–64 ms warm**, 117 ms cold |
@@ -103,6 +103,7 @@ One pure Rust crate ([crates/engine](crates/engine/src)) with zero I/O, DOM, or 
 | Derived numbering & booktabs tables | [markers.rs](crates/engine/src/markers.rs) · [tables.rs](crates/engine/src/tables.rs) |
 | Word `.docx` & dual-format `.angst` export | [docx/mod.rs](crates/engine/src/docx/mod.rs) |
 | WASM bridge & browser editor | [crates/wasm/src/lib.rs](crates/wasm/src/lib.rs) · [web/app.js](web/app.js) |
+| Pictures: sizing & storage | [figure.rs](crates/engine/src/figure.rs) |
 | LAN workspace server, access key & QR | [serve.rs](crates/cli/src/serve.rs) · [workspace.rs](crates/cli/src/workspace.rs) |
 | Starter templates & agent skill | [templates/](templates/) · [skills/angstrom/](skills/angstrom/) |
 
@@ -128,6 +129,7 @@ An agent skill package with full CLI reference, template grammar, and tested bat
 - **Single-writer LAN model.** Built for one person moving between their own devices on a trusted Wi-Fi network. Real-time coauthoring, public internet hosting, and offline merge are out of scope ([docs/storage.md](docs/storage.md)).
 - **DOCX verification.** Export is tested against LibreOffice Writer 26.8.1.1 as a stand-in for Word. Word may wrap lines slightly differently, and any fidelity notes appear in the editor and on CLI stderr. Use **Print → Save as PDF** when exact visual parity matters.
 - **PDF export.** PDFs come from the browser's print pipeline (or `scripts/page-images.sh` headlessly). The engine does not emit raw PDF bytes directly.
+- **Pictures.** PNG, JPEG and SVG pictures sit on their own line at the left margin; text does not wrap around them. Each is stored inside the document (up to 5 MB; the editor shrinks larger photos). Word shows a PNG copy of an SVG where it cannot draw SVG.
 - **Tables & markers.** Tables split across pages between rows (repeating frozen headers), so only a single row taller than one page overflows it. Selection inside a table stays within one cell. Decimal-point alignment and separately styled list markers are not implemented yet.
 
 ---

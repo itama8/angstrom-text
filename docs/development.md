@@ -38,7 +38,7 @@ The WASM module is already built into `web/pkg/`; there is no separate web build
 
 ## Headless CLI
 
-Implemented commands: `version`, `new`, `read`, `numbers`, `outline`, `table`, `edit`, `replace`, `style`, `style-block`, `page`, `insert-paragraph`, `insert-table`, `set-cell`, `grid`, `apply`, `template`, `export-docx`, `export-angst`, `bench`, `launch`, `serve`, plus per-command `--help`. Running `angstrom` with no command is equivalent to `serve`. `serve` accepts `[--port N] [--host H] [--workspace DIRECTORY | --file report.angst] [--no-open]`.
+Implemented commands: `version`, `new`, `read`, `numbers`, `outline`, `table`, `edit`, `replace`, `style`, `style-block`, `page`, `insert-paragraph`, `insert-figure`, `insert-table`, `set-cell`, `grid`, `apply`, `template`, `export-docx`, `export-angst`, `bench`, `launch`, `serve`, plus per-command `--help`. Running `angstrom` with no command is equivalent to `serve`. `serve` accepts `[--port N] [--host H] [--workspace DIRECTORY | --file report.angst] [--no-open]`.
 
 - **Machine output:** stdout carries the result, stderr carries diagnostics (migration reports, warnings). `--json` returns one JSON object on stdout with clean stderr: `{ok: true, ...data, warnings}` on success, `{ok: false, error: {code, message}, details?}` on failure. `read --json` returns `{ok, document, warnings}`; plain `read` prints the document JSON alone.
 - **Exit codes:** `0` ok, `1` content error, `2` usage error, `3` refused by `--strict`.
@@ -53,6 +53,7 @@ Example workflow (output files are never overwritten):
 angstrom new doc.angst
 angstrom edit doc.angst a.angst p1 "Water Supply Proposal"
 angstrom insert-table a.angst b.angst p1 table.tsv
+angstrom insert-figure a.angst b.angst p1 plan.svg --png plan.png --width 80 --alt "Site plan"
 angstrom page b.angst c.angst t1 t1 Landscape
 angstrom set-cell c.angst d.angst t1 2 2 "2.75"
 angstrom numbers d.angst
@@ -76,6 +77,7 @@ Rendering runs in a private temporary directory and publishes to `out/` only aft
 
 - **DOCX vs. Chromium print pagination:** `scripts/check-docx-pagination.sh` after `cargo build --release` (needs Python 3, Chromium, `curl`, Poppler's `pdftotext`, Node with `playwright-core` on `NODE_PATH`; skips if LibreOffice is absent). Set `ANGSTROM_DOCX_CLICK=1` to compare the browser download byte-for-byte with CLI output.
 - **Workspace & storage smoke check:** `node scripts/check-storage.cjs <local-url>` against a disposable LAN-bound `--workspace` server (needs `playwright-core` and Chromium).
+- **Pictures in the editor:** `node scripts/check-figures.cjs <local-url>` against a disposable `--workspace` server (same needs). Inserts, resizes, pastes, drops and removes pictures and times typing beside a large photo.
 - **Packaged native launch check:** `python3 scripts/check-native-launch.py ./target/release/angstrom` launches the binary against a throwaway home directory, verifies the guided `Angstrom Text` workspace and starter document are created, and restarts it.
 
 ## Releases

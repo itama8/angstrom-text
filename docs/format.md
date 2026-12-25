@@ -114,6 +114,25 @@ Every block has a unique, non-empty `id`. Ids are stable across edits and anchor
 - `value` *(optional)* — a typed scalar: boolean, finite number, or string, stored alongside the cell's rendered paragraphs.
 - `paragraphs` — non-empty array of paragraph objects (same shape as top-level paragraphs, without `type`). Each paragraph id is unique document-wide.
 
+### Figures
+
+```json
+{ "type": "figure", "id": "fig1", "image": "data:image/svg+xml;base64,PHN2Zy…", "size": [706, 501], "width": 80, "alt": "Section through the wet well" }
+```
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `type` | `"figure"` | A picture on its own line, stored inside the document. |
+| `id` | string | Unique across the whole document. |
+| `image` | string | PNG, JPEG or SVG as a base64 `data:` URI. Links to files or web pages are refused. |
+| `fallback` | string *(optional)* | For an SVG only: a PNG `data:` URI of the same picture, shown by Word versions that cannot draw SVG. |
+| `size` | array | The picture's own `[width, height]` in CSS pixels. |
+| `width` | number *(optional)* | Printed width, 10 to 100 percent of the text width. Without it the picture prints at its own size. |
+| `alt` | string *(optional)* | Description for readers who cannot see the picture. |
+| `page` | string *(optional)* | Named page rule. |
+
+The height is derived. A figure never prints wider than the text or taller than 88% of the page, and never splits. Its caption is an ordinary paragraph after it; in the starter templates `FigureCaption` numbers itself and stays on the figure's page (`keep: previous`).
+
 ### Generated contents and lists
 
 ```json

@@ -67,6 +67,41 @@ function validateDocJson(text) {
   callWasm(() => wasm.validate_document(text));
 }
 
+// Picture data stays out of `doc`: every keystroke passes `doc` to the engine
+// as JSON, and undo keeps a hundred copies. `doc` holds a short stand-in URI
+// ("data:image/png;base64,#1") and the real one is put back on the way out.
+const pictureData = new Map();
+const pictureRefs = new Map();
+
+function mapPictures(data, swap) {
+  if (!data.blocks.some((block) => block.type === "figure")) return data;
+  return {
+    ...data,
+    blocks: data.blocks.map((block) => block.type !== "figure" ? block : {
+      ...block,
+      image: swap(block.image),
+      ...(block.fallback ? { fallback: swap(block.fallback) } : {}),
+    }),
+  };
+}
+
+function withoutPictures(data) {
+  return mapPictures(data, (uri) => {
+    if (pictureData.has(uri)) return uri;
+    let ref = pictureRefs.get(uri);
+    if (!ref) {
+      ref = `${uri.slice(0, uri.indexOf(",") + 1)}#${pictureRefs.size + 1}`;
+      pictureRefs.set(uri, ref);
+      pictureData.set(ref, uri);
+    }
+    return ref;
+  });
+}
+
+function withPictures(data) {
+  return mapPictures(data, (uri) => pictureData.get(uri) ?? uri);
+}
+
 function findTopParagraph(id) {
   return doc.blocks.find((block) => block.type === "paragraph" && block.id === id) ?? null;
 }
@@ -236,7 +271,7 @@ function derivedDocJson() {
     for (const block of clone.blocks) {
       if (block.type === "paragraph") block.role = previewRoleFor(block);
       else {
-        for (const row of block.rows) {
+        for (const row of block.rows ?? []) {
           for (const cell of row) {
             if (!cell) continue;
             for (const paragraph of cell.paragraphs) paragraph.role = previewRoleFor(paragraph);
@@ -456,7 +491,7 @@ function storeRecord(record, history = false) {
   }
 }
 function documentData() {
-  return { ...doc, ...(activeTemplateId ? { templateId: activeTemplateId } : {}) };
+  return { ...withPictures(doc), ...(activeTemplateId ? { templateId: activeTemplateId } : {}) };
 }
 function nativeDocument(data) {
   const { version, template, blocks, marks, templateId } = data;
@@ -1100,7 +1135,7 @@ function buildGeneratedElement(block, { pages = null, measure = false } = {}) {
   }
   const list = document.createElement("ol");
   list.className = "toc-list";
-  const pageOf = measure ? [] : buildPageMap(pages, doc.blocks.length);
+  const pageOf = pages ?? [];
   for (const entry of entries) {
     const item = document.createElement("li");
     item.className = "toc-entry";
@@ -1159,9 +1194,61 @@ function removeGeneratedBlock(id) {
   }
 }
 
+function figureLayout(block) {
+  const [width, height] = block.size;
+  return JSON.parse(callWasm(() =>
+    wasm.figure_layout(activeTemplateSource(), block.page ?? undefined, width, height, block.width ?? undefined)));
+}
+
+function buildFigureElement(block) {
+  const layout = figureLayout(block);
+  const wrapper = document.createElement("div");
+  wrapper.className = "figure-block";
+  wrapper.dataset.block = block.id;
+  wrapper.contentEditable = "false";
+  wrapper.style.padding = `${layout.before}px 0 ${layout.after}px`;
+  const image = document.createElement("img");
+  image.src = pictureData.get(block.image) ?? block.image;
+  image.alt = block.alt ?? "";
+  image.draggable = false;
+  image.style.width = `${layout.width}px`;
+  image.style.height = `${layout.height}px`;
+  wrapper.appendChild(image);
+  const tools = document.createElement("div");
+  tools.className = "figure-tools";
+  const tool = (text, label, action) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.addEventListener("mousedown", (event) => event.preventDefault());
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      flushNativeEdits();
+      action();
+    });
+    tools.appendChild(button);
+  };
+  const resize = (percent) => setFigureWidth(block.id, Math.min(100, Math.max(10, percent)));
+  tool("−", "Make this picture smaller", () => resize(Math.ceil(layout.percent / 10 - 1.01) * 10));
+  tool("+", "Make this picture larger", () => resize(Math.floor(layout.percent / 10 + 1.01) * 10));
+  tool("×", "Remove this picture", () => removeGeneratedBlock(block.id));
+  wrapper.appendChild(tools);
+  return wrapper;
+}
+
+function setFigureWidth(id, width) {
+  if (findBlock(id)?.width === width) return;
+  const next = { ...doc, blocks: doc.blocks.map((block) => (block.id === id ? { ...block, width } : block)) };
+  applyResult(JSON.stringify(next));
+}
+
 function buildBlockElement(block, { editable, piece = null, pages = null }) {
   if (block.type === "paragraph") return buildParagraphElement(block, piece);
   if (block.type === "generated") return buildGeneratedElement(block, { pages });
+  if (block.type === "figure") return buildFigureElement(block);
   return buildTableElement(block, editable, piece);
 }
 
@@ -1218,6 +1305,23 @@ function lineStarts(element, lines, contentTop, lineHeight) {
 }
 
 function measureBlock(block, bench) {
+  if (block.type === "figure") {
+    const layout = figureLayout(block);
+    return {
+      page: block.page ?? null,
+      measure: {
+        before: layout.before,
+        space: layout.before,
+        after: layout.after,
+        tail: 0,
+        ends: [0, layout.height],
+        starts: [0, 0],
+        least: 1000,
+        rest: 1000,
+        breaks: null,
+      },
+    };
+  }
   if (block.type === "generated") {
     const sheet = JSON.parse(
       callWasm(() => wasm.sheet_metrics(activeTemplateSource(), 0, block.page ?? null)),
@@ -1637,7 +1741,7 @@ function blockOrder() {
     for (const block of doc.blocks) {
       if (block.type === "paragraph") order.set(block.id, ordinal++);
       else {
-        for (const row of block.rows) {
+        for (const row of block.rows ?? []) {
           for (const cell of row) {
             if (cell) for (const paragraph of cell.paragraphs) order.set(paragraph.id, ordinal++);
           }
@@ -2032,7 +2136,7 @@ function updateTelemetry() {
     if (block.type === "paragraph") {
       words += block.text.trim() ? block.text.trim().split(/\s+/).length : 0;
     } else {
-      for (const row of block.rows) {
+      for (const row of block.rows ?? []) {
         for (const cell of row) {
           if (!cell) continue;
           for (const paragraph of cell.paragraphs) {
@@ -2450,7 +2554,7 @@ function selectedPlainText(selection) {
   for (let index = start; index <= end; index += 1) {
     const block = order[index];
     if (block.type !== "paragraph") {
-      parts.push(
+      if (block.type === "table") parts.push(
         block.rows
           .map((row) => row.filter(Boolean).map((cell) => cell.paragraphs.map((p) => p.text).join(" ")).join("\t"))
           .join("\n"),
@@ -2485,6 +2589,12 @@ function handlePaste(event) {
   const text = event.clipboardData?.getData("text/plain") || "";
   const inCell = closestCell(event.target);
   const inEditor = sheetsRoot().contains(event.target);
+  const picture = pictureFile(event.clipboardData);
+  if (picture && !text && !html.toLowerCase().includes("<table")) {
+    event.preventDefault();
+    void insertPicture(picture);
+    return;
+  }
   if (html.toLowerCase().includes("<table") || text.includes("\t")) {
     event.preventDefault();
     flushNativeEdits();
@@ -2828,7 +2938,7 @@ function coversInDoc(docObject, mark, from, to) {
   let ordinal = 0;
   for (const block of docObject.blocks) {
     if (block.type === "paragraph") order.set(block.id, ordinal++);
-    else for (const row of block.rows) for (const cell of row) if (cell) for (const p of cell.paragraphs) order.set(p.id, ordinal++);
+    else for (const row of block.rows ?? []) for (const cell of row) if (cell) for (const p of cell.paragraphs) order.set(p.id, ordinal++);
   }
   const cmp = (a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) || a.offset - b.offset;
   return cmp(mark.from, from) <= 0 && cmp(mark.to, to) >= 0;
@@ -4993,7 +5103,7 @@ function selectRecord(record, { writeUrl = true } = {}) {
   const { history: _history, data, ...meta } = record;
   currentRecord = meta;
   documentId = meta.id;
-  doc = nativeDocument(data);
+  doc = withoutPictures(nativeDocument(data));
   activeTemplateId = doc.templateId ?? null;
   delete doc.templateId;
   lastSavedPayload = meta.pending || (!meta.revision && meta.shared && !meta.pristine) ? null : JSON.stringify(documentData());
@@ -5404,7 +5514,7 @@ async function saveAngst() {
   $("#export-notes").hidden = true;
   try {
     flushNativeEdits();
-    const snapshot = JSON.stringify(doc);
+    const snapshot = JSON.stringify(withPictures(doc));
     const fonts = await loadExportFonts();
     const result = wasm.export_angst(snapshot, ...fonts);
     const warnings = JSON.parse(result.warnings_json());
@@ -5435,7 +5545,7 @@ async function saveDocx() {
   $("#export-notes").hidden = true;
   try {
     flushNativeEdits();
-    const snapshot = JSON.stringify(doc);
+    const snapshot = JSON.stringify(withPictures(doc));
     const fonts = await loadExportFonts();
     const result = wasm.export_docx(snapshot, ...fonts);
     const warnings = JSON.parse(result.warnings_json());
@@ -5506,6 +5616,82 @@ function insertGenerated(kind) {
   }
 }
 
+const PICTURE_TYPES = ["image/png", "image/jpeg", "image/svg+xml"];
+/** Pictures above this are redrawn smaller, so documents stay quick to save. */
+const PICTURE_BYTES = 1_500_000;
+const PICTURE_SIDE = 2400;
+
+function pictureFile(transfer) {
+  return [...(transfer?.files ?? [])].find((file) => PICTURE_TYPES.includes(file.type)) ?? null;
+}
+
+/** Draw a picture at `scale` and return it as a file of `type`. */
+async function redrawPicture(bytes, mime, width, height, scale, type) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext("2d");
+    if (type === "image/jpeg") {
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, 0.88));
+    if (!blob) throw new Error("This browser could not read the picture.");
+    return new Uint8Array(await blob.arrayBuffer());
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** The bytes to store for a picture, and the PNG copy Word needs of an SVG. */
+async function preparePicture(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const { mime, width, height } = JSON.parse(callWasm(() => wasm.inspect_image(bytes)));
+  const side = Math.max(width, height);
+  if (mime === "image/svg+xml") {
+    return { image: bytes, png: await redrawPicture(bytes, mime, width, height, PICTURE_SIDE / side, "image/png") };
+  }
+  if (bytes.length <= PICTURE_BYTES) return { image: bytes };
+  const scale = Math.min(1, PICTURE_SIDE / side);
+  let image = await redrawPicture(bytes, mime, width, height, scale, mime);
+  if (image.length > PICTURE_BYTES) image = await redrawPicture(bytes, mime, width, height, scale, "image/jpeg");
+  return { image };
+}
+
+/** Insert a picture after `target` (or the caret) with an empty caption to fill in. */
+async function insertPicture(file, target = null) {
+  const id = documentId;
+  const wanted = target ?? activeBlockId ?? activeParaId;
+  try {
+    const { image, png } = await preparePicture(file);
+    if (id !== documentId) return;
+    flushNativeEdits();
+    const afterId = findBlock(wanted) ? wanted : doc.blocks[doc.blocks.length - 1].id;
+    const before = collectIds();
+    let json = callWasm(() => wasm.insert_figure(JSON.stringify(doc), afterId, image, png, undefined));
+    const next = withoutPictures(JSON.parse(json));
+    const index = next.blocks.findIndex((block) => !before.has(block.id));
+    let selection;
+    if (templateInfo.styles.some((style) => style.name === "FigureCaption")) {
+      const caption = { type: "paragraph", id: nextId("p"), role: "FigureCaption", text: "" };
+      if (next.blocks[index].page) caption.page = next.blocks[index].page;
+      next.blocks.splice(index + 1, 0, caption);
+      selection = { anchor: { id: caption.id, offset: 0 }, focus: { id: caption.id, offset: 0 } };
+    }
+    json = JSON.stringify(next);
+    validateDocJson(json);
+    applyResult(json, { selection });
+  } catch (err) {
+    showError(friendlyError(err, "Couldn’t add that picture."));
+  }
+}
+
 function bindInsertMenu() {
   const button = $("#insert-btn");
   const menu = $("#insert-menu");
@@ -5513,6 +5699,16 @@ function bindInsertMenu() {
   button.addEventListener("click", (event) => {
     event.stopPropagation();
     toggleInsertMenu(menu.hidden);
+  });
+  const picker = $("#insert-figure-file");
+  $("#insert-figure").addEventListener("click", () => {
+    toggleInsertMenu(false);
+    picker.click();
+  });
+  picker.addEventListener("change", () => {
+    const file = picker.files[0];
+    picker.value = "";
+    if (file) void insertPicture(file);
   });
   for (const item of menu.querySelectorAll("[data-insert-generated]")) {
     item.addEventListener("click", () => {
@@ -5607,7 +5803,23 @@ function bindControls() {
   root.addEventListener("copy", (event) => handleCopy(event, false));
   root.addEventListener("cut", (event) => handleCopy(event, true));
   root.addEventListener("dragstart", (event) => event.preventDefault());
-  root.addEventListener("drop", (event) => event.preventDefault());
+  const dropping = (on) => document.body.classList.toggle("dropping-picture", on);
+  root.addEventListener("dragover", (event) => {
+    if (!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    dropping(true);
+  });
+  root.addEventListener("dragleave", (event) => {
+    if (!root.contains(event.relatedTarget)) dropping(false);
+  });
+  root.addEventListener("drop", (event) => {
+    event.preventDefault();
+    dropping(false);
+    if (!event.dataTransfer?.files.length) return;
+    const picture = pictureFile(event.dataTransfer);
+    if (picture) void insertPicture(picture, event.target.closest?.("[data-block]")?.dataset.block);
+    else showError("Only PNG, JPEG and SVG pictures can be dropped here.");
+  });
   root.addEventListener("focusout", (event) => {
     if (!closestCell(event.target)) flushNativeEdits();
   });

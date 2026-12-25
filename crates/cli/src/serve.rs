@@ -395,7 +395,7 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) -> std::io::Res
                 .flatten()
         })
         .unwrap_or(0);
-    if content_length > 16 * 1024 * 1024 {
+    if content_length > 64 * 1024 * 1024 {
         return write_response(&mut stream, 413, "text/plain", b"request too large");
     }
     let mut body = buffer[header_end..].to_vec();

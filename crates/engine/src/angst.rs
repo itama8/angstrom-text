@@ -97,7 +97,7 @@ fn for_each_paragraph(doc: &Document, mut visit: impl FnMut(&crate::document::Pa
                     }
                 }
             }
-            crate::document::Block::Generated(_) => {}
+            crate::document::Block::Generated(_) | crate::document::Block::Figure(_) => {}
         }
     }
 }

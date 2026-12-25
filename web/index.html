@@ -43,8 +43,10 @@
               <button id="page-btn" title="Change the kind of page from this page on (Alt+P)">Page <span id="page-kind" class="page-kind">Portrait</span> <kbd>Alt P</kbd></button>
               <button id="print-btn" title="Print / Save PDF (Ctrl+P)">Print</button>
               <div class="save-as insert-as">
-                <button id="insert-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="insert-menu" title="Insert a live table of contents, tables, or figures">Insert</button>
+                <button id="insert-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="insert-menu" title="Insert a drawing or picture, or a live table of contents, tables, or figures">Insert</button>
                 <div id="insert-menu" class="save-as-menu" role="menu" aria-label="Insert" hidden>
+                  <button type="button" role="menuitem" id="insert-figure">Drawing or picture…</button>
+                  <input id="insert-figure-file" type="file" accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml" hidden>
                   <button type="button" role="menuitem" data-insert-generated="toc">Table of contents</button>
                   <button type="button" role="menuitem" data-insert-generated="lot">List of tables</button>
                   <button type="button" role="menuitem" data-insert-generated="lof">List of figures</button>

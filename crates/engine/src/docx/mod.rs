@@ -25,8 +25,9 @@ mod tests;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::document::{Block, Document, MarkKind};
+use crate::document::{Document, MarkKind};
 use crate::error::EngineError;
+use crate::figure::ImageKind;
 use crate::pages::{Folio, FolioPosition, Orientation, PageRule, Sheet};
 use crate::template::Template;
 
@@ -191,7 +192,13 @@ pub(crate) fn export_package(
     let mut parts: Vec<ZipPart> = Vec::new();
     parts.push(ZipPart {
         name: "[Content_Types].xml".to_string(),
-        data: content_types(&built.parts, !embeds.is_empty(), native.is_some()).into_bytes(),
+        data: content_types(
+            &built.parts,
+            &built.media,
+            !embeds.is_empty(),
+            native.is_some(),
+        )
+        .into_bytes(),
         stored: false,
     });
     parts.push(ZipPart {
@@ -211,8 +218,10 @@ pub(crate) fn export_package(
     for (rid, target) in &built.rels {
         let kind = if target.ends_with(".hdr") {
             "header"
-        } else {
+        } else if target.ends_with(".ftr") {
             "footer"
+        } else {
+            "image"
         };
         document_rels.push_str(&format!(
             "<Relationship Id=\"{rid}\" Type=\"{DOC_RELS}/{kind}\" Target=\"{}\"/>",
@@ -263,6 +272,14 @@ pub(crate) fn export_package(
             stored: false,
         });
     }
+    for (name, data) in built.media {
+        parts.push(ZipPart {
+            // PNG and JPEG are compressed already.
+            stored: !name.ends_with(".svg"),
+            name,
+            data,
+        });
+    }
     for embed in &embeds {
         let face = embed_faces
             .iter()
@@ -305,11 +322,7 @@ fn plan_sections(
 
     let mut runs: Vec<(Option<String>, usize, usize)> = Vec::new();
     for (index, block) in doc.blocks.iter().enumerate() {
-        let page = match block {
-            Block::Paragraph(paragraph) => paragraph.page.clone(),
-            Block::Table(table) => table.page.clone(),
-            Block::Generated(generated) => generated.page.clone(),
-        };
+        let page = crate::tables::block_page(block).map(String::from);
         match runs.last_mut() {
             Some((current, _, end)) if *current == page => *end = index + 1,
             _ => runs.push((page, index, index + 1)),
@@ -388,12 +401,26 @@ fn rule_to_sheet(rule: PageRule) -> Sheet {
 /// `[Content_Types].xml` for the package. The native `.angst` part is declared
 /// as plain JSON: Word ignores parts it has no relationship to, and declaring
 /// the content type keeps the package valid OPC.
-fn content_types(parts: &[(String, String)], fonts: bool, native: bool) -> String {
+fn content_types(
+    parts: &[(String, String)],
+    media: &[(String, Vec<u8>)],
+    fonts: bool,
+    native: bool,
+) -> String {
     let mut out = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\
 <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\
 <Default Extension=\"xml\" ContentType=\"application/xml\"/>",
     );
+    for kind in [ImageKind::Png, ImageKind::Jpeg, ImageKind::Svg] {
+        let extension = kind.extension();
+        if media.iter().any(|(name, _)| name.ends_with(extension)) {
+            out.push_str(&format!(
+                "<Default Extension=\"{extension}\" ContentType=\"{}\"/>",
+                kind.mime()
+            ));
+        }
+    }
     if fonts {
         out.push_str(
             "<Default Extension=\"odttf\" ContentType=\"application/vnd.openxmlformats-officedocument.obfuscatedFont\"/>",

@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{EngineError, ValidationCode};
+use crate::tables::{block_id, block_page};
 use crate::template::Template;
 use crate::DOCUMENT_VERSION;
 
@@ -74,6 +75,7 @@ pub enum Block {
     Paragraph(Paragraph),
     Table(Table),
     Generated(Generated),
+    Figure(Figure),
 }
 
 /// The kinds of live generated block: table of contents, list of tables,
@@ -101,6 +103,29 @@ pub struct Generated {
     /// Caption label prefix for LOT/LOF, e.g. "Table" or "Figure".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Optional named page for this block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
+}
+
+/// A picture, stored inside the document as a `data:` URI. Its caption is an
+/// ordinary paragraph after it (`FigureCaption` in the starter templates).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Figure {
+    pub id: String,
+    /// PNG, JPEG or SVG as `data:image/...;base64,...`.
+    pub image: String,
+    /// PNG copy of an SVG, for Word versions that cannot draw SVG.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
+    /// The picture's own width and height in CSS pixels.
+    pub size: [f64; 2],
+    /// Printed width in percent of the text width; its own size when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    /// Description for readers who cannot see the picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alt: Option<String>,
     /// Optional named page for this block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<String>,
@@ -291,6 +316,9 @@ impl<'a> Validator<'a> {
                 Block::Generated(generated) => {
                     self.validate_generated(generated, index)?;
                 }
+                Block::Figure(figure) => {
+                    self.validate_figure(figure, index)?;
+                }
             }
         }
 
@@ -370,6 +398,51 @@ impl<'a> Validator<'a> {
             }
         }
         Ok(())
+    }
+
+    fn validate_figure(&mut self, figure: &'a Figure, index: usize) -> Result<(), EngineError> {
+        use crate::figure::{split_uri, ImageKind, WIDTH_RANGE};
+        self.register_id(&figure.id, Location::Block(index))?;
+        let kind = split_uri(&figure.image).map(|(kind, _)| kind);
+        let fallback = figure.fallback.as_deref().map(split_uri);
+        let [low, high] = WIDTH_RANGE;
+        let problem = if kind.is_none() {
+            Some((
+                "image",
+                "figure image must be a base64 PNG, JPEG or SVG data URI",
+            ))
+        } else if fallback.is_some_and(|uri| {
+            kind != Some(ImageKind::Svg) || !matches!(uri, Some((ImageKind::Png, _)))
+        }) {
+            Some((
+                "fallback",
+                "only an SVG figure takes a fallback, and it must be a PNG data URI",
+            ))
+        } else if !figure
+            .size
+            .iter()
+            .all(|side| side.is_finite() && *side > 0.0)
+        {
+            Some(("size", "figure size must be two positive numbers"))
+        } else if figure
+            .width
+            .is_some_and(|width| !(low..=high).contains(&width))
+        {
+            Some((
+                "width",
+                "figure width must be 10 to 100 percent of the text width",
+            ))
+        } else {
+            None
+        };
+        match problem {
+            Some((field, message)) => Err(EngineError::validation(
+                ValidationCode::InvalidFigure,
+                message,
+                format!("blocks[{index}].{field}"),
+            )),
+            None => Ok(()),
+        }
     }
 
     fn validate_table(&mut self, table: &'a Table, block_index: usize) -> Result<(), EngineError> {
@@ -576,14 +649,6 @@ impl<'a> Validator<'a> {
     }
 }
 
-fn block_id(block: &Block) -> &str {
-    match block {
-        Block::Paragraph(paragraph) => &paragraph.id,
-        Block::Table(table) => &table.id,
-        Block::Generated(generated) => &generated.id,
-    }
-}
-
 fn find_paragraph_mut<'a>(doc: &'a mut Document, id: &str) -> Option<&'a mut Paragraph> {
     for block in &mut doc.blocks {
         match block {
@@ -603,7 +668,7 @@ fn find_paragraph_mut<'a>(doc: &'a mut Document, id: &str) -> Option<&'a mut Par
                     }
                 }
             }
-            Block::Generated(_) => {}
+            Block::Generated(_) | Block::Figure(_) => {}
         }
     }
     None
@@ -645,11 +710,10 @@ pub fn set_page(
     if let Some(name) = page {
         // A page kept from an earlier template (not defined by this one) is
         // still a valid label, so it can be re-applied or cycled back to.
-        let in_use = doc.blocks.iter().any(|block| match block {
-            Block::Paragraph(paragraph) => paragraph.page.as_deref() == Some(name),
-            Block::Table(table) => table.page.as_deref() == Some(name),
-            Block::Generated(generated) => generated.page.as_deref() == Some(name),
-        });
+        let in_use = doc
+            .blocks
+            .iter()
+            .any(|block| block_page(block) == Some(name));
         if !template.has_named_page(name) && !in_use {
             return Err(EngineError::NotFound {
                 message: format!("unknown named page '{name}'"),
@@ -681,6 +745,7 @@ pub fn set_page(
             Block::Paragraph(paragraph) => paragraph.page = page.map(str::to_string),
             Block::Table(table) => table.page = page.map(str::to_string),
             Block::Generated(generated) => generated.page = page.map(str::to_string),
+            Block::Figure(figure) => figure.page = page.map(str::to_string),
         }
     }
     next.validate(template)?;
@@ -839,6 +904,11 @@ pub fn apply_template_with_report(
                     record_unstyled_page(&mut report, &new_template, page, &generated.id);
                 }
             }
+            Block::Figure(figure) => {
+                if let Some(page) = &figure.page {
+                    record_unstyled_page(&mut report, &new_template, page, &figure.id);
+                }
+            }
         }
     }
     // Keep the report in template order regardless of document order.
@@ -966,7 +1036,7 @@ fn paragraph_locations(doc: &Document) -> HashMap<&str, ParagraphLocation> {
                     }
                 }
             }
-            Block::Generated(_) => {}
+            Block::Generated(_) | Block::Figure(_) => {}
         }
     }
     locations
@@ -1247,11 +1317,7 @@ pub fn insert_paragraph(
         .ok_or_else(|| EngineError::NotFound {
             message: format!("unknown insertion target '{after_id}'"),
         })?;
-    let page = match &doc.blocks[index] {
-        Block::Paragraph(paragraph) => paragraph.page.clone(),
-        Block::Table(table) => table.page.clone(),
-        Block::Generated(generated) => generated.page.clone(),
-    };
+    let page = block_page(&doc.blocks[index]).map(str::to_string);
     let id = crate::tables::IdAllocator::for_document(doc).next("p");
     let mut next = doc.clone();
     next.blocks.insert(
@@ -1299,6 +1365,9 @@ pub fn insert_generated(
             }
             Block::Generated(generated) => {
                 used.insert(generated.id.clone());
+            }
+            Block::Figure(figure) => {
+                used.insert(figure.id.clone());
             }
         }
     }
@@ -2264,6 +2333,7 @@ mod tests {
                 Block::Paragraph(p) => p.page.as_deref(),
                 Block::Table(t) => t.page.as_deref(),
                 Block::Generated(g) => g.page.as_deref(),
+                Block::Figure(f) => f.page.as_deref(),
             };
             assert_eq!(page, Some("Landscape"));
         }

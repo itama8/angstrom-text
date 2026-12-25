@@ -2180,6 +2180,39 @@ main.editing .document-tools { display: none; }
   }
 }
 
+/* Pictures. Their size and spacing come from the engine's figure_layout. */
+.figure-block { position: relative; cursor: default; }
+.figure-block img { display: block; }
+#sheets .sheet > .figure-block:first-child { padding-top: 0 !important; }
+.figure-tools {
+  position: absolute;
+  top: 2pt;
+  right: 0;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 13px;
+  background: rgb(255 255 255 / 0.92);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.figure-block:hover .figure-tools,
+.figure-tools:focus-within { opacity: 1; }
+@media (hover: none) { .figure-tools { opacity: 1; } }
+.figure-tools button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--muted);
+  background: transparent;
+}
+.figure-tools button:hover { background: var(--wash); color: var(--ink); }
+.dropping-picture #sheets { outline: 2px dashed var(--muted); outline-offset: 6px; }
+@media print {
+  .figure-tools { display: none !important; }
+}
+
 /* Live generated lists: table of contents, tables, and figures. */
 .generated-block {
   position: relative;

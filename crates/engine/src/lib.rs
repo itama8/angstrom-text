@@ -15,6 +15,7 @@ pub mod docx;
 pub mod draft;
 pub mod editing;
 pub mod error;
+pub mod figure;
 pub mod flow;
 pub mod generated;
 pub mod markers;
@@ -36,7 +37,7 @@ pub use clipboard::{
 pub use document::{
     apply_template, apply_template_with_report, insert_generated, insert_paragraph, set_page,
     set_paragraph_text, set_paragraph_text_with_report, style_block, toggle_mark, validate, Block,
-    Cell, CellValue, Document, Freeze, Generated, GeneratedKind, Mark, MarkKind, MarkPoint,
+    Cell, CellValue, Document, Figure, Freeze, Generated, GeneratedKind, Mark, MarkKind, MarkPoint,
     PageRename, PageReset, Paragraph, RoleFallback, RoleRename, Table, TemplateContext,
     TemplateMigration, TextEditReport, MIGRATION_SAMPLE_LIMIT,
 };
@@ -44,6 +45,7 @@ pub use docx::{export_docx, DocxExport, FontFace};
 pub use draft::{check as check_draft, check_all as check_draft_all, Diagnostic};
 pub use editing::{replace_range, split_paragraph};
 pub use error::{EngineError, Span, ValidationCode, ValidationError};
+pub use figure::{figure_box, insert_figure, inspect_image, ImageKind, MAX_IMAGE_BYTES};
 pub use flow::{
     at_top, reflow, resume, shift, FlowSource, FlowState, Keep, MeasuredBlock, Page, Position,
     WIDOW_LINES,

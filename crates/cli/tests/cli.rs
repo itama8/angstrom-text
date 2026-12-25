@@ -1174,7 +1174,7 @@ fn apply_aliases_let_insertions_read_in_order() {
         .iter()
         .filter_map(|block| match block {
             angstrom_engine::Block::Paragraph(paragraph) => Some(paragraph.text.as_str()),
-            angstrom_engine::Block::Table(_) | angstrom_engine::Block::Generated(_) => None,
+            _ => None,
         })
         .collect();
     assert_eq!(texts, vec!["Report", "First", "Second"]);
@@ -1626,4 +1626,78 @@ fn set_cell_reports_removed_paragraphs_for_whole_cell_writes() {
     let doc = read_doc(&p("kept.angst"));
     assert_eq!(doc.marks.len(), 1);
     assert_eq!((doc.marks[0].from.offset, doc.marks[0].to.offset), (8, 11));
+}
+
+#[test]
+fn figures_insert_alone_and_in_a_batch() {
+    let dir = temp_dir("figure");
+    let p = |name: &str| dir.join(name);
+    assert!(run(&["new", path_str(&p("a.angst"))]).status.success());
+    fs::write(p("plan.svg"), "<svg width=\"200\" height=\"100\"/>").unwrap();
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    png.extend([0, 0, 0, 200, 0, 0, 0, 100]);
+    fs::write(p("plan.png"), png).unwrap();
+    let insert = |output: &str, extra: &[&str]| {
+        let (input, output, file) = (p("a.angst"), p(output), p("plan.svg"));
+        let mut args = vec![
+            "insert-figure",
+            "--json",
+            path_str(&input),
+            path_str(&output),
+            "p1",
+        ];
+        args.push(path_str(&file));
+        args.extend(extra);
+        run(&args)
+    };
+    let png = p("plan.png");
+    let made = insert(
+        "b.angst",
+        &[
+            "--png",
+            path_str(&png),
+            "--width",
+            "80",
+            "--alt",
+            "Site plan",
+        ],
+    );
+    assert!(made.status.success(), "{made:?}");
+    let payload: serde_json::Value = serde_json::from_slice(&made.stdout).unwrap();
+    assert_eq!(payload["changes"]["id"], "fig1");
+    assert_eq!(
+        insert("c.angst", &["--width", "wide"]).status.code(),
+        Some(2)
+    );
+    assert_eq!(insert("c.angst", &["--width", "5"]).status.code(), Some(1));
+    assert!(!p("c.angst").exists());
+
+    // The outline names the picture without printing its data.
+    let outline = run(&["outline", path_str(&p("b.angst"))]);
+    let text = String::from_utf8_lossy(&outline.stdout).to_string();
+    assert!(text.contains("fig1\tfigure svg\t-\t-\tSite plan"), "{text}");
+    assert!(!text.contains("base64"));
+
+    // The Word view of a dual-format file still matches its document.
+    let both = p("both.angst");
+    let saved = run(&["export-angst", path_str(&p("b.angst")), path_str(&both)]);
+    assert!(saved.status.success(), "{saved:?}");
+    let strict = run(&["read", "--strict", path_str(&both)]);
+    assert!(strict.status.success(), "{strict:?}");
+
+    let ops = serde_json::json!([
+        {"op": "insert-figure", "after": "p1", "file": path_str(&p("plan.svg")), "as": "plan"},
+        {"op": "insert-paragraph", "after": "$plan", "role": "Body", "text": "Below"},
+    ]);
+    fs::write(p("ops.json"), ops.to_string()).unwrap();
+    let batch = run(&[
+        "apply",
+        path_str(&p("a.angst")),
+        path_str(&p("d.angst")),
+        path_str(&p("ops.json")),
+    ]);
+    assert!(batch.status.success(), "{batch:?}");
+    let doc = read_doc(&p("d.angst"));
+    assert!(matches!(&doc.blocks[1], angstrom_engine::Block::Figure(f) if f.id == "fig1"));
+    assert_eq!(doc.blocks.len(), 3);
 }

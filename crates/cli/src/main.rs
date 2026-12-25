@@ -22,12 +22,13 @@ mod fonts;
 mod serve;
 mod workspace;
 
+use angstrom_engine::figure::split_uri;
 use angstrom_engine::{
     apply_grid, apply_template_with_report, dual_view_mismatch, export_angst, export_docx,
-    insert_paragraph, insert_table, number_blocks, parse_grid_op_json, read_angst,
+    insert_figure, insert_paragraph, insert_table, number_blocks, parse_grid_op_json, read_angst,
     read_table_clipboard, reflow, replace_range, set_cell_with_report, set_page,
-    set_paragraph_text_with_report, style_block, Block, CellEditReport, Document, FlowSource,
-    FlowState, Freeze, Keep, MarkPoint, MeasuredBlock, PageSetup, Paragraph, Template,
+    set_paragraph_text_with_report, style_block, Block, CellEditReport, Document, Figure,
+    FlowSource, FlowState, Freeze, Keep, MarkPoint, MeasuredBlock, PageSetup, Paragraph, Template,
     TemplateMigration, DEFAULT_TEMPLATE, DOCUMENT_VERSION,
 };
 use serde_json::{json, Value};
@@ -109,6 +110,7 @@ const STRICT_COMMANDS: &[&str] = &[
     "style-block",
     "page",
     "insert-paragraph",
+    "insert-figure",
     "insert-table",
     "set-cell",
     "grid",
@@ -130,6 +132,7 @@ const COMMANDS: &[&str] = &[
     "style-block",
     "page",
     "insert-paragraph",
+    "insert-figure",
     "insert-table",
     "set-cell",
     "grid",
@@ -251,6 +254,7 @@ fn run(args: &[String]) -> CliResult {
         "style-block" => cmd_style_block(&inv),
         "page" => cmd_page(&inv),
         "insert-paragraph" => cmd_insert_paragraph(&inv),
+        "insert-figure" => cmd_insert_figure(&inv),
         "insert-table" => cmd_insert_table(&inv),
         "set-cell" => cmd_set_cell(&inv),
         "grid" => cmd_grid(&inv),
@@ -347,6 +351,10 @@ fn print_help() {
     );
     outln!("  insert-paragraph INPUT OUTPUT AFTER_ID ROLE TEXT");
     outln!("                                                Insert a top-level paragraph after a block");
+    outln!(
+        "  insert-figure INPUT OUTPUT AFTER_ID FILE [--png FILE] [--width PERCENT] [--alt TEXT]"
+    );
+    outln!("                                                Insert a PNG, JPEG or SVG picture after a block");
     outln!("  insert-table INPUT OUTPUT AFTER_ID FILE [--html|--tsv]");
     outln!(
         "                                                Insert a table from clipboard HTML/TSV"
@@ -422,6 +430,9 @@ fn print_command_help(command: &str) {
         "page" => outln!(
             "angstrom page [--json] [--strict] INPUT OUTPUT FIRST_ID LAST_ID [NAME]\n  Put a contiguous run of top-level blocks on a named page; omit NAME to\n  return them to the default page.\n\nExample:\n  angstrom page report.angst next.angst t1 t1 Landscape"
         ),
+        "insert-figure" => outln!(
+            "angstrom insert-figure [--json] [--strict] INPUT OUTPUT AFTER_ID FILE [--png FILE] [--width PERCENT] [--alt TEXT]\n  Store a PNG, JPEG or SVG picture in the document after the block AFTER_ID.\n  The figure inherits AFTER_ID's page and gets the first free figN ID,\n  reported in --json changes.id. It prints at its own size, or at --width\n  (10 to 100 percent of the text width), and always fits the page.\n  --png gives an SVG the PNG copy that Word versions without SVG show.\n  Add the caption with insert-paragraph (role FigureCaption).\n\nExample:\n  angstrom insert-figure report.angst next.angst p4 plan.svg --png plan.png --width 80 --alt \"Site plan\""
+        ),
         "insert-paragraph" => outln!(
             "angstrom insert-paragraph [--json] [--strict] INPUT OUTPUT AFTER_ID ROLE TEXT\n  Insert a new top-level paragraph after the block AFTER_ID. The new\n  paragraph inherits AFTER_ID's page and gets the first free pN ID, which\n  is reported in --json changes.id.\n\nExample:\n  angstrom insert-paragraph report.angst next.angst p1 Body \"Design basis\""
         ),
@@ -435,7 +446,7 @@ fn print_command_help(command: &str) {
             "angstrom grid [--json] [--strict] INPUT OUTPUT TABLE_ID OP_JSON\n  Apply one table grid operation. OP_JSON is an object with a \"type\" key.\n  Coordinates are 1-based.\n\n  insert   {{\"type\":\"insert\",\"axis\":\"row|column\",\"index\":2,\"count\":1}}\n  delete   {{\"type\":\"delete\",\"axis\":\"row|column\",\"index\":2,\"count\":1}}\n  move     {{\"type\":\"move\",\"axis\":\"row|column\",\"index\":2,\"delta\":-1}}\n  merge    {{\"type\":\"merge\",\"row\":1,\"column\":1,\"bottom\":1,\"right\":2}}\n  split    {{\"type\":\"split\",\"row\":1,\"column\":1}}\n  clear    {{\"type\":\"clear\",\"cells\":[[2,1],[2,2]]}}\n  widths   {{\"type\":\"widths\",\"widths\":[120,200]}}  (null restores automatic)\n  freeze   {{\"type\":\"freeze\",\"rows\":1}} or {{\"type\":\"freeze\",\"freeze\":{{\"rows\":1,\"columns\":0}}}}\n           (null or {{}} clears the freeze)\n\nExamples:\n  angstrom grid a.angst b.angst t1 '{{\"type\":\"freeze\",\"rows\":1}}'\n  angstrom grid b.angst c.angst t1 '{{\"type\":\"insert\",\"axis\":\"row\",\"index\":2}}'\n  angstrom grid c.angst d.angst t1 '{{\"type\":\"merge\",\"row\":1,\"column\":1,\"bottom\":1,\"right\":2}}'"
         ),
         "apply" => outln!(
-            "angstrom apply [--json] [--strict] INPUT OUTPUT OPS.json\n  Apply a JSON array of operations atomically. Operations run in order on\n  an in-memory copy; if operation N fails, its index and target are reported\n  and OUTPUT is not written. Use '-' to read the operations from stdin.\n\n  {{\"op\":\"edit\",\"id\":\"p1\",\"text\":\"...\"}}\n  {{\"op\":\"replace\",\"id\":\"p1\",\"from\":7,\"to\":12,\"text\":\"criteria\"}}\n  {{\"op\":\"style\",\"id\":\"p1\",\"role\":\"Heading\"}}\n  {{\"op\":\"insert-paragraph\",\"after\":\"p1\",\"role\":\"Body\",\"text\":\"...\",\"as\":\"basis\"}}\n  {{\"op\":\"page\",\"first\":\"t1\",\"last\":\"t1\",\"name\":\"Landscape\"}}  (omit or null name to clear)\n  {{\"op\":\"insert-table\",\"after\":\"$basis\",\"file\":\"t.tsv\",\"as\":\"tbl\"}}  (or \"content\":\"...\", optional \"format\":\"tsv|html\")\n  {{\"op\":\"set-cell\",\"table\":\"$tbl\",\"row\":2,\"column\":2,\"text\":\"...\"}}\n  {{\"op\":\"grid\",\"table\":\"$tbl\",\"grid\":{{\"type\":\"freeze\",\"rows\":1}}}}\n  {{\"op\":\"template\",\"file\":\"templates/essay.template\",\"strict\":false}}  (or \"content\":\"...\")\n\n  Aliases: insert-paragraph and insert-table may carry \"as\":\"name\". Later\n  operations refer to that ID as \"$name\" in id, after, first, last, table\n  or target fields, so a section can be built in reading order.\n\n  Strictness: the command-level --strict applies to every operation in the\n  batch (template migrations and edits that would drop marks). A per-op\n  \"strict\" must be a JSON boolean; any other type is an error. A refusal\n  exits 3, writes nothing, and keeps the operation index and target in\n  the structured error details.\n\nExample:\n  angstrom apply report.angst next.angst ops.json\n  cat ops.json | angstrom apply --json report.angst next.angst -"
+            "angstrom apply [--json] [--strict] INPUT OUTPUT OPS.json\n  Apply a JSON array of operations atomically. Operations run in order on\n  an in-memory copy; if operation N fails, its index and target are reported\n  and OUTPUT is not written. Use '-' to read the operations from stdin.\n\n  {{\"op\":\"edit\",\"id\":\"p1\",\"text\":\"...\"}}\n  {{\"op\":\"replace\",\"id\":\"p1\",\"from\":7,\"to\":12,\"text\":\"criteria\"}}\n  {{\"op\":\"style\",\"id\":\"p1\",\"role\":\"Heading\"}}\n  {{\"op\":\"insert-paragraph\",\"after\":\"p1\",\"role\":\"Body\",\"text\":\"...\",\"as\":\"basis\"}}\n  {{\"op\":\"page\",\"first\":\"t1\",\"last\":\"t1\",\"name\":\"Landscape\"}}  (omit or null name to clear)\n  {{\"op\":\"insert-table\",\"after\":\"$basis\",\"file\":\"t.tsv\",\"as\":\"tbl\"}}  (or \"content\":\"...\", optional \"format\":\"tsv|html\")\n  {{\"op\":\"insert-figure\",\"after\":\"$basis\",\"file\":\"plan.svg\",\"png\":\"plan.png\",\"width\":80,\"alt\":\"...\"}}  (only file is required)\n  {{\"op\":\"set-cell\",\"table\":\"$tbl\",\"row\":2,\"column\":2,\"text\":\"...\"}}\n  {{\"op\":\"grid\",\"table\":\"$tbl\",\"grid\":{{\"type\":\"freeze\",\"rows\":1}}}}\n  {{\"op\":\"template\",\"file\":\"templates/essay.template\",\"strict\":false}}  (or \"content\":\"...\")\n\n  Aliases: insert-paragraph, insert-figure and insert-table may carry \"as\":\"name\". Later\n  operations refer to that ID as \"$name\" in id, after, first, last, table\n  or target fields, so a section can be built in reading order.\n\n  Strictness: the command-level --strict applies to every operation in the\n  batch (template migrations and edits that would drop marks). A per-op\n  \"strict\" must be a JSON boolean; any other type is an error. A refusal\n  exits 3, writes nothing, and keeps the operation index and target in\n  the structured error details.\n\nExample:\n  angstrom apply report.angst next.angst ops.json\n  cat ops.json | angstrom apply --json report.angst next.angst -"
         ),
         "template" => outln!(
             "angstrom template [--json] [--strict] INPUT OUTPUT RULES_FILE\n  Apply a new template. Roles and named pages are kept on the document;\n  roles the new template does not style render as Body and named pages it\n  does not define render on the default page, so switching back restores\n  them. A report of unstyled names goes to stderr (or into --json changes).\n  --strict refuses to write (exit code 3) when any role or named page is\n  not styled by the new template, or the input's Word view disagrees with\n  its embedded document.\n\nExample:\n  angstrom template report.angst eng.angst templates/engineering-report.template\n  angstrom template --strict report.angst eng.angst templates/engineering-report.template"
@@ -586,6 +597,7 @@ fn block_ids(doc: &Document) -> Vec<String> {
             Block::Paragraph(paragraph) => paragraph.id.clone(),
             Block::Table(table) => table.id.clone(),
             Block::Generated(generated) => generated.id.clone(),
+            Block::Figure(figure) => figure.id.clone(),
         })
         .collect()
 }
@@ -710,7 +722,7 @@ fn cmd_numbers(inv: &Invocation) -> CliResult {
         .iter()
         .filter_map(|block| match block {
             Block::Paragraph(paragraph) => Some(paragraph.role.as_str()),
-            Block::Table(_) | Block::Generated(_) => None,
+            Block::Table(_) | Block::Generated(_) | Block::Figure(_) => None,
         })
         .collect();
     let markers = number_blocks(&roles, &template);
@@ -768,6 +780,10 @@ fn preview_text(text: &str, max_chars: usize) -> String {
     }
 }
 
+fn image_type(figure: &Figure) -> &'static str {
+    split_uri(&figure.image).map_or("unknown", |(kind, _)| kind.extension())
+}
+
 fn cmd_outline(inv: &Invocation) -> CliResult {
     let args = inv.args();
     require_args(args, 1, 1, "angstrom outline INPUT")?;
@@ -778,7 +794,7 @@ fn cmd_outline(inv: &Invocation) -> CliResult {
         .iter()
         .filter_map(|block| match block {
             Block::Paragraph(paragraph) => Some(paragraph.role.as_str()),
-            Block::Table(_) | Block::Generated(_) => None,
+            Block::Table(_) | Block::Generated(_) | Block::Figure(_) => None,
         })
         .collect();
     let markers = number_blocks(&roles, &template);
@@ -819,6 +835,17 @@ fn cmd_outline(inv: &Invocation) -> CliResult {
                         "generatedKind": generated.kind,
                         "title": generated.title,
                         "page": generated.page,
+                    }));
+                }
+                Block::Figure(figure) => {
+                    entries.push(json!({
+                        "id": figure.id,
+                        "kind": "figure",
+                        "image": image_type(figure),
+                        "size": figure.size,
+                        "width": figure.width,
+                        "alt": figure.alt,
+                        "page": figure.page,
                     }));
                 }
             }
@@ -881,6 +908,15 @@ fn cmd_outline(inv: &Invocation) -> CliResult {
                     kind,
                     generated.page.as_deref().unwrap_or("-"),
                     generated.title.as_deref().unwrap_or("-")
+                );
+            }
+            Block::Figure(figure) => {
+                outln!(
+                    "{}\tfigure {}\t-\t{}\t{}",
+                    figure.id,
+                    image_type(figure),
+                    figure.page.as_deref().unwrap_or("-"),
+                    preview_text(figure.alt.as_deref().unwrap_or("-"), 60)
                 );
             }
         }
@@ -1045,7 +1081,7 @@ fn cmd_style(inv: &Invocation) -> CliResult {
         .iter()
         .filter_map(|block| match block {
             Block::Paragraph(paragraph) => Some(paragraph.id.as_str()),
-            Block::Table(_) | Block::Generated(_) => None,
+            Block::Table(_) | Block::Generated(_) | Block::Figure(_) => None,
         })
         .nth(number - 1)
         .map(str::to_string);
@@ -1132,6 +1168,83 @@ fn cmd_insert_paragraph(inv: &Invocation) -> CliResult {
         &args[1],
         &next,
         json!({"id": id, "after": args[2], "role": args[3]}),
+        &[note],
+        &loaded.warnings,
+    )
+}
+
+/// Read the picture (and the optional PNG copy of an SVG) and insert it.
+fn insert_figure_files(
+    doc: &Document,
+    template: &Template,
+    after: &str,
+    file: &str,
+    png: Option<&str>,
+    width: Option<f64>,
+    alt: Option<&str>,
+) -> Result<(Document, String), CliError> {
+    let read = |path: &str| fs::read(path).map_err(|err| format!("cannot read {path}: {err}"));
+    let image = read(file)?;
+    let fallback = png.map(read).transpose()?;
+    insert_figure(
+        doc,
+        template,
+        after,
+        &image,
+        fallback.as_deref(),
+        width,
+        alt.map(String::from),
+    )
+    .map_err(|err| CliError::from(format!("{file}: {err}")))
+}
+
+fn cmd_insert_figure(inv: &Invocation) -> CliResult {
+    const USAGE: &str = "angstrom insert-figure INPUT OUTPUT AFTER_ID FILE [--png FILE] [--width PERCENT] [--alt TEXT]";
+    let mut args = Vec::new();
+    let (mut png, mut width, mut alt) = (None, None, None);
+    let mut rest = inv.args().iter();
+    while let Some(arg) = rest.next() {
+        let slot = match arg.as_str() {
+            "--png" => &mut png,
+            "--width" => &mut width,
+            "--alt" => &mut alt,
+            _ => {
+                args.push(arg.clone());
+                continue;
+            }
+        };
+        *slot = Some(
+            rest.next()
+                .ok_or_else(|| CliError::usage(format!("{arg} needs a value")))?
+                .as_str(),
+        );
+    }
+    require_args(&args, 4, 4, USAGE)?;
+    let width = width
+        .map(|value| {
+            value.parse::<f64>().map_err(|_| {
+                CliError::usage(format!(
+                    "--width must be a number of percent, got '{value}'"
+                ))
+            })
+        })
+        .transpose()?;
+    let loaded = load_doc(&args[0])?.checked(inv)?;
+    let (next, id) = insert_figure_files(
+        &loaded.doc,
+        &loaded.template,
+        &args[2],
+        &args[3],
+        png,
+        width,
+        alt,
+    )?;
+    let note = format!("inserted figure '{}' after '{}'", id, args[2]);
+    finish_doc(
+        inv,
+        &args[1],
+        &next,
+        json!({"id": id, "after": args[2]}),
         &[note],
         &loaded.warnings,
     )
@@ -1448,7 +1561,7 @@ fn resolve_ref(
     match raw.strip_prefix('$') {
         Some(alias) => aliases.get(alias).cloned().ok_or_else(|| {
             CliError::from(format!(
-                "{name}: unknown alias '${alias}' (define it with \"as\" on an earlier insert-paragraph or insert-table)"
+                "{name}: unknown alias '${alias}' (define it with \"as\" on an earlier insert-paragraph, insert-figure or insert-table)"
             ))
         }),
         None => Ok(raw.to_string()),
@@ -1498,7 +1611,7 @@ fn register_alias(
 fn op_target(op: &Value, op_name: &str) -> String {
     let key = match op_name {
         "edit" | "replace" | "style" => "id",
-        "insert-paragraph" | "insert-table" => "after",
+        "insert-paragraph" | "insert-figure" | "insert-table" => "after",
         "page" => "first",
         "set-cell" | "grid" => "table",
         "template" => "file",
@@ -1526,9 +1639,11 @@ fn op_content(op: &Value, name: &str) -> Result<String, CliError> {
 }
 
 fn apply_one(state: &mut BatchState, op: &Value, name: &str) -> Result<(), CliError> {
-    if op.get("as").is_some() && !matches!(name, "insert-paragraph" | "insert-table") {
+    if op.get("as").is_some()
+        && !matches!(name, "insert-paragraph" | "insert-figure" | "insert-table")
+    {
         return Err(CliError::from(format!(
-            "{name}: 'as' is only supported by insert-paragraph and insert-table"
+            "{name}: 'as' is only supported by insert-paragraph, insert-figure and insert-table"
         )));
     }
     let doc = state.doc.clone();
@@ -1592,6 +1707,37 @@ fn apply_one(state: &mut BatchState, op: &Value, name: &str) -> Result<(), CliEr
             let (next, id) = insert_paragraph(&doc, &template, &after, role, text)
                 .map_err(|err| err.to_string())?;
             state.notes.push(format!("inserted '{id}' after '{after}'"));
+            register_alias(state, op, name, &id)?;
+            state.inserted.push(json!({"op": name, "id": id}));
+            state.doc = next;
+        }
+        "insert-figure" => {
+            let after = op_ref(op, name, "after", &state.aliases)?;
+            let file = op_str(op, name, "file")?;
+            let text = |key: &str| {
+                op.get(key)
+                    .filter(|value| !value.is_null())
+                    .map(|_| op_str(op, name, key))
+                    .transpose()
+            };
+            let width = match op.get("width") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(value.as_f64().ok_or_else(|| {
+                    CliError::from(format!("{name}: 'width' must be a number of percent"))
+                })?),
+            };
+            let (next, id) = insert_figure_files(
+                &doc,
+                &template,
+                &after,
+                file,
+                text("png")?,
+                width,
+                text("alt")?,
+            )?;
+            state
+                .notes
+                .push(format!("inserted figure '{id}' after '{after}'"));
             register_alias(state, op, name, &id)?;
             state.inserted.push(json!({"op": name, "id": id}));
             state.doc = next;
@@ -1848,7 +1994,7 @@ fn bench_once(
         .iter()
         .filter_map(|block| match block {
             Block::Paragraph(paragraph) => Some(paragraph.role.as_str()),
-            Block::Table(_) | Block::Generated(_) => None,
+            Block::Table(_) | Block::Generated(_) | Block::Figure(_) => None,
         })
         .collect();
     let markers = number_blocks(&roles, template);
@@ -1906,7 +2052,9 @@ fn cmd_bench(inv: &Invocation) -> CliResult {
                     },
                 }
             }
-            Block::Table(_) | Block::Generated(_) => unreachable!("bench document is prose only"),
+            Block::Table(_) | Block::Generated(_) | Block::Figure(_) => {
+                unreachable!("bench document is prose only")
+            }
         })
         .collect();
     let source = BenchSource {

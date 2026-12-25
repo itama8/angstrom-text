@@ -68,7 +68,11 @@ fn unzip(archive: &[u8]) -> HashMap<String, Vec<u8>> {
         let name =
             String::from_utf8(archive[offset + 30..offset + 30 + name_len].to_vec()).unwrap();
         let start = offset + 30 + name_len;
-        let data = inflate_fixed(&archive[start..start + compressed_size]);
+        let packed = &archive[start..start + compressed_size];
+        let data = match le16(archive, offset + 8) {
+            0 => packed.to_vec(),
+            _ => inflate_fixed(packed),
+        };
         assert_eq!(data.len(), size, "{name} size mismatch");
         assert_eq!(super::deflate::crc32(&data), crc, "{name} CRC mismatch");
         out.insert(name, data);
@@ -492,4 +496,53 @@ fn first_page_can_enable_a_folio_in_an_otherwise_unnumbered_section() {
     assert!(parts
         .iter()
         .any(|(name, bytes)| name.ends_with(".hdr") && text_of(bytes).contains("Plate ")));
+}
+
+#[test]
+fn figures_travel_as_pictures_bound_to_their_caption() {
+    use crate::{figure::insert_figure, Template};
+    let source =
+        "Page { size: A4; orientation: portrait; }\nBody {}\nFigureCaption { keep: previous; }\n";
+    let template = Template::parse(source).unwrap();
+    let block = |id: &str, role: &str| {
+        Block::Paragraph(crate::document::Paragraph {
+            id: id.into(),
+            role: role.into(),
+            text: "Words".into(),
+            page: None,
+        })
+    };
+    let doc = Document::new(
+        source,
+        vec![block("p1", "Body"), block("p2", "FigureCaption")],
+        vec![],
+    );
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    png.extend([0, 0, 0, 200, 0, 0, 0, 100]);
+    let svg = b"<svg width=\"200\" height=\"100\"/>";
+    let alt = Some("A \"wet\" well".to_string());
+    let (doc, _) = insert_figure(&doc, &template, "p1", svg, Some(&png), None, alt).unwrap();
+    let out = export_docx(&doc, &[]).unwrap();
+    assert!(!out.warnings.iter().any(|w| w.contains("figure")));
+    let parts = unzip(&out.bytes);
+    let part = |name: &str| parts[name].clone();
+    assert_eq!(part("word/media/image1.svg"), svg);
+    assert_eq!(part("word/media/image2.png"), png);
+    let xml = String::from_utf8(part("word/document.xml")).unwrap();
+    assert!(xml.contains("<w:pPr><w:keepNext/><w:spacing"));
+    assert!(xml.contains("cx=\"1905000\" cy=\"952500\""));
+    assert!(xml.contains("<a:blip r:embed=\"rIdImage2\">"));
+    assert!(xml.contains("r:embed=\"rIdImage1\"/>"));
+    assert!(xml.contains("descr=\"A &quot;wet&quot; well\""));
+    let rels = String::from_utf8(part("word/_rels/document.xml.rels")).unwrap();
+    assert!(rels.contains("relationships/image\" Target=\"media/image2.png\""));
+    let types = String::from_utf8(part("[Content_Types].xml")).unwrap();
+    assert!(types.contains("Extension=\"svg\"") && types.contains("Extension=\"png\""));
+
+    let (bare, _) = insert_figure(&doc, &template, "p2", svg, None, None, None).unwrap();
+    let out = export_docx(&bare, &[]).unwrap();
+    assert!(out
+        .warnings
+        .iter()
+        .any(|w| w.contains("without a PNG copy")));
 }

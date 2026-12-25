@@ -46,7 +46,7 @@ compliance in a template name.
    monospace).
 4. **Current engine limits shape what is buildable today** (details in §5):
    fixed 24 mm margins, no columns, no footnotes, no running headers beyond a
-   folio, no figures/images, no tables of contents, no page-number restart or
+   folio, no tables of contents, no page-number restart or
    roman numerals, no hyperlinks, no superscript/subscript, no bundled
    monospace. Templates that depend on those conventions need role-based
    workarounds or engine work.
@@ -1047,7 +1047,7 @@ What a template can express today (from `crates/engine/src/template.rs`,
 | Named / numbered pages | ✅ | `Page Landscape`, `Page 2` |
 | Two-column text | ❌ | No column support |
 | Footnotes / endnotes | ⚠️ | No footnote mechanism; a `Footnote`/`Note` role is just a styled paragraph |
-| Figures / images | ❌ | `FigureCaption` role exists, but no image blocks |
+| Figures / images | ✅ | PNG, JPEG and SVG blocks with a `FigureCaption` after them; no text wrap |
 | TOC / LOT / LOF | ❌ | No generated contents |
 | Hyperlinks | ❌ | No link mark |
 | Superscript / subscript | ❌ | Needed for AMA citations, footnote markers, exponents |
